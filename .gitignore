@@ -22,3 +22,5 @@
 /node_modules/
 /playwright-report/
 /test-results/
+
+!/app/Config/Autoload.php

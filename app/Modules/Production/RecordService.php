@@ -118,7 +118,7 @@ final class RecordService
             $qty=Values::quantity($row[$m['quantity_field']]??null);
             $actual=$this->db->query('SELECT l.*,b.quantity FROM material_lots l JOIN inventory_balances b ON b.lot_id=l.id WHERE l.id=? AND l.plant_id=1 FOR UPDATE',[$lot])->getRowArray();
             $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
-            if(!$actual||(int)$actual['material_id']!==$m['material_id']||$actual['quality_status']!=='released'||($actual['expires_on']!==null&&$actual['expires_on']<max($today,$r['production_date'])))throw new DomainException('Input lot is unavailable, expired, held, or the wrong material.');
+            if(!$actual||(int)$actual['material_id']!==$m['material_id']||$actual['retired_at']!==null||$actual['quality_status']!=='released'||($actual['expires_on']!==null&&$actual['expires_on']<max($today,$r['production_date'])))throw new DomainException('Input lot is unavailable, expired, held, or the wrong material.');
             $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
             $stock->location($location);
             $total=bcadd($allocations[$lot][$location]??'0',$qty,6);

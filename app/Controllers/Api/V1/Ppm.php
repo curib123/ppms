@@ -3,7 +3,7 @@ namespace App\Controllers\Api\V1;
 use App\Controllers\BaseController;
 use App\Modules\Core\{Forbidden,Conflict,Access,Values};
 use App\Modules\Forms\ConfigurationService;
-use App\Modules\Production\{RecordService,FollowupService};
+use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
 use App\Modules\Traceability\TraceService;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Inventory\InventoryService;
@@ -37,6 +37,8 @@ final class Ppm extends BaseController
     public function save(){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,$this->body()));}
     public function patch($id){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,['id'=>$id]+$this->body()));}
     public function submit($id){return $this->run(fn($u,$db)=>(new RecordService($db))->submit($u,$id,$this->body()));}
+    public function amend($id){return $this->run(fn($u,$db)=>(new CorrectionService($db))->amend($u,$id,$this->body()));}
+    public function reverse($id){return $this->run(fn($u,$db)=>(new CorrectionService($db))->reverse($u,$id,$this->body()));}
     public function lots(){return $this->run(fn($u,$db)=>(new QueryService($db))->grid($u,'lots',$this->request->getGet()));}
     public function search(){return $this->run(fn($u,$db)=>(new TraceService($db))->search($u,(string)$this->request->getGet('code')));}
     public function trace($id,$direction){return $this->run(fn($u,$db)=>(new TraceService($db))->page($u,$id,$direction,(int)($this->request->getGet('limit')??100),$this->request->getGet('cursor')));}

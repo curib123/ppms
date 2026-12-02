@@ -19,7 +19,7 @@ final class InventoryService
     public function usable(array $lot,string $date): void
     {
         $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
-        if($lot['quality_status']!=='released'||($lot['expires_on']!==null&&$lot['expires_on']<max($today,$date)))throw new Conflict('Lot is held, rejected, pending, or expired.');
+        if($lot['retired_at']!==null||$lot['quality_status']!=='released'||($lot['expires_on']!==null&&$lot['expires_on']<max($today,$date)))throw new Conflict('Lot is held, rejected, pending, or expired.');
     }
     public function available(string $lot,int $location): string
     {
@@ -31,7 +31,8 @@ final class InventoryService
     /** Post signed movement; never overwrite history. Plant lock held by caller. */
     public function move(string $lot,int $location,string $delta,string $type,int $actor,string $reason,?string $event=null,?string $operation=null): void
     {
-        $this->location($location);$this->lot($lot);
+        $this->location($location);$actual=$this->lot($lot);
+        if($actual['retired_at']!==null)throw new Conflict('Retired lots cannot be moved or replenished.');
         if(bccomp($delta,'0',6)===0)throw new DomainException('Zero movement.');
         if(bccomp($delta,'0',6)<0&&bccomp($this->available($lot,$location),bcsub('0',$delta,6),6)<0)throw new Conflict('Insufficient unreserved stock at this location.');
         $row=$this->db->table('location_balances')->where(['lot_id'=>$lot,'location_id'=>$location])->get()->getRowArray();
@@ -52,6 +53,7 @@ final class InventoryService
             Transaction::graphLock($this->db);
             return $this->once($user,$id,$data,function()use($user,$data,$id,$kind,$lot,$location,$reason){
                 $actual=$this->lot($lot);$this->location($location);$actor=(int)$user->id;
+                if($actual['retired_at']!==null)throw new Conflict('Retired lot cannot be modified.');
                 if($kind==='release_reservation'){
                     $rid=Values::uuid((string)($data['reservation_id']??''));
                     $r=$this->db->table('stock_reservations')->where(['id'=>$rid,'lot_id'=>$lot,'location_id'=>$location,'status'=>'active'])->get()->getRowArray();

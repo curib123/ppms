@@ -14,7 +14,7 @@ final class QueryService
     public function records(object $user)
     {
         Access::require($user,'ppm.read');
-        $q=$this->db->table('form_records r')->select('r.id,r.production_date,r.status,r.version,r.user_id,t.title,t.document_number,v.revision')
+        $q=$this->db->table('form_records r')->select("r.id,r.production_date,CASE WHEN r.reversed_at IS NOT NULL THEN 'reversed' ELSE r.status END AS status,r.version,r.user_id,t.title,t.document_number,v.revision")
             ->join('form_versions v','v.id=r.form_version_id')->join('form_templates t','t.id=v.template_id');
         $this->scope($q,$user,'t.department_id');
         if(!$user->can('ppm.configure'))$q->groupStart()->where('r.status','submitted')->orWhere('r.user_id',$user->id)->groupEnd();
@@ -58,7 +58,7 @@ final class QueryService
     public function dashboard(object $user): array
     {
         $records=$this->records($user);
-        $submitted=(clone $records)->where('r.status','submitted')->countAllResults();
+        $submitted=(clone $records)->where('r.status','submitted')->where('r.reversed_at',null)->countAllResults();
         $drafts=(clone $records)->where('r.status','draft')->countAllResults();
         $lots=$this->lots($user);$lotCount=(clone $lots)->countAllResults();
         $held=(clone $lots)->whereIn('l.quality_status',['pending','held','rejected'])->countAllResults();
@@ -69,7 +69,7 @@ final class QueryService
         $from=Values::date($from);$to=Values::date($to);
         if($from>$to)throw new DomainException('Invalid date range.');
         $q=$this->records($user);
-        $q->where(['r.status'=>'submitted','r.production_date >='=>$from,'r.production_date <='=>$to]);
+        $q->where(['r.status'=>'submitted','r.reversed_at'=>null,'r.production_date >='=>$from,'r.production_date <='=>$to]);
         return $q->orderBy('r.production_date')->orderBy('r.id')->limit(10001)->get()->getResultArray();
     }
     public function references(object $user): array

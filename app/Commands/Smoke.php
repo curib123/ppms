@@ -4,7 +4,7 @@ use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use App\Modules\Core\{Values,Conflict};
 use App\Modules\Forms\ConfigurationService;
-use App\Modules\Production\{RecordService,FollowupService};
+use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
 use App\Modules\Traceability\TraceService;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Distribution\DistributionService;
@@ -39,7 +39,7 @@ final class Smoke extends BaseCommand
             $code=['key'=>'code','label'=>'Lot code','type'=>'text','required'=>true];
             $lot=['key'=>'source','label'=>'Source lot','type'=>'lot_reference','required'=>true];
             $publish=function(string $key,array $columns,array $process,bool $review=false)use($config,$actor,$prefix,$dept){
-                return $config->publish($actor,['template_key'=>$prefix.'_'.$key,'document_number'=>'TEST','title'=>'Test '.$key,'department_id'=>$dept,'schema'=>['columns'=>$columns,'summary'=>[['key'=>'total','label'=>'Total','op'=>'SUM','column'=>'qty']]],'process'=>$process,'review_enabled'=>$review]);
+                return $config->publish($actor,['template_key'=>$prefix.'_'.$key,'document_number'=>'TEST','title'=>'Test '.$key,'department_id'=>$dept,'schema'=>['header'=>[['key'=>'remarks','label'=>'Remarks','type'=>'text']],'columns'=>$columns,'summary'=>[['key'=>'total','label'=>'Total','op'=>'SUM','column'=>'qty']]],'process'=>$process,'review_enabled'=>$review]);
             };
             $receipt=$publish('receipt',[$qty,$code],['outputs'=>[['material_id'=>$raw,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]]);
             $transform=$publish('transform',[$lot,$qty,$code],['inputs'=>[['material_id'=>$raw,'lot_field'=>'source','quantity_field'=>'qty']],'outputs'=>[['material_id'=>$mid,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]],true);
@@ -105,7 +105,18 @@ final class Smoke extends BaseCommand
             $case=$distribution->recall($actor,['operation_id'=>Values::uuid(),'lot_id'=>$root,'reason'=>'Mock recall']);
             $this->check($case['affected_lots']===4&&$case['shipment_lines']===1,'Recall coverage failed.');
             $this->check($stock->reconcile($actor)['reconciled'],'Stock ledger reconciliation failed.');
-            CLI::write('MySQL production, review, idempotency, rollback, graph, cursor, stock and recall smoke checks passed.','green');
+            $corrections=new CorrectionService($db);
+            $amend=['version'=>$b['version'],'operation_id'=>Values::uuid(),'reason'=>'Correct monitoring note','changes'=>[['scope'=>'header','key'=>'remarks','value'=>'Corrected note']]];
+            $amended=$corrections->amend($actor,$b['id'],$amend);
+            $this->check($corrections->amend($actor,$b['id'],$amend)===$amended&&$records->get($actor,$b['id'])['header']['remarks']==='Corrected note','Audited amendment failed.');
+            try{$corrections->amend($actor,$b['id'],['version'=>$amended['version'],'operation_id'=>Values::uuid(),'reason'=>'Bad change','changes'=>[['scope'=>'row','row_index'=>1,'key'=>'qty','value'=>'1']]]);throw new \RuntimeException('Stock-affecting amendment was accepted.');}catch(Conflict){}
+            try{$corrections->reverse($actor,$a['id'],['version'=>$a['version'],'operation_id'=>Values::uuid(),'reason'=>'Used lot']);throw new \RuntimeException('Consumed output reversal was accepted.');}catch(Conflict){}
+            $unused=$submit($create($receipt,[['qty'=>'2','code'=>$prefix.'UNUSED']]));
+            $unusedLot=$lotId($prefix.'UNUSED');
+            $reversed=$corrections->reverse($actor,$unused['id'],['version'=>$unused['version'],'operation_id'=>Values::uuid(),'reason'=>'Duplicate test receipt']);
+            $this->check($reversed['status']==='reversed'&&bccomp($balance($unusedLot),'0',6)===0&&$records->get($actor,$unused['id'])['reversed_at']!==null,'Controlled reversal failed.');
+            $this->check($stock->reconcile($actor)['reconciled'],'Ledger mismatch after reversal.');
+            CLI::write('MySQL production, review, idempotency, rollback, graph, cursor, stock, recall and correction smoke checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $e){CLI::error($e->getMessage());CLI::error($e->getTraceAsString());return EXIT_ERROR;}
     }

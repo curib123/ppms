@@ -4,7 +4,7 @@ namespace App\Controllers\Web;
 use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Values,Forbidden,Conflict};
 use App\Modules\Forms\ConfigurationService;
-use App\Modules\Production\{RecordService,FollowupService};
+use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
 use App\Modules\Reporting\QueryService;
 use App\Modules\Traceability\TraceService;
 use DomainException;
@@ -57,7 +57,8 @@ final class Ppm extends BaseController
         $reviews=$db->table('review_actions')->where('record_id',$r['id'])->orderBy('id')->get()->getResultArray();
         $outputs=$db->table('production_events e')->select('e.row_index,l.id,l.code,m.name AS material,o.quantity,m.unit,l.quality_status')
             ->join('production_event_outputs o','o.event_id=e.id')->join('material_lots l','l.id=o.lot_id')->join('materials m','m.id=l.material_id')->where('e.record_id',$r['id'])->get()->getResultArray();
-        return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'outputs'=>$outputs]);
+        $amendments=$db->table('record_amendments')->where('record_id',$r['id'])->orderBy('created_at')->get()->getResultArray();
+        return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'outputs'=>$outputs,'amendments'=>$amendments]);
     }
     public function save()
     {
@@ -76,6 +77,17 @@ final class Ppm extends BaseController
         },false,true);
     }
     public function review($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,$this->request->getPost());return redirect()->to(site_url('production/record/'.$id))->with('success','Optional review recorded.');},false,true);}
+    public function amend($id){return $this->run(function($u,$db)use($id){
+        $data=$this->request->getPost();
+        $data['changes']=[['scope'=>$data['scope']??'','key'=>$data['key']??'','row_index'=>$data['row_index']??0,'value'=>$data['value']??null]];
+        (new CorrectionService($db))->amend($u,$id,$data);
+        return redirect()->to(site_url('production/record/'.$id))->with('success','Audited amendment recorded.');
+    },false,true);}
+    public function reverse($id){return $this->run(function($u,$db)use($id){
+        if($this->request->getPost('confirm')!=='REVERSE')throw new DomainException('Type REVERSE to confirm this operation.');
+        (new CorrectionService($db))->reverse($u,$id,$this->request->getPost());
+        return redirect()->to(site_url('production/record/'.$id))->with('success','Record reversed. Original genealogy and audit history retained.');
+    },false,true);}
     public function inventory(){return $this->run(fn($u,$db)=>$this->page('inventory'));}
     public function quality($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->quality($u,$id,$this->request->getPost());return redirect()->to(site_url('inventory'))->with('success','Material quality status updated.');},false,true);}
     public function traceability(){return $this->run(fn($u,$db)=>$this->page('traceability',['root'=>(string)$this->request->getGet('root')]));}

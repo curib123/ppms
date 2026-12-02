@@ -13,6 +13,8 @@ $routes->group('', ['filter'=>'session'], static function($routes){
     $routes->post('production/save','Web\Ppm::save');
     $routes->post('production/submit/(:segment)','Web\Ppm::submit/$1');
     $routes->post('production/review/(:segment)','Web\Ppm::review/$1');
+    $routes->post('production/amend/(:segment)','Web\Ppm::amend/$1');
+    $routes->post('production/reverse/(:segment)','Web\Ppm::reverse/$1');
     $routes->get('inventory','Web\Ppm::inventory');
     $routes->post('inventory/quality/(:segment)','Web\Ppm::quality/$1');
     $routes->get('traceability','Web\Ppm::traceability');
@@ -50,6 +52,8 @@ $routes->group('api/v1',static function($routes){
         $routes->post('records','Api\V1\Ppm::save');
         $routes->patch('records/(:segment)','Api\V1\Ppm::patch/$1');
         $routes->post('records/(:segment)/submit','Api\V1\Ppm::submit/$1');
+        $routes->post('records/(:segment)/amend','Api\V1\Ppm::amend/$1');
+        $routes->post('records/(:segment)/reverse','Api\V1\Ppm::reverse/$1');
         $routes->get('lots','Api\V1\Ppm::lots');
         $routes->get('traceability/search','Api\V1\Ppm::search');
         $routes->get('traceability/(:segment)/(:segment)','Api\V1\Ppm::trace/$1/$2');

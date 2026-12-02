@@ -1,0 +1,17 @@
+{
+  "name": "ppms-web-verification",
+  "private": true,
+  "scripts": {
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "bootstrap": "5.3.3",
+    "jquery": "3.7.1",
+    "datatables.net": "2.1.8",
+    "datatables.net-bs5": "2.1.8",
+    "cytoscape": "3.29.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.51.1"
+  }
+}

@@ -18,3 +18,7 @@
 /spark
 !/app/Config/Paths.php
 /public/assets/vendor/
+
+/node_modules/
+/playwright-report/
+/test-results/

@@ -55,7 +55,7 @@ final class Ppm extends BaseController
         $refs=(new QueryService($db))->references($u);
         $lots=(new QueryService($db))->lots($u)->orderBy('l.created_at','DESC')->limit(1000)->get()->getResultArray();
         $reviews=$db->table('review_actions')->where('record_id',$r['id'])->orderBy('id')->get()->getResultArray();
-        $outputs=$db->table('production_events e')->select('e.row_number,l.id,l.code,m.name AS material,o.quantity,m.unit,l.quality_status')
+        $outputs=$db->table('production_events e')->select('e.row_index,l.id,l.code,m.name AS material,o.quantity,m.unit,l.quality_status')
             ->join('production_event_outputs o','o.event_id=e.id')->join('material_lots l','l.id=o.lot_id')->join('materials m','m.id=l.material_id')->where('e.record_id',$r['id'])->get()->getResultArray();
         return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'outputs'=>$outputs]);
     }

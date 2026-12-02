@@ -30,7 +30,7 @@ final class RecordService
         if($r['status']==='draft'&&(int)$r['user_id']!==(int)$user->id&&!$user->can('ppm.configure'))throw new Forbidden('Draft belongs to another user.');
         $r['header']=Values::decode($r['header_json']);$r['summary']=Values::decode($r['summary_json']);
         unset($r['header_json'],$r['summary_json']);
-        $r['rows']=array_map(static fn($row)=>Values::decode($row['values_json']),$this->db->table('form_record_rows')->where('record_id',$id)->orderBy('row_number')->get()->getResultArray());
+        $r['rows']=array_map(static fn($row)=>Values::decode($row['values_json']),$this->db->table('form_record_rows')->where('record_id',$id)->orderBy('row_index')->get()->getResultArray());
         return $r;
     }
     public function saveDraft(object $user,array $data): array
@@ -59,7 +59,7 @@ final class RecordService
                     $version=1;
                     $this->db->table('form_records')->insert($record+['id'=>$id,'user_id'=>$user->id,'form_version_id'=>$tid,'version'=>$version,'status'=>'draft']);
                 }
-                foreach($rows as $i=>$row)$this->db->table('form_record_rows')->insert(['record_id'=>$id,'row_number'=>$i+1,'values_json'=>Values::json($row)]);
+                foreach($rows as $i=>$row)$this->db->table('form_record_rows')->insert(['record_id'=>$id,'row_index'=>$i+1,'values_json'=>Values::json($row)]);
                 Transaction::audit($this->db,(int)$user->id,'record.draft',$id,['version'=>$version]);
                 return ['id'=>$id,'version'=>$version,'status'=>'draft'];
             });
@@ -84,7 +84,7 @@ final class RecordService
                 }
                 foreach($r['rows'] as $i=>$row){
                     $row=Schema::values($schema['columns'],$row,$this->db);$rows[]=$row;
-                    $this->db->table('form_record_rows')->where(['record_id'=>$id,'row_number'=>$i+1])->update(['values_json'=>Values::json($row)]);
+                    $this->db->table('form_record_rows')->where(['record_id'=>$id,'row_index'=>$i+1])->update(['values_json'=>Values::json($row)]);
                     if($process!==null)$this->postRow($r,$i+1,$row,(int)$t['process_version_id'],$process);
                 }
                 $summary=Schema::summarize($schema['summary'],$rows);$version=(int)$r['version']+1;
@@ -122,7 +122,7 @@ final class RecordService
             if(bccomp($actual['quantity'],$total,6)<0)throw new Conflict('Insufficient material balance for '.$actual['code'].'.');
             $inputs[$lot]=$total;
         }
-        $this->db->table('production_events')->insert(['id'=>$event,'record_id'=>$r['id'],'row_number'=>$number,'process_version_id'=>$pv]);
+        $this->db->table('production_events')->insert(['id'=>$event,'record_id'=>$r['id'],'row_index'=>$number,'process_version_id'=>$pv]);
         foreach($inputs as $lot=>$qty){
             $this->db->table('production_event_inputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
             $this->db->query('UPDATE inventory_balances SET quantity=quantity-? WHERE lot_id=?',[$qty,$lot]);

@@ -51,5 +51,6 @@ jobs:
           cp .env.example .env
           sed -i 's/CI_ENVIRONMENT = production/CI_ENVIRONMENT = development/; s/database.default.database = ppms/database.default.database = ppms_test/; s/database.default.username = ppms/database.default.username = ppms_test/; s/database.default.password = .*/database.default.password = test-app-password/' .env
           php spark migrate --all
+          mysql -h 127.0.0.1 -u ppms_test -ptest-app-password ppms_test -e 'SELECT document_revision FROM form_versions LIMIT 1; SELECT token_hash FROM trace_sessions LIMIT 1; SELECT id FROM users LIMIT 1;' 
           php spark db:seed PpmCatalogSeeder
           php spark ppm:smoke

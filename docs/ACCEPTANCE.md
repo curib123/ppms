@@ -1,29 +1,78 @@
 # PPMS v1.2 acceptance and verification log
 
-## Evidence for the hardening release
-Runtime commit: f092e94a986d43b3f038856b40d8f12cbec6cb30
-CI: https://github.com/curib123/ppms/actions/runs/46819368593
-Result: all CI steps successful, MySQL smoke checks successful, two Playwright tests passed.
+## Verified software implementation
 
-- [x] Fresh MySQL 8.4 migrations and draft catalog seeding.
-- [x] PHP syntax and domain tests, JavaScript syntax.
-- [x] Official submission without optional review; rollback on invalid stock; idempotent requests.
-- [x] Graph forward/backward traversal and cursor integrity; Kahn audit.
-- [x] Stock ledger, transfers, reservations, dispatch, recall and reconciliation.
-- [x] Audited non-stock amendment; reject dependent reversal; compensate unused receipt.
-- [x] Configurable monthly report data, XLSX/PDF file-signature checks.
-- [x] Chromium browser/API acceptance: login, scoped templates, save, submit, genealogy, inventory, reporting, navigation, unauthorized access, bearer token revocation.
-- [x] No Flutter application created.
+Runtime commit: [`dfa9eea764768a405563bf99a733ad3e9a036761`](https://github.com/curib123/ppms/commit/dfa9eea764768a405563bf99a733ad3e9a036761).
 
-## Remaining mandatory production acceptance
-- [ ] Verify all 28 original PPM documents plus PI-001; exact layouts, required fields, process mappings, unit conversions and existing code rules.
-- [ ] Resolve shelf-life discrepancy with authorized QA; configure material specifications, inspection criteria and release policy.
-- [ ] Complete QA specification versioning, corrective-action tracking and controlled approval role assignments; review stays optional.
-- [ ] Finish grouped/multi-table forms and advanced calculations/conditional inputs; validate original printed form and report output fidelity.
-- [ ] Confirm PR-003 Egg Preparation, Forming and Baking metric mappings with production personnel; unmapped metrics remain blank and must not be treated as zero.
-- [ ] Complete web account/department administration, richer dispatch and recall follow-up, and remaining master-data workflows.
-- [ ] Incremental API synchronization pull/device lifecycle if retained for future mobile clients. Flutter is out of scope.
-- [ ] Real production volume, concurrent stock consumption, long graph traversal, security and backup/restore acceptance.
-- [ ] Pilot real receiving-to-dispatch workflow and conduct a documented mock recall; operator and QA sign-off.
+[CI run 46826054578](https://github.com/curib123/ppms/actions/runs/46826054578) completed successfully with PHP 8.3, MySQL 8.4 and Chromium. **All 7 browser scenarios passed.** The runtime's Composer and npm dependencies are locked. [PR #4](https://github.com/curib123/ppms/pull/4) tracks the follow-up delivery and merge; the preceding centralized redesign was merged in [PR #3](https://github.com/curib123/ppms/pull/3).
 
-Merge of the verified hardening increment does not certify full production readiness. Draft templates and unresolved manufacturing rules must not be enabled without authorized review. Keep production data out of Git and test databases.
+| Gate | Observed result | Verified behavior |
+| --- | --- | --- |
+| PHP, JavaScript and domain validation | Passed | Syntax, all source schemas, decimal formulas, conditions and protected amendments. |
+| Fresh MySQL migration and catalog seeding | Passed | MySQL 8.4 disposable database with all migrations and draft source catalog. |
+| Production/inventory integration | Passed | Atomic posting/rollback, idempotency, optional review, genealogy, stock, distribution, corrections and native reports. |
+| Multi-table form integration | Passed | Multiple tables, generated codes, conversions, formula protection, conditional validation and reconciliation. |
+| QA and administration | Passed | Specification revisions, inspections, corrective actions, release gates, account changes and permissions. |
+| Synchronization and follow-up | Passed | Device/cursor scope, conflict resolution, reviews and recall follow-up. |
+| Concurrent consumption | Passed | Separate MySQL connections: one stock consumption committed, the competing request was rejected, leaving 4.000000 kg. |
+| Graph traversal and cycle audit | Passed | Iterative traversal and cycle checks over a 10,000-node chain; not a production load benchmark. |
+| Operational reports | Passed | Manila date boundaries, inventory reconciliation, material-safe yield, QA/review history, scopes and native exports. |
+| Encrypted backup and isolated restore | Passed | Encrypted dump, empty test database restore, record-count comparison and reconciled inventory balances. |
+| Chromium browser acceptance | **7 of 7 passed** | Production, visual builder, themes/mobile, QA/admin, session revocation, dispatch/recall/report mapping and API authentication. |
+| Visual/output review | Completed | Light/dark dashboard, builder, document and 390px mobile captures; generated inventory PDF and Excel content. Original-form print certification remains a plant task. |
+
+### Browser acceptance scenarios
+
+1. Multi-lot dispatch, recall follow-up and visual monthly/operational report mapping.
+2. QA inspection failure/hold, corrective action, independent verification, release and account administration.
+3. Existing-session revocation after password reset, role downgrade and suspension; old credentials and forbidden access rejected.
+4. Persistent themes, Chart.js dashboards, table search/filter reset and responsive navigation.
+5. Visual creation, draft saving, publication and immediate submission of a multi-table form; server summary and mobile layout checks.
+6. Authenticated production, genealogy, inventory, reporting, department scope and permission enforcement.
+7. REST authentication and Shield bearer-token behavior.
+
+### Verification history
+
+- [First redesign run 46823388290](https://github.com/curib123/ppms/actions/runs/46823388290), commit `02b6ab57ee0fe63a80966da02d6dba70fb3e854b`: PHP/MySQL passed; 3/5 browser tests passed. The submit handler confirmed the action but sent no POST because it re-entered a canceled submit event. The handler was repaired and both affected scenarios subsequently passed.
+- [Follow-up run 46825070022](https://github.com/curib123/ppms/actions/runs/46825070022), commit `19f8512d5cff5cf70b615e795057ab193e36c3df`: backend/report/backup checks passed; 6/7 browser tests passed. Shield's registrar replaced the application's session-filter alias. The application now uses its own `ppm-session` alias; the unchanged revocation regression passed in the verified run above.
+- [Earlier hardening run 46819368593](https://github.com/curib123/ppms/actions/runs/46819368593), runtime commit `f092e94a986d43b3f038856b40d8f12cbec6cb30`: historical PHP/MySQL and two-browser-test acceptance.
+
+Automated acceptance proves the exercised software behavior. Manufacturing configuration, realistic plant workloads, intended infrastructure and operator/QA sign-off have their own evidence requirements below.
+
+## Implemented capability inventory
+
+- Shared light/dark interface, black/white/red design, Chart.js dashboards, server-side searchable tables and reference selectors.
+- Visual template/process builder; **29 draft source templates, 45 tables, 472 header/table fields and 27 summaries**; grouped layouts, defaults, conditions and safe server-side calculations.
+- Immediate official posting after validation, optional review, exact decimal stock/genealogy, controlled amendments and compensating reversals.
+- Versioned QA specifications, inspections, corrective actions, controlled reviewer roles, account/department maintenance and master-data archiving.
+- Location stock, reservations, multi-line dispatch, recall history/holds, device registration/revocation, scoped pull/push synchronization and conflict tracking.
+- PR-003 monthly mapping and exports; inventory/yield/quality/review operational reports and backup/restore tooling added for the follow-up.
+
+These capabilities are implemented and verified as recorded above. Flutter and production deployment are outside the delivered scope.
+
+## Source and manufacturing decisions
+
+| Source issue | Required decision or acceptance evidence |
+| --- | --- |
+| PI-001 shelf life says eight months; primary-packing coding says six | Authorized QA must select and publish the applicable product/code/expiry policy. No automatic reconciliation is supplied. |
+| PI-001 date is `09/01/19` | Confirm intended day/month order and controlled effective date. The literal source value is retained; no effective date is guessed. |
+| Vanilla row uses ml; a source total says kilos | Confirm the intended unit and any approved conversion. Labels do not justify a mass/volume conversion. |
+| Attendance sheets contain signatures, not absence classifications | Supply an explicit approved attendance rule/source; do not infer AWOL/LOA from missing entries. |
+| Egg-white/yolk breaking sheets may describe the same eggs | Approve the authoritative egg-count source and mappings to prevent double counting. |
+| Three PR-003 workbooks use Excel serial `44287` | Source extraction resolves this to **1 April 2021**; the earlier 1 May hardcoding is corrected. Verify mapping semantics, monthly totals and native output against plant expectations. |
+| Source forms and printed output | Verify all 28 PPM documents plus PI-001, grouped fields and reference layouts. Exact print fidelity has not been certified. |
+
+## Remaining plant/deployment acceptance
+
+- [ ] Verify and publish each form's required fields, units, conversion factors, lot codes, expiry rules, input/output allocation and material release policy. Seeded forms remain drafts with no automatic stock mappings.
+- [ ] Resolve the source decisions above and publish authorized material specifications and inspection criteria.
+- [ ] Confirm PR-003 source-version/field mappings with production personnel; treat unconfigured or unobserved metrics as blank, not zero.
+- [ ] Validate material-specific yield and any labor-productivity definition; quantities of unlike materials/units cannot be combined into an invented percentage.
+- [ ] Confirm real department/role assignments and operator access; optional review remains separate from official posting and material QA release.
+- [ ] Have plant operators and QA review the configured source forms and reports on their actual devices and printers; retain their acceptance record.
+- [ ] Measure realistic plant volume/concurrency, graph depth and response times in the intended hosting environment; complete deployment/security configuration review.
+- [ ] Complete an encrypted backup and restore drill using the intended infrastructure, keys, retention and recovery objectives.
+- [ ] Pilot receiving through dispatch and record a mock recall with operators and QA; obtain documented plant acceptance.
+- [ ] Deploy only through an explicitly authorized release process. No production deployment has been performed in this work.
+
+Keep production data and private source documents out of Git and disposable test databases. Passing software tests, merging a branch and approving manufacturing configuration are separate evidence records.

@@ -7,7 +7,12 @@
     "codeigniter4/framework": "^4.6.3",
     "codeigniter4/shield": "^1.1",
     "ext-bcmath": "*",
-    "ext-mysqli": "*"
+    "ext-mysqli": "*",
+    "phpoffice/phpspreadsheet": "^5.0",
+    "mpdf/mpdf": "^8.2",
+    "ext-gd": "*",
+    "ext-zip": "*",
+    "ext-dom": "*"
   },
   "autoload": {
     "psr-4": {

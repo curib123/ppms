@@ -26,6 +26,10 @@ $routes->group('', ['filter'=>'session'], static function($routes){
     $routes->post('configuration/template','Web\Ppm::publish');
     $routes->get('reports','Web\Ppm::reports');
     $routes->get('reports/export','Web\Ppm::export');
+    $routes->get('reports/native','Web\Reporting::native');
+    $routes->get('reports/monthly','Web\Reporting::monthly');
+    $routes->get('reports/monthly/export','Web\Reporting::monthlyExport');
+    $routes->post('reports/monthly/publish','Web\Reporting::publish');
     $routes->get('grid/(:segment)','Web\Ppm::grid/$1');
     $routes->get('audit/graph','Web\Ppm::graphAudit');
     $routes->get('stock','Web\Operations::stock');

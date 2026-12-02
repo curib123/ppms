@@ -14,7 +14,7 @@ final class QueryService
     public function records(object $user)
     {
         Access::require($user,'ppm.read');
-        $q=$this->db->table('form_records r')->select("r.id,r.production_date,CASE WHEN r.reversed_at IS NOT NULL THEN 'reversed' ELSE r.status END AS status,r.version,r.user_id,t.title,t.document_number,v.revision")
+        $q=$this->db->table('form_records r')->select("r.id,r.production_date,CASE WHEN r.reversed_at IS NOT NULL THEN 'reversed' ELSE r.status END AS status,r.version,r.user_id,t.title,t.document_number,v.revision",false)
             ->join('form_versions v','v.id=r.form_version_id')->join('form_templates t','t.id=v.template_id');
         $this->scope($q,$user,'t.department_id');
         if(!$user->can('ppm.configure'))$q->groupStart()->where('r.status','submitted')->orWhere('r.user_id',$user->id)->groupEnd();

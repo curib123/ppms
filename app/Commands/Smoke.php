@@ -116,7 +116,14 @@ final class Smoke extends BaseCommand
             $reversed=$corrections->reverse($actor,$unused['id'],['version'=>$unused['version'],'operation_id'=>Values::uuid(),'reason'=>'Duplicate test receipt']);
             $this->check($reversed['status']==='reversed'&&bccomp($balance($unusedLot),'0',6)===0&&$records->get($actor,$unused['id'])['reversed_at']!==null,'Controlled reversal failed.');
             $this->check($stock->reconcile($actor)['reconciled'],'Ledger mismatch after reversal.');
-            CLI::write('MySQL production, review, idempotency, rollback, graph, cursor, stock, recall and correction smoke checks passed.','green');
+            $reports=new \App\Modules\Reporting\SummaryReportService($db);
+            $reports->publish($actor,'egg',['accepted'=>[['form_version_id'=>$receipt,'section'=>'rows','field'=>'qty','op'=>'SUM','factor'=>'1']]]);
+            $report=$reports->monthly($actor,'egg','2026-12');
+            $this->check($report['days'][1]['accepted']==='10.500000'&&$report['days'][1]['cracked']===null,'Monthly summary included reversed or unmapped data.');
+            $xlsx=\App\Modules\Reporting\NativeExport::bytes('xlsx','Test report',['Month'=>'2026-12'],['Metric','Value'],[['Test','10.500000']]);
+            $pdf=\App\Modules\Reporting\NativeExport::bytes('pdf','Test report',['Month'=>'2026-12'],['Metric','Value'],[['Test','10.500000']]);
+            $this->check(str_starts_with($xlsx,'PK')&&str_starts_with($pdf,'%PDF-'),'Native report export failed.');
+            CLI::write('MySQL production, review, idempotency, rollback, graph, cursor, stock, recall, corrections and native report smoke checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $e){CLI::error($e->getMessage());CLI::error($e->getTraceAsString());return EXIT_ERROR;}
     }

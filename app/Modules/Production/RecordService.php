@@ -5,6 +5,7 @@ namespace App\Modules\Production;
 use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
 use App\Modules\Forms\Schema;
 use App\Modules\Traceability\Graph;
+use App\Modules\Inventory\InventoryService;
 use DomainException;
 
 final class RecordService
@@ -111,21 +112,24 @@ final class RecordService
     }
     private function postRow(array $r,int $number,array $row,int $pv,array $process): void
     {
-        $event=Values::uuid();$inputs=[];
+        $event=Values::uuid();$inputs=[];$allocations=[];$stock=new InventoryService($this->db);
         foreach($process['inputs'] as $m){
             $lot=Values::uuid((string)($row[$m['lot_field']]??''));
             $qty=Values::quantity($row[$m['quantity_field']]??null);
             $actual=$this->db->query('SELECT l.*,b.quantity FROM material_lots l JOIN inventory_balances b ON b.lot_id=l.id WHERE l.id=? AND l.plant_id=1 FOR UPDATE',[$lot])->getRowArray();
             $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
             if(!$actual||(int)$actual['material_id']!==$m['material_id']||$actual['quality_status']!=='released'||($actual['expires_on']!==null&&$actual['expires_on']<max($today,$r['production_date'])))throw new DomainException('Input lot is unavailable, expired, held, or the wrong material.');
-            $total=bcadd($inputs[$lot]??'0',$qty,6);
-            if(bccomp($actual['quantity'],$total,6)<0)throw new Conflict('Insufficient material balance for '.$actual['code'].'.');
-            $inputs[$lot]=$total;
+            $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
+            $stock->location($location);
+            $total=bcadd($allocations[$lot][$location]??'0',$qty,6);
+            if(bccomp($stock->available($lot,$location),$total,6)<0)throw new Conflict('Insufficient material balance for '.$actual['code'].' at the selected location.');
+            $allocations[$lot][$location]=$total;
+            $inputs[$lot]=bcadd($inputs[$lot]??'0',$qty,6);
         }
         $this->db->table('production_events')->insert(['id'=>$event,'record_id'=>$r['id'],'row_index'=>$number,'process_version_id'=>$pv]);
         foreach($inputs as $lot=>$qty){
             $this->db->table('production_event_inputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
-            $this->db->query('UPDATE inventory_balances SET quantity=quantity-? WHERE lot_id=?',[$qty,$lot]);
+            foreach($allocations[$lot] as $location=>$amount)$stock->move($lot,(int)$location,bcsub('0',$amount,6),'consumption',(int)$r['user_id'],'Production input',$event);
             $this->db->table('inventory_movements')->insert(['event_id'=>$event,'lot_id'=>$lot,'movement_type'=>'consumption','quantity'=>$qty]);
         }
         foreach($process['outputs'] as $m){
@@ -136,7 +140,8 @@ final class RecordService
             if($expiry!==null&&$expiry<$r['production_date'])throw new DomainException('Output expiry precedes production.');
             $this->db->table('material_lots')->insert(['id'=>$lot,'plant_id'=>1,'material_id'=>$m['material_id'],'code'=>$code,'quality_status'=>$m['release_policy'],'supplier_id'=>$row[$m['supplier_field']]??null,'supplier_code'=>$row[$m['supplier_code_field']]??null,'expires_on'=>$expiry]);
             $this->db->table('production_event_outputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
-            $this->db->table('inventory_balances')->insert(['lot_id'=>$lot,'quantity'=>$qty]);
+            $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
+            $stock->move($lot,$location,$qty,'production',(int)$r['user_id'],'Production output',$event);
             $this->db->table('inventory_movements')->insert(['event_id'=>$event,'lot_id'=>$lot,'movement_type'=>'production','quantity'=>$qty]);
             foreach($inputs as $parent=>$unused){
                 if(Graph::reachable($lot,$parent,fn($node)=>array_column($this->db->table('lot_trace_edges')->select('child_lot_id')->where('parent_lot_id',$node)->get()->getResultArray(),'child_lot_id')))throw new Conflict('Traceability cycle rejected.');

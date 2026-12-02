@@ -7,7 +7,7 @@ use DomainException;
 
 final class Schema
 {
-    private const TYPES=['text','decimal','number','date','time','select','lot_reference','supplier_reference','equipment_reference','boolean'];
+    private const TYPES=['text','decimal','number','date','time','select','lot_reference','supplier_reference','equipment_reference','location_reference','boolean'];
     public static function definition(array $schema): array
     {
         $header=$schema['header']??[]; $columns=$schema['columns']??[]; $summary=$schema['summary']??[];
@@ -61,8 +61,8 @@ final class Schema
                     $v=Values::uuid(is_string($v)?$v:'');
                     if(!$db->table('material_lots')->where(['id'=>$v,'plant_id'=>1])->countAllResults()) throw new DomainException('Unknown material lot.');
                     break;
-                case 'supplier_reference': case 'equipment_reference':
-                    $table=$f['type']==='supplier_reference'?'suppliers':'equipment';
+                case 'supplier_reference': case 'equipment_reference': case 'location_reference':
+                    $table=match($f['type']){'supplier_reference'=>'suppliers','equipment_reference'=>'equipment','location_reference'=>'storage_locations'};
                     if(!is_scalar($v)||!ctype_digit((string)$v)||!$db->table($table)->where('id',(int)$v)->countAllResults()) throw new DomainException('Unknown reference.');
                     $v=(int)$v; break;
                 default: $v=Values::text($v,2000);

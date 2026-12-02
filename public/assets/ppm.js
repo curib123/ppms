@@ -113,7 +113,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Lightweight visual schema builder. The canonical schema remains JSON.
     const builder=$('visual-builder'), schemaInput=$('schema-json');
     if(builder&&schemaInput){
-        const types=['text','decimal','number','date','time','select','lot_reference','supplier_reference','equipment_reference','boolean'];
+        const types=['text','decimal','number','date','time','select','lot_reference','supplier_reference','equipment_reference','location_reference','boolean'];
         let schema, dragging=null;
         const write=()=>{schemaInput.value=JSON.stringify(schema,null,2);};
         const read=()=>{

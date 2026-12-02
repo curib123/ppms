@@ -11,9 +11,9 @@ final class ConfigurationService
     public function master(object $user,string $type,array $data): int
     {
         Access::require($user,'ppm.configure');
-        if(!in_array($type,['materials','suppliers','equipment','departments'],true)) throw new DomainException('Invalid master-data type.');
+        if(!in_array($type,['materials','suppliers','equipment','departments','customers'],true)) throw new DomainException('Invalid master-data type.');
         $row=['code'=>Values::text($data['code']??null,50),'name'=>Values::text($data['name']??null)];
-        if($type==='materials')$row['unit']=Values::text($data['unit']??null,24);
+        if($type==='materials'){$row['unit']=Values::text($data['unit']??null,24);$row['dispatchable']=!empty($data['dispatchable']);}
         return Transaction::run($this->db,function()use($row,$type,$user){
             if($this->db->table($type)->where('code',$row['code'])->countAllResults())throw new Conflict('Code already exists.');
             $this->db->table($type)->insert($row);$id=(int)$this->db->insertID();
@@ -78,6 +78,9 @@ final class ConfigurationService
                 $mid=(int)($m['material_id']??0);$q=$m['quantity_field']??'';
                 if(!$this->db->table('materials')->where(['id'=>$mid,'active'=>1])->countAllResults()||!is_string($q)||!in_array($columns[$q]??null,['decimal','number'],true))throw new DomainException('Invalid material or quantity field.');
                 $row=['material_id'=>$mid,'quantity_field'=>$q];
+                $loc=$m['location_field']??'';
+                if(!is_string($loc)||($loc!==''&&($columns[$loc]??null)!=='location_reference'))throw new DomainException('Invalid location field mapping.');
+                $row['location_field']=$loc;
                 if($kind==='inputs'){
                     $lot=$m['lot_field']??'';
                     if(!is_string($lot)||($columns[$lot]??null)!=='lot_reference')throw new DomainException('Input must reference a lot field.');

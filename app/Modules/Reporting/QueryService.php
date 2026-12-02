@@ -76,7 +76,7 @@ final class QueryService
     {
         Access::require($user,'ppm.read');
         $data=[];
-        foreach(['departments','materials','suppliers','equipment'] as $t)$data[$t]=$this->db->table($t)->orderBy('name')->limit(1000)->get()->getResultArray();
+        foreach(['departments','materials','suppliers','equipment','storage_locations','customers'] as $t)$data[$t]=$this->db->table($t)->orderBy('name')->limit(1000)->get()->getResultArray();
         return $data;
     }
 }

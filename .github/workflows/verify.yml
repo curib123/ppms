@@ -1,0 +1,55 @@
+name: PPMS verification
+
+on:
+  push:
+    branches: [master, 'build/**']
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test-root-password
+          MYSQL_DATABASE: ppms_test
+          MYSQL_USER: ppms_test
+          MYSQL_PASSWORD: test-app-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP setup
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: intl, mbstring, mysqli, bcmath, curl
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: PHP lint
+        run: composer lint
+      - name: Domain tests
+        run: composer test
+      - name: JavaScript syntax
+        run: node --check public/assets/ppm.js
+      - name: MySQL integration
+        env:
+          PPMS_INTEGRATION_TEST: '1'
+        run: |
+          cp .env.example .env
+          sed -i 's/CI_ENVIRONMENT = production/CI_ENVIRONMENT = development/; s/database.default.database = ppms/database.default.database = ppms_test/; s/database.default.username = ppms/database.default.username = ppms_test/; s/database.default.password = .*/database.default.password = test-app-password/' .env
+          php spark migrate --all
+          php spark db:seed PpmCatalogSeeder
+          php spark ppm:smoke

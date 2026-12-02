@@ -1,0 +1,133 @@
+<?php
+namespace App\Controllers\Web;
+
+use App\Controllers\BaseController;
+use App\Modules\Core\{Access,Values,Forbidden,Conflict};
+use App\Modules\Forms\ConfigurationService;
+use App\Modules\Production\{RecordService,FollowupService};
+use App\Modules\Reporting\QueryService;
+use App\Modules\Traceability\TraceService;
+use DomainException;
+use Throwable;
+
+final class Ppm extends BaseController
+{
+    private function run(callable $work,bool $json=false,bool $post=false)
+    {
+        helper(['url','form']);
+        $this->response->setHeader('Cache-Control','no-store');
+        try{
+            $user=auth('session')->user();
+            if(!$user)throw new Forbidden('Login required.');
+            Access::require($user,'ppm.read');
+            return $work($user,db_connect());
+        }catch(Forbidden|Conflict|DomainException|\JsonException $e){
+            $status=$e instanceof Forbidden?403:($e instanceof Conflict?409:422);
+            if($json)return $this->response->setStatusCode($status)->setJSON(['message'=>$e->getMessage()]);
+            if($post)return redirect()->back()->withInput()->with('error',$e->getMessage());
+            return $this->response->setStatusCode($status)->setBody(view('ppm/error',['message'=>$e->getMessage()]));
+        }catch(Throwable $e){
+            log_message('error','PPMS web failure: {message}',['message'=>$e->getMessage()]);
+            if($json)return $this->response->setStatusCode(500)->setJSON(['message'=>'Unexpected server error.']);
+            return $this->response->setStatusCode(500)->setBody(view('ppm/error',['message'=>'Unexpected server error.']));
+        }
+    }
+    private function page(string $page,array $data=[]){return view('ppm/layout',$data+['page'=>$page,'user'=>auth('session')->user()]);}
+    public function dashboard(){return $this->run(fn($u,$db)=>$this->page('dashboard',['metrics'=>(new QueryService($db))->dashboard($u)]));}
+    public function production(){return $this->run(fn($u,$db)=>$this->page('production',['templates'=>(new QueryService($db))->templates($u)]));}
+    public function newRecord($id)
+    {
+        return $this->run(function($u,$db)use($id){
+            Access::require($u,'ppm.submit');$t=(new RecordService($db))->template($u,(int)$id);
+            if($t['status']!=='published')throw new DomainException('Publish this form before using it.');
+            return $this->recordPage($u,$db,$t,['id'=>Values::uuid(),'version'=>0,'status'=>'draft','production_date'=>(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'),'header'=>[],'rows'=>[[]],'summary'=>[],'user_id'=>$u->id]);
+        });
+    }
+    public function record($id)
+    {
+        return $this->run(function($u,$db)use($id){
+            $s=new RecordService($db);$r=$s->get($u,$id);$t=$s->template($u,(int)$r['form_version_id']);
+            return $this->recordPage($u,$db,$t,$r);
+        });
+    }
+    private function recordPage($u,$db,$t,$r)
+    {
+        $refs=(new QueryService($db))->references($u);
+        $lots=(new QueryService($db))->lots($u)->orderBy('l.created_at','DESC')->limit(1000)->get()->getResultArray();
+        $reviews=$db->table('review_actions')->where('record_id',$r['id'])->orderBy('id')->get()->getResultArray();
+        $outputs=$db->table('production_events e')->select('e.row_number,l.id,l.code,m.name AS material,o.quantity,m.unit,l.quality_status')
+            ->join('production_event_outputs o','o.event_id=e.id')->join('material_lots l','l.id=o.lot_id')->join('materials m','m.id=l.material_id')->where('e.record_id',$r['id'])->get()->getResultArray();
+        return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'outputs'=>$outputs]);
+    }
+    public function save()
+    {
+        return $this->run(function($u,$db){
+            $result=(new RecordService($db))->saveDraft($u,$this->request->getPost());
+            return redirect()->to(site_url('production/record/'.$result['id']))->with('success','Draft saved.');
+        },false,true);
+    }
+    public function submit($id)
+    {
+        return $this->run(function($u,$db)use($id){
+            (new RecordService($db))->submit($u,$id,$this->request->getPost());
+            return redirect()->to(site_url('production/record/'.$id))->with('success','Submitted. Production data is official.');
+        },false,true);
+    }
+    public function review($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,$this->request->getPost());return redirect()->to(site_url('production/record/'.$id))->with('success','Optional review recorded.');},false,true);}
+    public function inventory(){return $this->run(fn($u,$db)=>$this->page('inventory'));}
+    public function quality($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->quality($u,$id,$this->request->getPost());return redirect()->to(site_url('inventory'))->with('success','Material quality status updated.');},false,true);}
+    public function traceability(){return $this->run(fn($u,$db)=>$this->page('traceability',['root'=>(string)$this->request->getGet('root')]));}
+    public function traceSearch(){return $this->run(fn($u,$db)=>$this->response->setJSON((new TraceService($db))->search($u,(string)$this->request->getGet('code'))),true);}
+    public function tracePage($id,$direction){return $this->run(fn($u,$db)=>$this->response->setJSON((new TraceService($db))->page($u,$id,$direction,(int)($this->request->getGet('limit')??100),$this->request->getGet('cursor'))),true);}
+    public function grid($kind){return $this->run(fn($u,$db)=>$this->response->setJSON((new QueryService($db))->grid($u,$kind,$this->request->getGet())),true);}
+    public function configuration()
+    {
+        return $this->run(function($u,$db){
+            Access::require($u,'ppm.configure');
+            $q=new QueryService($db);
+            return $this->page('configuration',['templates'=>$q->templates($u,true),'references'=>$q->references($u)]);
+        });
+    }
+    public function editTemplate($id)
+    {
+        return $this->run(function($u,$db)use($id){
+            Access::require($u,'ppm.configure');$t=(new RecordService($db))->template($u,(int)$id);$process=null;
+            if($t['process_version_id'])$process=Values::decode($db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray()['definition']);
+            return $this->page('configuration',['templates'=>[],'references'=>(new QueryService($db))->references($u),'editing'=>$t,'process'=>$process]);
+        });
+    }
+    public function master(){return $this->run(function($u,$db){(new ConfigurationService($db))->master($u,(string)$this->request->getPost('type'),$this->request->getPost());return redirect()->to(site_url('configuration'))->with('success','Master record created.');},false,true);}
+    public function publish()
+    {
+        return $this->run(function($u,$db){
+            $data=$this->request->getPost();
+            $data['schema']=Values::decode((string)($data['schema_json']??'{}'));
+            $raw=trim((string)($data['process_json']??''));$data['process']=$raw===''?null:Values::decode($raw);
+            (new ConfigurationService($db))->publish($u,$data);
+            return redirect()->to(site_url('configuration'))->with('success','New immutable template revision published.');
+        },false,true);
+    }
+    private function dates(): array
+    {
+        $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')));
+        return [(string)($this->request->getGet('from')??$today->format('Y-m-01')),(string)($this->request->getGet('to')??$today->format('Y-m-d'))];
+    }
+    public function reports(){return $this->run(function($u,$db){[$from,$to]=$this->dates();return $this->page('reports',['from'=>$from,'to'=>$to,'rows'=>(new QueryService($db))->reports($u,$from,$to)]);});}
+    public function export()
+    {
+        return $this->run(function($u,$db){
+            [$from,$to]=$this->dates();$rows=(new QueryService($db))->reports($u,$from,$to);
+            if(count($rows)>10000)throw new DomainException('Narrow the report date range.');
+            $fp=fopen('php://temp','w+');
+            fputcsv($fp,['Document','Title','Production date','Status','Record ID'],',','"','');
+            foreach($rows as $r){
+                $cells=[$r['document_number'],$r['title'],$r['production_date'],$r['status'],$r['id']];
+                $cells=array_map(static fn($v)=>preg_match('/^[\s]*[=+\-@\t\r]/',(string)$v)?"'".$v:$v,$cells);
+                fputcsv($fp,$cells,',','"','');
+            }
+            rewind($fp);$csv=stream_get_contents($fp);fclose($fp);
+            return $this->response->download('production-'.$from.'-'.$to.'.csv',$csv)->setContentType('text/csv');
+        });
+    }
+    public function graphAudit(){return $this->run(fn($u,$db)=>$this->response->setJSON((new TraceService($db))->audit($u)),true);}
+}

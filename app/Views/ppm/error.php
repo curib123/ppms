@@ -1,0 +1,1 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>PPMS</title><link rel="stylesheet" href="<?= base_url('assets/vendor/bootstrap.min.css') ?>"></head><body><main class="container py-5"><h1>Request could not be completed</h1><p><?= esc($message) ?></p><a href="<?= site_url('/') ?>">Return to dashboard</a></main></body></html>

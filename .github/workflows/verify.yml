@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [master]
 
+concurrency:
+  group: ppms-verify-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -43,7 +47,7 @@ jobs:
       - name: Domain tests
         run: composer test
       - name: JavaScript syntax
-        run: node --check public/assets/ppm.js
+        run: for file in public/assets/*.js; do node --check "$file"; done
       - name: MySQL integration
         env:
           PPMS_INTEGRATION_TEST: '1'
@@ -54,9 +58,13 @@ jobs:
           mysql -h 127.0.0.1 -u ppms_test -ptest-app-password ppms_test -e 'SELECT document_revision FROM form_versions LIMIT 1; SELECT token_hash FROM trace_sessions LIMIT 1; SELECT id FROM users LIMIT 1;' 
           php spark db:seed PpmCatalogSeeder
           php spark ppm:smoke
+          php spark ppm:form-smoke
+          php spark ppm:quality-smoke
+          php spark ppm:system-smoke
+          php spark ppm:concurrency-smoke
       - name: Install browser test tooling and local frontend assets
         run: |
-          npm install --no-audit --no-fund --ignore-scripts
+          npm ci --no-audit --no-fund --ignore-scripts
           node tools/vendor-assets.mjs
           npx playwright install --with-deps chromium
       - name: Prepare browser acceptance fixtures

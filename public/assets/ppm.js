@@ -9,29 +9,29 @@ document.addEventListener('DOMContentLoaded', () => {
         if (className) e.className = className;
         return e;
     };
-    $('menu-toggle')?.addEventListener('click', () => $('sidebar')?.classList.toggle('open'));
+
 
     // DataTables is for management grids, not editable production documents.
     if (typeof DataTable !== 'undefined') {
         const safe = DataTable.render.text();
-        if ($('records-grid')) new DataTable('#records-grid', {
+        if ($('records-grid')) PPMS.table('#records-grid', {
             processing:true,serverSide:true,ajax:url('grid/records'),pageLength:25,order:[[2,'desc']],
             columns:[
                 {data:'document_number',render:safe},{data:'title',render:safe},
-                {data:'production_date',render:safe},{data:'status',render:safe},
+                {data:'production_date',render:safe},{data:'status',render:(value,type)=>type==='display'?PPMS.badge(value):value},
                 {data:'id',orderable:false,searchable:false,render:(id,type)=>{
                     if(type!=='display')return id;
-                    const a=create('a','Open');a.href=url('production/record/'+encodeURIComponent(id));return a.outerHTML;
+                    const a=create('a','Open','btn btn-sm btn-outline-secondary');a.href=url('production/record/'+encodeURIComponent(id));return a.outerHTML;
                 }}
             ]
         });
         if ($('lots-grid')) {
             const table=$('lots-grid');
-            new DataTable(table,{
+            PPMS.table(table,{
                 processing:true,serverSide:true,ajax:url('grid/lots'),pageLength:25,
                 columns:[
                     {data:'code',render:safe},{data:'material',render:safe},{data:'quantity',render:safe},
-                    {data:'unit',render:safe},{data:'quality_status',render:safe},{data:'expires_on',defaultContent:'—',render:safe},
+                    {data:'unit',render:safe},{data:'quality_status',render:(value,type)=>type==='display'?PPMS.badge(value):value},{data:'expires_on',defaultContent:'—',render:safe},
                     {data:'id',orderable:false,searchable:false,render:(id,type)=>{
                         if(type!=='display')return id;
                         const div=create('div',undefined,'d-flex gap-2');
@@ -52,117 +52,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
         }
-        if ($('templates-grid')) new DataTable('#templates-grid',{pageLength:25,order:[[0,'asc']]});
-        if ($('report-grid')) new DataTable('#report-grid',{pageLength:25,order:[[2,'desc']]});
-        document.querySelectorAll('.simple-grid').forEach(table=>new DataTable(table,{pageLength:25}));
-        if($('audit-grid'))new DataTable('#audit-grid',{processing:true,serverSide:true,ordering:false,ajax:url('audit/grid'),columns:['id','user_id','action','target','payload','created_at'].map(data=>({data,render:safe}))});
+        if ($('templates-grid')) PPMS.table('#templates-grid',{pageLength:25,order:[[0,'asc']]});
+        if ($('report-grid')) PPMS.table('#report-grid',{pageLength:25,order:[[2,'desc']]});
+        document.querySelectorAll('.simple-grid').forEach(table=>PPMS.table(table,{pageLength:25}));
+        if($('audit-grid'))PPMS.table('#audit-grid',{processing:true,serverSide:true,ordering:false,ajax:url('audit/grid'),columns:['id','user_id','action','target','payload','created_at'].map(data=>({data,render:safe}))});
     } else if ($('records-grid') || $('lots-grid')) {
         const e=create('p','UI assets are missing. Run php tools/assets.php on the server.','alert alert-warning');
         ($('records-grid')||$('lots-grid')).before(e);
-    }
-
-    // A document layout, not a DataTable. Reindex dynamic rows and send one
-    // JSON payload so PHP max_input_vars cannot silently truncate a wide form.
-    const body=$('record-rows'), form=$('record-form');
-    function reindex(){
-        if(!body)return;
-        Array.from(body.rows).forEach((row,i)=>{
-            row.querySelector('.row-no').textContent=String(i+1);
-            row.querySelectorAll('[name]').forEach(input=>input.name=input.name.replace(/^rows\[[^\]]+\]/,'rows['+i+']'));
-        });
-    }
-    $('add-row')?.addEventListener('click',()=>{
-        if(body.rows.length>=500){alert('A record supports up to 500 rows.');return;}
-        body.append($('row-template').content.cloneNode(true));reindex();
-    });
-    body?.addEventListener('click',e=>{
-        if(e.target.closest('.remove-row')){e.target.closest('tr').remove();reindex();}
-    });
-    if(form){
-        let dirty=false;
-        form.addEventListener('input',()=>{dirty=true;});
-        form.addEventListener('change',()=>{dirty=true;});
-        $('add-row')?.addEventListener('click',()=>{dirty=true;});
-        body?.addEventListener('click',e=>{if(e.target.closest('.remove-row'))dirty=true;});
-        $('submit-record')?.addEventListener('submit',e=>{
-            if(dirty){e.preventDefault();alert('Save your latest changes before submission.');}
-            else if(!confirm('Submit this saved record as official production data?'))e.preventDefault();
-        });
-        form.addEventListener('submit',()=>{
-            reindex();
-            const data={header:{},rows:[]};
-            const names=['id','form_version_id','version','production_date','operation_id'];
-            const controls=Array.from(form.querySelectorAll('input[name],select[name],textarea[name]'));
-            for(const input of controls){
-                const name=input.name;
-                if(names.includes(name)){data[name]=input.value;input.disabled=true;continue;}
-                let m=name.match(/^header\[([^\]]+)\]$/);
-                if(m){data.header[m[1]]=input.value;input.disabled=true;continue;}
-                m=name.match(/^rows\[(\d+)\]\[([^\]]+)\]$/);
-                if(m){const i=Number(m[1]);data.rows[i]??={};data.rows[i][m[2]]=input.value;input.disabled=true;}
-            }
-            const payload=create('input');payload.type='hidden';payload.name='record_json';payload.value=JSON.stringify(data);form.append(payload);
-            dirty=false;
-        });
-    }
-    let zoom=1;
-    function applyZoom(){if($('document'))$('document').style.zoom=String(zoom);if($('zoom-level'))$('zoom-level').textContent=Math.round(zoom*100)+'%';}
-    $('zoom-in')?.addEventListener('click',()=>{zoom=Math.min(2,zoom+.1);applyZoom();});
-    $('zoom-out')?.addEventListener('click',()=>{zoom=Math.max(.5,zoom-.1);applyZoom();});
-    $('fullscreen')?.addEventListener('click',()=>{const w=$('document-wrapper');if(w?.requestFullscreen)w.requestFullscreen().catch(()=>alert('Fullscreen is unavailable in this browser.'));});
-    $('exit-fullscreen')?.addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
-
-    // Lightweight visual schema builder. The canonical schema remains JSON.
-    const builder=$('visual-builder'), schemaInput=$('schema-json');
-    if(builder&&schemaInput){
-        const types=['text','decimal','number','date','time','select','lot_reference','supplier_reference','equipment_reference','location_reference','boolean'];
-        let schema, dragging=null;
-        const write=()=>{schemaInput.value=JSON.stringify(schema,null,2);};
-        const read=()=>{
-            try{
-                const value=JSON.parse(schemaInput.value);
-                if(!value||!Array.isArray(value.header)||!Array.isArray(value.columns)||!Array.isArray(value.summary))throw new Error('Expected header, columns and summary arrays.');
-                schema=value;render();
-            }catch(e){builder.replaceChildren(create('p','Invalid schema JSON: '+e.message,'text-danger'));}
-        };
-        function render(){
-            builder.replaceChildren();
-            for(const section of ['header','columns']){
-                const group=create('div',undefined,'border rounded p-2 mb-3');group.append(create('strong',section==='header'?'Header fields':'Table columns'));
-                schema[section].forEach((field,i)=>{
-                    const row=create('div',undefined,'builder-row');row.dataset.index=String(i);
-                    const handle=create('span','⠿','drag-handle');handle.draggable=true;handle.title='Drag to reorder';
-                    handle.addEventListener('dragstart',e=>{dragging={section,i};e.dataTransfer.setData('text/plain',String(i));row.classList.add('dragging');});
-                    handle.addEventListener('dragend',()=>{dragging=null;row.classList.remove('dragging');});
-                    row.addEventListener('dragover',e=>{if(dragging?.section===section)e.preventDefault();});
-                    row.addEventListener('drop',e=>{
-                        e.preventDefault();if(dragging?.section!==section)return;
-                        const [item]=schema[section].splice(dragging.i,1);schema[section].splice(i,0,item);dragging=null;write();render();
-                    });
-                    const key=create('input',undefined,'form-control form-control-sm');key.value=field.key||'';key.placeholder='field_key';key.setAttribute('aria-label','Field key');
-                    key.addEventListener('input',()=>{field.key=key.value;write();});
-                    const label=create('input',undefined,'form-control form-control-sm');label.value=field.label||'';label.placeholder='Label';label.setAttribute('aria-label','Field label');
-                    label.addEventListener('input',()=>{field.label=label.value;write();});
-                    const type=create('select',undefined,'form-select form-select-sm');type.setAttribute('aria-label','Field type');
-                    for(const t of types){const o=create('option',t);o.value=t;o.selected=t===field.type;type.append(o);}
-                    type.addEventListener('change',()=>{field.type=type.value;if(type.value==='select'&&!field.options)field.options=['Option 1'];write();});
-                    const required=create('label',undefined,'small');const cb=create('input');cb.type='checkbox';cb.checked=!!field.required;cb.className='form-check-input me-1';cb.addEventListener('change',()=>{field.required=cb.checked;write();});required.append(cb,document.createTextNode('Required'));
-                    const remove=create('button','×','btn btn-sm btn-outline-danger');remove.type='button';remove.setAttribute('aria-label','Remove field');remove.addEventListener('click',()=>{schema[section].splice(i,1);write();render();});
-                    row.append(handle,key,label,type,required,remove);group.append(row);
-                });
-                if(!schema[section].length)group.append(create('p','No fields yet.','small text-secondary mb-0 mt-2'));
-                builder.append(group);
-            }
-        }
-        function add(section){
-            if(!schema)return;
-            const id='field_'+(schema.header.length+schema.columns.length+1)+'_'+Date.now().toString(36);
-            schema[section].push({key:id,label:'New field',type:'text',required:false});write();render();
-        }
-        $('builder-add-header')?.addEventListener('click',()=>add('header'));
-        $('builder-add-column')?.addEventListener('click',()=>add('columns'));
-        $('builder-reload')?.addEventListener('click',read);
-        read();
     }
 
     // Stateful BFS pages: preserve prior graph elements, display all edges,
@@ -171,6 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(trace){
         let root=trace.dataset.root||'',cursor=null,direction='backward',busy=false,epoch=0,cy=null;
         const nodes=new Map(),edges=new Map();
+        document.addEventListener('ppms:theme',()=>{if(cy)cy.style().selector('node').style('color',getComputedStyle(document.documentElement).getPropertyValue('--muted').trim()).update();});
         const status=$('trace-status'),list=$('trace-list'),relations=$('trace-edges'),more=$('trace-more');
         const detail=$('trace-detail'), start=$('trace-start');
         const setStatus=text=>{status.textContent=text;};
@@ -193,8 +90,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if(cy){cy.destroy();cy=null;}
             if(typeof cytoscape==='function'){
                 cy=cytoscape({container:$('trace-graph'),elements:[],style:[
-                    {selector:'node',style:{label:'data(label)','text-wrap':'wrap','text-max-width':120,'font-size':10,'background-color':'#a11e2b','color':'#334155','text-valign':'bottom','text-margin-y':6,width:32,height:32}},
-                    {selector:'node[quality = "held"], node[quality = "rejected"]',style:{'background-color':'#d97706'}},
+                    {selector:'node',style:{label:'data(label)','text-wrap':'wrap','text-max-width':120,'font-size':10,'background-color':'#b42332','color':getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(),'text-valign':'bottom','text-margin-y':6,width:32,height:32}},
+                    {selector:'node[quality = "held"], node[quality = "rejected"]',style:{'background-color':'#d95b69'}},
                     {selector:'edge',style:{width:1.5,'line-color':'#94a3b8','target-arrow-color':'#94a3b8','target-arrow-shape':'triangle','curve-style':'bezier'}},
                     {selector:':selected',style:{'border-width':3,'border-color':'#172033'}}
                 ],layout:{name:'grid'}});

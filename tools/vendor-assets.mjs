@@ -6,7 +6,10 @@ const assets={
 'dataTables.min.js':'datatables.net/js/dataTables.min.js',
 'dataTables.bootstrap5.min.js':'datatables.net-bs5/js/dataTables.bootstrap5.min.js',
 'dataTables.bootstrap5.min.css':'datatables.net-bs5/css/dataTables.bootstrap5.min.css',
-'cytoscape.min.js':'cytoscape/dist/cytoscape.min.js'
+'cytoscape.min.js':'cytoscape/dist/cytoscape.min.js',
+'chart.umd.js':'chart.js/dist/chart.umd.js',
+'tom-select.complete.min.js':'tom-select/dist/js/tom-select.complete.min.js',
+'tom-select.bootstrap5.min.css':'tom-select/dist/css/tom-select.bootstrap5.min.css'
 };
 await mkdir('public/assets/vendor',{recursive:true});
 for(const [name,source] of Object.entries(assets)){

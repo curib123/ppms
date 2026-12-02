@@ -20,7 +20,7 @@ final class DistributionService
         return Transaction::run($this->db,function()use($user,$data,$id,$customer,$reference,$date,$items,$stock){
             Transaction::graphLock($this->db);
             return $stock->once($user,$id,['action'=>'dispatch']+$data,function()use($user,$id,$customer,$reference,$date,$items,$stock){
-                if(!$this->db->table('customers')->where('id',$customer)->countAllResults())throw new DomainException('Unknown customer.');
+                if(!$this->db->table('customers')->where(['id'=>$customer,'active'=>1])->countAllResults())throw new DomainException('Select an active customer.');
                 if($this->db->table('shipments')->where('reference',$reference)->countAllResults())throw new Conflict('Shipment reference already exists.');
                 $this->db->table('shipments')->insert(['id'=>$id,'customer_id'=>$customer,'reference'=>$reference,'shipped_on'=>$date,'created_by'=>$user->id]);
                 foreach($items as $item){
@@ -81,6 +81,36 @@ final class DistributionService
         $case=$this->db->table('recall_cases')->where('id',$id)->get()->getRowArray()??throw new DomainException('Recall case not found.');
         $lots=$this->db->table('recall_items r')->select('l.id,l.code,m.name AS material,m.unit,r.on_hand,r.quality_status')->join('material_lots l','l.id=r.lot_id')->join('materials m','m.id=l.material_id')->where('r.recall_id',$id)->orderBy('l.code')->get()->getResultArray();
         $shipments=$this->db->table('recall_shipments r')->select('s.reference,s.shipped_on,c.name AS customer,l.code,m.unit,i.quantity')->join('shipment_items i','i.id=r.shipment_item_id')->join('shipments s','s.id=i.shipment_id')->join('customers c','c.id=s.customer_id')->join('material_lots l','l.id=i.lot_id')->join('materials m','m.id=l.material_id')->where('r.recall_id',$id)->orderBy('s.shipped_on')->get()->getResultArray();
-        return ['case'=>$case,'lots'=>$lots,'shipments'=>$shipments];
+        $actions=$this->db->table('recall_actions')->where('recall_id',$id)->orderBy('id')->get()->getResultArray();
+        return ['case'=>$case,'lots'=>$lots,'shipments'=>$shipments,'actions'=>$actions];
+    }
+    public function followup(object $user,string $id,array $data): array
+    {
+        Access::require($user,'ppm.recall');$id=Values::uuid($id);$action=$data['action']??'';$notes=Values::text($data['notes']??null,2000);
+        if(!in_array($action,['note','hold_stock','contained','closed','reopen'],true))throw new DomainException('Unknown recall action.');
+        if($action==='hold_stock')Access::require($user,'ppm.qa');
+        return Transaction::run($this->db,function()use($user,$id,$data,$action,$notes){
+            Transaction::graphLock($this->db);$case=$this->db->table('recall_cases')->where('id',$id)->get()->getRowArray();
+            if(!$case)throw new DomainException('Recall case not found.');
+            if((int)($data['version']??0)!==(int)$case['version'])throw new Conflict('The recall was updated. Reload it before adding your action.');
+            if($case['status']==='closed'&&!in_array($action,['note','reopen'],true))throw new Conflict('Reopen this investigation before changing containment.');
+            if($action==='closed'&&$case['status']!=='contained')throw new Conflict('Record containment before closing this recall.');
+            if($action==='hold_stock'){
+                $after='';
+                do{
+                    $lots=$this->db->table('recall_items r')->select('l.id,l.quality_status,l.retired_at')->join('material_lots l','l.id=r.lot_id')->where('r.recall_id',$id)->where('l.id >',$after)->orderBy('l.id')->limit(250)->get()->getResultArray();
+                    foreach($lots as $lot){$after=$lot['id'];if($lot['retired_at']!==null||in_array($lot['quality_status'],['held','rejected'],true))continue;
+                        $this->db->table('material_lots')->where('id',$lot['id'])->update(['quality_status'=>'held']);
+                        $this->db->table('quality_checks')->insert(['lot_id'=>$lot['id'],'user_id'=>$user->id,'previous_status'=>$lot['quality_status'],'new_status'=>'held','reason'=>'Recall '.$id.': '.$notes]);
+                    }
+                }while(count($lots)===250);
+                $this->db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');
+            }
+            $status=match($action){'contained'=>'contained','closed'=>'closed','reopen'=>'open',default=>$case['status']};
+            $this->db->table('recall_cases')->where('id',$id)->update(['status'=>$status,'version'=>(int)$case['version']+1]);
+            $this->db->table('recall_actions')->insert(['recall_id'=>$id,'user_id'=>$user->id,'action'=>$action,'notes'=>$notes]);
+            Transaction::audit($this->db,(int)$user->id,'recall.'.$action,$id,['notes'=>$notes,'status'=>$status]);
+            return ['id'=>$id,'status'=>$status,'version'=>(int)$case['version']+1];
+        });
     }
 }

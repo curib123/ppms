@@ -37,8 +37,10 @@ final class CorrectionService
                     foreach(array_merge($process['inputs'],$process['outputs']) as $m)
                         foreach($m as $name=>$value)if(str_ends_with($name,'_field')&&is_string($value)&&$value!=='')$protected[$value]=true;
                 }
+                $protected=Schema::protectedFields($schema,array_keys($protected));
                 $h=$r['header'];$rows=$r['rows'];$seen=[];$entries=[];
-                $headerFields=array_column($schema['header'],null,'key');$rowFields=array_column($schema['columns'],null,'key');
+                $definitions=array_column(Schema::tables($schema),null,'key');
+                $headerFields=array_column($schema['header'],null,'key');$rowFields=array_column(Schema::columns($schema),null,'key');
                 foreach($changes as $c){
                     if(!is_array($c)||!array_key_exists('value',$c))throw new DomainException('Invalid change.');
                     $scope=$c['scope']??'';$key=$c['key']??'';
@@ -47,19 +49,24 @@ final class CorrectionService
                     if($scope==='row'&&($index<1||$index>count($rows)))throw new DomainException('Invalid row number.');
                     $field=$scope==='row'?($rowFields[$key]??null):($headerFields[$key]??null);
                     if(!$field)throw new DomainException('Unknown field.');
+                    if($scope==='row'&&!in_array($key,array_column($definitions[$rows[$index-1]['_table']??'main']['columns'],'key'),true))throw new DomainException('Field belongs to a different table.');
+                    if(isset($field['formula']))throw new Conflict('Calculated fields are recomputed from their inputs.');
                     if(isset($protected[$key])||in_array($field['type'],['lot_reference','location_reference','supplier_reference'],true))throw new Conflict('Stock or genealogy-affecting fields require a controlled reversal and new submission.');
                     $fingerprint="$scope:$index:$key";
                     if(isset($seen[$fingerprint]))throw new DomainException('Duplicate change.');
                     $seen[$fingerprint]=true;
-                    $validated=Schema::values([$field],[$key=>$c['value']],$this->db)[$key];
+                    $validationField=$field;unset($validationField['visible_when']);
+                    $validated=Schema::values([$validationField],[$key=>$c['value']],$this->db)[$key];
                     if($scope==='header'){$old=$h[$key]??null;$h[$key]=$validated;}
                     else{$old=$rows[$index-1][$key]??null;$rows[$index-1][$key]=$validated;}
                     if($old!==$validated)$entries[]=['scope'=>$scope,'row_index'=>$index,'key'=>$key,'before'=>$old,'after'=>$validated];
                 }
                 if(!$entries)throw new DomainException('No values changed.');
-                $summary=Schema::summarize($schema['summary'],$rows);$version=(int)$r['version']+1;
+                $h=Schema::values($schema['header'],$h,$this->db,['user_id'=>$r['user_id'],'_allow_inactive_refs'=>true]);
+                foreach($rows as &$row){$table=$row['_table']??'main';$row=Schema::values($definitions[$table]['columns'],$row,$this->db,$h+['user_id'=>$r['user_id'],'_allow_inactive_refs'=>true])+['_table'=>$table];}unset($row);
+                $summary=Schema::summarize($schema['summary'],$rows,$h);$version=(int)$r['version']+1;
                 $this->db->table('form_records')->where('id',$id)->update(['header_json'=>Values::json($h),'summary_json'=>Values::json($summary),'version'=>$version]);
-                foreach($rows as $i=>$row)$this->db->table('form_record_rows')->where(['record_id'=>$id,'row_index'=>$i+1])->update(['values_json'=>Values::json($row)]);
+                foreach($rows as $i=>$row){unset($row['_table']);$this->db->table('form_record_rows')->where(['record_id'=>$id,'row_index'=>$i+1])->update(['values_json'=>Values::json($row)]);}
                 $audit=['kind'=>'amend','from_version'=>(int)$r['version'],'to_version'=>$version,'fields'=>$entries,'summary_before'=>$r['summary'],'summary_after'=>$summary];
                 $this->db->table('record_amendments')->insert(['id'=>$operation,'record_id'=>$id,'user_id'=>$user->id,'reason'=>$reason,'changes_json'=>Values::json($audit)]);
                 Transaction::audit($this->db,(int)$user->id,'record.amend',$id,$audit+['reason'=>$reason]);

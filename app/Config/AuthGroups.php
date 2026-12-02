@@ -12,17 +12,25 @@ class AuthGroups extends \CodeIgniter\Shield\Config\AuthGroups
         'senior_supervisor'=>['title'=>'Senior supervisor','description'=>'Optional review and approval'],
         'warehouse'=>['title'=>'Warehouse personnel','description'=>'Stock operations and distribution'],
         'auditor'=>['title'=>'Auditor','description'=>'Read-only records and genealogy'],
+        'document_controller'=>['title'=>'Document controller','description'=>'Controlled templates and reference data'],
+        'plant_manager'=>['title'=>'Plant manager','description'=>'Plant-wide reporting, optional approvals and recalls'],
+        'team_leader'=>['title'=>'Team leader','description'=>'Assigned-department production and optional review'],
     ];
     public array $permissions = [
         'ppm.read'=>'Read production records and lots','ppm.submit'=>'Submit production records',
-        'ppm.configure'=>'Configure master data and templates','ppm.qa'=>'Apply material quality status',
+        'ppm.configure'=>'Configure master data and templates','ppm.qa'=>'Inspect and release material quality',
+        'ppm.specify'=>'Publish immutable quality specifications','ppm.corrective'=>'Update assigned corrective actions',
         'ppm.review'=>'Record optional review actions','ppm.manage'=>'Administer accounts',
+        'ppm.evaluate'=>'Evaluate submitted records','ppm.check'=>'Check submitted records','ppm.approve'=>'Record optional approval of submitted records',
         'ppm.inventory'=>'Operate inventory','ppm.adjust'=>'Authorize stock adjustments and wastage','ppm.dispatch'=>'Dispatch configured finished products','ppm.recall'=>'Investigate affected lots and shipments','ppm.amend'=>'Record controlled amendments','ppm.audit'=>'View audit history',
     ];
     public array $matrix = [
-        'admin'=>['ppm.*'],'personnel'=>['ppm.read','ppm.submit'],
-        'qa'=>['ppm.read','ppm.qa','ppm.review','ppm.recall','ppm.amend'],'supervisor'=>['ppm.read','ppm.review'],
-        'junior_supervisor'=>['ppm.read','ppm.review'],'senior_supervisor'=>['ppm.read','ppm.review'],
-        'warehouse'=>['ppm.read','ppm.inventory','ppm.dispatch'],'auditor'=>['ppm.read','ppm.audit'],
+        'admin'=>['ppm.*'],'personnel'=>['ppm.read','ppm.submit','ppm.corrective'],
+        'qa'=>['ppm.read','ppm.qa','ppm.specify','ppm.corrective','ppm.review','ppm.evaluate','ppm.recall','ppm.amend'],'supervisor'=>['ppm.read','ppm.review','ppm.check','ppm.corrective'],
+        'junior_supervisor'=>['ppm.read','ppm.review','ppm.check','ppm.corrective'],'senior_supervisor'=>['ppm.read','ppm.review','ppm.approve','ppm.corrective'],
+        'warehouse'=>['ppm.read','ppm.inventory','ppm.dispatch','ppm.corrective'],'auditor'=>['ppm.read','ppm.audit'],
+        'document_controller'=>['ppm.read','ppm.configure'],
+        'plant_manager'=>['ppm.read','ppm.review','ppm.approve','ppm.recall','ppm.corrective'],
+        'team_leader'=>['ppm.read','ppm.submit','ppm.review','ppm.corrective'],
     ];
 }

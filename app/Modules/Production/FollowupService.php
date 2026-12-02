@@ -11,13 +11,15 @@ final class FollowupService
     public function review(object $user,string $id,array $data): void
     {
         Access::require($user,'ppm.review');
-        $r=(new RecordService($this->db))->get($user,$id);
-        if($r['status']!=='submitted'||$r['reversed_at']!==null||!(bool)$r['review_enabled'])throw new DomainException('Optional review is not enabled for this submitted record.');
         $action=$data['action']??'';
         if(!in_array($action,['evaluated','checked','reviewed','approved','note','correction_requested'],true))throw new DomainException('Unknown review action.');
+        Access::require($user,match($action){'evaluated'=>'ppm.evaluate','checked'=>'ppm.check','approved'=>'ppm.approve',default=>'ppm.review'});
         $position=Values::text($data['position']??null,180);
         $remarks=Values::text($data['remarks']??null,2000);
         Transaction::run($this->db,function()use($user,$id,$action,$position,$remarks){
+            Transaction::graphLock($this->db);
+            $r=(new RecordService($this->db))->get($user,$id);
+            if($r['status']!=='submitted'||$r['reversed_at']!==null||!(bool)$r['review_enabled'])throw new DomainException('Optional review is not enabled for this submitted record.');
             $this->db->table('review_actions')->insert(['record_id'=>$id,'user_id'=>$user->id,'reviewer_name'=>$user->username??(string)$user->id,'reviewer_position'=>$position,'action'=>$action,'remarks'=>$remarks]);
             Transaction::audit($this->db,(int)$user->id,'review.'.$action,$id);
         });
@@ -33,6 +35,7 @@ final class FollowupService
             if(!$old)throw new DomainException('Lot not found.');
             if($old['retired_at']!==null)throw new DomainException('Retired lots cannot be released or reclassified.');
             if($status==='released'&&$old['expires_on']!==null&&$old['expires_on']<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'))throw new DomainException('Expired material cannot be released.');
+            if($status==='released')(new \App\Modules\Quality\QualityService($this->db))->assertReleaseAllowed($lot);
             $this->db->table('material_lots')->where('id',$lot)->update(['quality_status'=>$status]);
             $this->db->table('quality_checks')->insert(['lot_id'=>$lot,'user_id'=>$user->id,'previous_status'=>$old['quality_status'],'new_status'=>$status,'reason'=>$reason]);
             $this->db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');

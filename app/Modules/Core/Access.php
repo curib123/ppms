@@ -10,7 +10,7 @@ final class Access
     }
     public static function allDepartments(object $user): bool
     {
-        return $user->inGroup('admin','qa','supervisor','junior_supervisor','senior_supervisor','auditor','warehouse');
+        return $user->inGroup('admin','qa','supervisor','junior_supervisor','senior_supervisor','auditor','warehouse','document_controller','plant_manager');
     }
     public static function department($db,object $user,int $department): void
     {

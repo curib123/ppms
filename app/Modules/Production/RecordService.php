@@ -6,6 +6,7 @@ use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
 use App\Modules\Forms\Schema;
 use App\Modules\Traceability\Graph;
 use App\Modules\Inventory\InventoryService;
+use App\Modules\Quality\QualityService;
 use DomainException;
 
 final class RecordService
@@ -19,6 +20,8 @@ final class RecordService
         if($t['status']==='draft'&&!$user->can('ppm.configure'))throw new Forbidden('Unpublished template.');
         Access::department($this->db,$user,(int)$t['department_id']);
         $t['schema']=Values::decode($t['schema_json']);unset($t['schema_json']);
+        $t['process']=null;
+        if($t['process_version_id']){$definition=$this->db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray();$t['process']=Values::decode($definition['definition']);}
         return $t;
     }
     public function get(object $user,string $id): array
@@ -31,7 +34,11 @@ final class RecordService
         if($r['status']==='draft'&&(int)$r['user_id']!==(int)$user->id&&!$user->can('ppm.configure'))throw new Forbidden('Draft belongs to another user.');
         $r['header']=Values::decode($r['header_json']);$r['summary']=Values::decode($r['summary_json']);
         unset($r['header_json'],$r['summary_json']);
-        $r['rows']=array_map(static fn($row)=>Values::decode($row['values_json']),$this->db->table('form_record_rows')->where('record_id',$id)->orderBy('row_index')->get()->getResultArray());
+        $r['rows']=[];$r['tables']=[];
+        foreach($this->db->table('form_record_rows')->where('record_id',$id)->orderBy('row_index')->get()->getResultArray() as $stored){
+            $row=Values::decode($stored['values_json']);$table=$stored['table_key'];
+            $r['rows'][]=$row+['_table'=>$table];$r['tables'][$table][]=$row;
+        }
         return $r;
     }
     public function saveDraft(object $user,array $data): array
@@ -42,11 +49,32 @@ final class RecordService
         if($t['status']!=='published')throw new DomainException('Template is not published.');
         $date=Values::date($data['production_date']??null);
         $header=$data['header']??[];$rows=$data['rows']??[];
+        $definitions=array_column(Schema::tables($t['schema']),null,'key');
+        if(isset($data['tables'])){
+            if(!is_array($data['tables'])||!empty($data['rows']))throw new DomainException('Use either rows or tables, not both.');
+            $rows=[];
+            foreach($data['tables'] as $key=>$tableRows){
+                if(!isset($definitions[$key])||!is_array($tableRows)||!array_is_list($tableRows))throw new DomainException('Invalid production table.');
+                foreach($tableRows as $row){if(!is_array($row))throw new DomainException('Invalid row.');$row['_table']=$key;$rows[]=$row;}
+            }
+        }
         if(!is_array($header)||!is_array($rows)||!array_is_list($rows)||count($rows)>500||strlen(Values::json([$header,$rows]))>2000000)throw new DomainException('Invalid or oversized draft.');
-        foreach($rows as $row)if(!is_array($row))throw new DomainException('Invalid row.');
-        return Transaction::run($this->db,function()use($user,$data,$id,$tid,$date,$header,$rows){
+        $counts=[];
+        foreach($rows as $row){
+            if(!is_array($row))throw new DomainException('Invalid row.');$key=$row['_table']??'main';
+            if(!is_string($key)||!isset($definitions[$key]))throw new DomainException('Unknown production table.');
+            $counts[$key]=($counts[$key]??0)+1;
+            if($counts[$key]>($definitions[$key]['max_rows']??500))throw new DomainException('Too many rows in '.$definitions[$key]['label'].'.');
+        }
+        // Canonical table order keeps displayed row numbers aligned with provenance and amendments.
+        $ordered=[];foreach(array_keys($definitions) as $key)foreach($rows as $row)if(($row['_table']??'main')===$key)$ordered[]=$row;
+        $rows=$ordered;
+        $header=Schema::defaults($t['schema']['header'],$header,['user_id'=>$user->id]);
+        foreach($rows as &$row)$row=Schema::defaults($definitions[$row['_table']??'main']['columns'],$row,['user_id'=>$user->id]);unset($row);
+        $preview=$this->preview($t['schema'],$header,$rows,(int)$user->id);
+        return Transaction::run($this->db,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview){
             Transaction::graphLock($this->db);
-            return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$date,$header,$rows){
+            return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview){
                 $existing=$this->db->query('SELECT * FROM form_records WHERE id=? FOR UPDATE',[$id])->getRowArray();
                 $record=['production_date'=>$date,'header_json'=>Values::json($header),'summary_json'=>'{}'];
                 if($existing){
@@ -60,9 +88,12 @@ final class RecordService
                     $version=1;
                     $this->db->table('form_records')->insert($record+['id'=>$id,'user_id'=>$user->id,'form_version_id'=>$tid,'version'=>$version,'status'=>'draft']);
                 }
-                foreach($rows as $i=>$row)$this->db->table('form_record_rows')->insert(['record_id'=>$id,'row_index'=>$i+1,'values_json'=>Values::json($row)]);
+                foreach($rows as $i=>$row){
+                    $key=$row['_table']??'main';unset($row['_table']);
+                    $this->db->table('form_record_rows')->insert(['record_id'=>$id,'row_index'=>$i+1,'table_key'=>$key,'values_json'=>Values::json($row)]);
+                }
                 Transaction::audit($this->db,(int)$user->id,'record.draft',$id,['version'=>$version]);
-                return ['id'=>$id,'version'=>$version,'status'=>'draft'];
+                return ['id'=>$id,'version'=>$version,'status'=>'draft','preview'=>$preview];
             });
         });
     }
@@ -76,19 +107,29 @@ final class RecordService
                 if((int)$r['user_id']!==(int)$user->id)throw new Forbidden('Only the submitting personnel may post this draft.');
                 if($r['status']!=='draft'||(int)$r['version']!==(int)($data['version']??0))throw new Conflict('Draft version no longer current.');
                 $t=$this->template($user,(int)$r['form_version_id']);$schema=$t['schema'];
-                $header=Schema::values($schema['header'],$r['header'],$this->db);
-                if($schema['columns']&&!$r['rows'])throw new DomainException('At least one production row is required.');
+                $header=Schema::values($schema['header'],$r['header'],$this->db,['user_id'=>$user->id]);
+                $definitions=array_column(Schema::tables($schema),null,'key');$counts=[];
+                foreach($r['rows'] as $row)$counts[$row['_table']??'main']=($counts[$row['_table']??'main']??0)+1;
+                foreach($definitions as $key=>$definition){
+                    $count=$counts[$key]??0;
+                    if($count<($definition['min_rows']??0)||$count>($definition['max_rows']??500))throw new DomainException('Check the number of rows in '.$definition['label'].'.');
+                }
                 $rows=[];$process=null;
                 if($t['process_version_id']){
                     $p=$this->db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray();
                     $process=Values::decode($p['definition']);
                 }
                 foreach($r['rows'] as $i=>$row){
-                    $row=Schema::values($schema['columns'],$row,$this->db);$rows[]=$row;
+                    $key=$row['_table']??'main';
+                    if(!isset($definitions[$key]))throw new DomainException('Record contains an unknown table.');
+                    $row=Schema::values($definitions[$key]['columns'],$row,$this->db,$header+['user_id'=>$user->id]);$rows[]=$row+['_table'=>$key];
                     $this->db->table('form_record_rows')->where(['record_id'=>$id,'row_index'=>$i+1])->update(['values_json'=>Values::json($row)]);
-                    if($process!==null)$this->postRow($r,$i+1,$row,(int)$t['process_version_id'],$process);
+                    if($process!==null){
+                        $mapped=[];foreach(['inputs','outputs'] as $kind)$mapped[$kind]=array_values(array_filter($process[$kind],static fn($m)=>($m['table']??'main')===$key));
+                        if($mapped['inputs']||$mapped['outputs'])$this->postRow($r,$i+1,$row,(int)$t['process_version_id'],$mapped,$key);
+                    }
                 }
-                $summary=Schema::summarize($schema['summary'],$rows);$version=(int)$r['version']+1;
+                $summary=Schema::summarize($schema['summary'],$rows,$header);$version=(int)$r['version']+1;
                 $this->db->table('form_records')->where('id',$id)->update(['status'=>'submitted','version'=>$version,'header_json'=>Values::json($header),'summary_json'=>Values::json($summary),'submitted_at'=>gmdate('Y-m-d H:i:s')]);
                 if($process!==null)$this->db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');
                 Transaction::audit($this->db,(int)$user->id,'record.submit',$id,['version'=>$version]);
@@ -97,6 +138,18 @@ final class RecordService
             });
         });
     }
+    /** Preview uses the same decimal engine as submission, with required checks deferred. */
+    private function preview(array $schema,array $header,array $rows,int $user):array
+    {
+        $optional=static function(array $fields):array{return array_map(static function($field){$field['required']=false;return $field;},$fields);};
+        try{
+            $header=Schema::values($optional($schema['header']),$header,$this->db,['user_id'=>$user]);
+            $tables=array_column(Schema::tables($schema),null,'key');$out=[];
+            foreach($rows as $row){$key=$row['_table']??'main';$out[]=Schema::values($optional($tables[$key]['columns']),$row,$this->db,$header+['user_id'=>$user])+['_table'=>$key];}
+            return ['header'=>$header,'rows'=>$out,'summary'=>Schema::summarize($schema['summary'],$out,$header)];
+        }catch(DomainException $error){return ['error'=>$error->getMessage()];}
+    }
+
     private function idempotent(object $user,array $data,callable $work): array
     {
         if(empty($data['operation_id']))return $work();
@@ -110,15 +163,16 @@ final class RecordService
         $this->db->table('sync_operations')->insert(['user_id'=>$user->id,'operation_id'=>$op,'request_hash'=>$hash,'response_json'=>Values::json($result)]);
         return $result;
     }
-    private function postRow(array $r,int $number,array $row,int $pv,array $process): void
+    private function postRow(array $r,int $number,array $row,int $pv,array $process,string $table='main'): void
     {
-        $event=Values::uuid();$inputs=[];$allocations=[];$stock=new InventoryService($this->db);
+        $event=Values::uuid();$inputs=[];$allocations=[];$stock=new InventoryService($this->db);$quality=new QualityService($this->db);
         foreach($process['inputs'] as $m){
             $lot=Values::uuid((string)($row[$m['lot_field']]??''));
-            $qty=Values::quantity($row[$m['quantity_field']]??null);
+            $qty=$this->mappedQuantity($row,$m);
             $actual=$this->db->query('SELECT l.*,b.quantity FROM material_lots l JOIN inventory_balances b ON b.lot_id=l.id WHERE l.id=? AND l.plant_id=1 FOR UPDATE',[$lot])->getRowArray();
             $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
             if(!$actual||(int)$actual['material_id']!==$m['material_id']||$actual['retired_at']!==null||$actual['quality_status']!=='released'||($actual['expires_on']!==null&&$actual['expires_on']<max($today,$r['production_date'])))throw new DomainException('Input lot is unavailable, expired, held, or the wrong material.');
+            $quality->assertReleaseAllowed($lot);
             $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
             $stock->location($location);
             $total=bcadd($allocations[$lot][$location]??'0',$qty,6);
@@ -126,19 +180,20 @@ final class RecordService
             $allocations[$lot][$location]=$total;
             $inputs[$lot]=bcadd($inputs[$lot]??'0',$qty,6);
         }
-        $this->db->table('production_events')->insert(['id'=>$event,'record_id'=>$r['id'],'row_index'=>$number,'process_version_id'=>$pv]);
+        $this->db->table('production_events')->insert(['id'=>$event,'record_id'=>$r['id'],'row_index'=>$number,'process_version_id'=>$pv,'table_key'=>$table]);
         foreach($inputs as $lot=>$qty){
             $this->db->table('production_event_inputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
             foreach($allocations[$lot] as $location=>$amount)$stock->move($lot,(int)$location,bcsub('0',$amount,6),'consumption',(int)$r['user_id'],'Production input',$event);
             $this->db->table('inventory_movements')->insert(['event_id'=>$event,'lot_id'=>$lot,'movement_type'=>'consumption','quantity'=>$qty]);
         }
         foreach($process['outputs'] as $m){
-            $lot=Values::uuid();$qty=Values::quantity($row[$m['quantity_field']]??null);
-            $code=$m['code_field']!==''?Values::text($row[$m['code_field']]??null,160):'LOT-'.strtoupper($lot);
+            if(!$this->db->table('materials')->where(['id'=>$m['material_id'],'active'=>1])->countAllResults())throw new DomainException('Output material is archived or unavailable.');
+            $lot=Values::uuid();$qty=$this->mappedQuantity($row,$m);
+            $code=isset($m['code_rule'])?$this->productionCode($m['code_rule'],$r['production_date'],(int)$m['material_id']):($m['code_field']!==''?Values::text($row[$m['code_field']]??null,160):'LOT-'.strtoupper($lot));
             if($this->db->table('material_lots')->where(['plant_id'=>1,'code'=>$code])->countAllResults())throw new Conflict('Duplicate output lot code: '.$code);
             $expiry=$row[$m['expiry_field']]??null;
             if($expiry!==null&&$expiry<$r['production_date'])throw new DomainException('Output expiry precedes production.');
-            $this->db->table('material_lots')->insert(['id'=>$lot,'plant_id'=>1,'material_id'=>$m['material_id'],'code'=>$code,'quality_status'=>$m['release_policy'],'supplier_id'=>$row[$m['supplier_field']]??null,'supplier_code'=>$row[$m['supplier_code_field']]??null,'expires_on'=>$expiry]);
+            $this->db->table('material_lots')->insert(['id'=>$lot,'plant_id'=>1,'material_id'=>$m['material_id'],'code'=>$code,'quality_status'=>$quality->requiresInspection((int)$m['material_id'])?'pending':$m['release_policy'],'supplier_id'=>$row[$m['supplier_field']]??null,'supplier_code'=>$row[$m['supplier_code_field']]??null,'expires_on'=>$expiry]);
             $this->db->table('production_event_outputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
             $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
             $stock->move($lot,$location,$qty,'production',(int)$r['user_id'],'Production output',$event);
@@ -148,5 +203,30 @@ final class RecordService
                 $this->db->table('lot_trace_edges')->insert(['parent_lot_id'=>$parent,'child_lot_id'=>$lot,'production_event_id'=>$event]);
             }
         }
+    }
+    private function mappedQuantity(array $row,array $mapping):string
+    {
+        $qty=Values::quantity($row[$mapping['quantity_field']]??null);
+        $factor=Values::quantity($mapping['quantity_factor']??'1');
+        $exact=bcmul($qty,$factor,12);$converted=bcmul($qty,$factor,6);
+        if(bccomp($exact,$converted,12)!==0)throw new DomainException('Unit conversion exceeds six-decimal inventory precision.');
+        return Values::quantity($converted);
+    }
+    /** Called under the plant lock; one transactional counter per prefix/date. */
+    private function productionCode(array $rule,string $date,int $material):string
+    {
+        $prefix=Values::text($rule['prefix']??null,40);$format=$rule['date_format']??'Ymd';$digits=(int)($rule['digits']??4);
+        if(!preg_match('/^[A-Za-z0-9_-]+$/D',$prefix)||!in_array($format,['Ymd','ymd','Ym','none'],true)||$digits<3||$digits>8)throw new DomainException('Invalid production code rule.');
+        $stamp=$format==='none'?'':(new \DateTimeImmutable($date))->format($format);$base=$prefix.($stamp!==''?'-'.$stamp:'');
+        $scope=hash('sha256',$base); // Shared prefixes cannot generate conflicting lot codes.
+        $counter=$this->db->table('production_code_counters')->where('scope_hash',$scope)->get()->getRowArray();
+        $number=(int)($counter['next_number']??1);
+        do{
+            if(strlen((string)$number)>$digits)throw new DomainException('Production code sequence is exhausted.');
+            $code=$base.'-'.str_pad((string)$number,$digits,'0',STR_PAD_LEFT);$number++;
+        }while($this->db->table('material_lots')->where(['plant_id'=>1,'code'=>$code])->countAllResults());
+        if($counter)$this->db->table('production_code_counters')->where('scope_hash',$scope)->update(['next_number'=>$number]);
+        else $this->db->table('production_code_counters')->insert(['scope_hash'=>$scope,'next_number'=>$number]);
+        return $code;
     }
 }

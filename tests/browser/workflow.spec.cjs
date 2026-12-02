@@ -27,7 +27,10 @@ test('authenticated browser production, genealogy, reporting and permission acce
     expect(raw).toBeTruthy();
     await page.getByRole('link',{name:'Production',exact:true}).click();
     await page.getByRole('link',{name:/Browser transformation/}).click();
-    await page.locator('[name="rows[0][source]"]').fill(raw);
+    const source = page.locator('[name="rows[0][source]"]').locator('..').locator('.ts-control input');
+    await source.fill('BROWSER-RAW-001');
+    await page.locator('.ts-dropdown .option').filter({hasText:'BROWSER-RAW-001'}).click();
+    await expect(page.locator('[name="rows[0][source]"]')).toHaveValue(raw);
     await page.locator('[name="rows[0][qty]"]').fill('4.25');
     await page.locator('[name="rows[0][code]"]').fill('BROWSER-FINISHED-001');
     await page.getByRole('button',{name:'Save draft',exact:true}).click();

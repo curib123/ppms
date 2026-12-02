@@ -26,7 +26,11 @@
   },
   "scripts": {
     "post-autoload-dump": "@php tools/bootstrap.php",
-    "test": "@php tests/domain.php",
+    "test": [
+      "@php tests/domain.php",
+      "@php tests/forms.php",
+      "@php tests/graph-volume.php"
+    ],
     "lint": "@php tools/lint.php"
   }
 }

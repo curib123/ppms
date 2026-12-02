@@ -50,30 +50,21 @@ final class Ppm extends BaseController
     public function dispatch(){return $this->run(fn($u,$db)=>(new DistributionService($db))->dispatch($u,$this->body()));}
     public function recall(){return $this->run(fn($u,$db)=>(new DistributionService($db))->recall($u,$this->body()));}
     public function recallDetails($id){return $this->run(fn($u,$db)=>(new DistributionService($db))->details($u,$id));}
-    public function push()
-    {
-        // Each operation is atomic and independently acknowledged. No mobile client is included.
-        return $this->run(function($u,$db){
-            $batch=$this->body()['operations']??null;
-            if(!is_array($batch)||!array_is_list($batch)||count($batch)>50)throw new DomainException('Provide at most 50 operations.');
-            $out=[];$service=new RecordService($db);
-            foreach($batch as $op){
-                try{
-                    if(!is_array($op)||!is_array($op['payload']??null))throw new DomainException('Invalid operation.');
-                    $operation=Values::uuid((string)($op['operation_id']??''));
-                    $payload=['operation_id'=>$operation]+$op['payload'];
-                    $result=match($op['type']??''){
-                        'save_draft'=>$service->saveDraft($u,$payload),
-                        'submit'=>$service->submit($u,(string)($payload['id']??''),$payload),
-                        default=>throw new DomainException('Unsupported operation.'),
-                    };
-                    $out[]=['operation_id'=>$operation,'status'=>'committed','data'=>$result];
-                }catch(Forbidden|Conflict|DomainException $e){
-                    $out[]=['operation_id'=>$op['operation_id']??null,'status'=>'rejected','message'=>$e->getMessage()];
-                    break; // preserve dependency order; retry subsequent operations after resolving
-                }
-            }
-            return $out;
-        });
-    }
+    public function push(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->push($u,$this->body()));}
+    public function pull(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->pull($u,$this->request->getGet()));}
+    public function registerDevice(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->register($u,$this->body()));}
+    public function devices(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->devices($u));}
+    public function revokeDevice($id){return $this->run(function($u,$db)use($id){(new \App\Modules\Synchronization\SyncService($db))->revoke($u,$id);return ['revoked'=>true];});}
+    public function conflicts(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->conflicts($u));}
+    public function resolveConflict($id){return $this->run(function($u,$db)use($id){(new \App\Modules\Synchronization\SyncService($db))->resolve($u,(int)$id,$this->body());return ['resolved'=>true];});}
+    public function lookup($kind){return $this->run(fn($u,$db)=>(new QueryService($db))->lookup($u,$kind,$this->request->getGet()));}
+    public function lot($id){return $this->run(function($u,$db)use($id){
+        Access::require($u,'ppm.read');$lot=(new InventoryService($db))->lot(Values::uuid($id));
+        $lot['locations']=$db->table('location_balances b')->select('b.location_id,s.name,b.quantity')->join('storage_locations s','s.id=b.location_id')->where('b.lot_id',$id)->get()->getResultArray();
+        return $lot;
+    });}
+    public function pendingReviews(){return $this->run(fn($u,$db)=>(new QueryService($db))->reviews($u,$this->request->getGet()));}
+    public function reviewApprove($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,['action'=>'approved']+$this->body());return ['record_status'=>'submitted'];});}
+    public function reviewReject($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,['action'=>'correction_requested']+$this->body());return ['record_status'=>'submitted'];});}
+    public function recallAction($id){return $this->run(fn($u,$db)=>(new DistributionService($db))->followup($u,$id,$this->body()));}
 }

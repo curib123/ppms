@@ -30,6 +30,8 @@ $routes->group('', ['filter'=>'session'], static function($routes){
     $routes->get('reports','Web\Ppm::reports');
     $routes->get('reports/export','Web\Ppm::export');
     $routes->get('reports/native','Web\Reporting::native');
+    $routes->get('reports/operations','Web\OperationalReports::index');
+    $routes->get('reports/operations/export','Web\OperationalReports::export');
     $routes->get('reports/monthly','Web\Reporting::monthly');
     $routes->get('reports/monthly/export','Web\Reporting::monthlyExport');
     $routes->post('reports/monthly/publish','Web\Reporting::publish');

@@ -3,6 +3,7 @@ const password=process.env.PPMS_BROWSER_PASSWORD;
 
 async function login(page) {
     if(!password)throw new Error('PPMS_BROWSER_PASSWORD must be configured for the disposable test accounts.');
+    await page.emulateMedia({reducedMotion:'reduce'});
     await page.goto('/login');
     await page.locator('#email').fill('admin@example.test');
     await page.locator('#password').fill(password);
@@ -10,6 +11,7 @@ async function login(page) {
     await expect(page.getByRole('heading',{name:'Production dashboard'})).toBeVisible();
 }
 async function screenshot(page,testInfo,name) {
+    await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
     const path=testInfo.outputPath(name+'.png');
     await page.screenshot({path,fullPage:true,animations:'disabled'});
     await testInfo.attach(name,{path,contentType:'image/png'});

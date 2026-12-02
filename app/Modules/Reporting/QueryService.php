@@ -72,7 +72,7 @@ final class QueryService
         $records=$this->records($user);
         $submitted=(clone $records)->where('r.status','submitted')->where('r.reversed_at',null)->countAllResults();
         $drafts=(clone $records)->where('r.status','draft')->countAllResults();
-        $lots=$this->lots($user);$lotCount=(clone $lots)->countAllResults();
+        $lots=$this->lots($user)->where('l.retired_at',null);$lotCount=(clone $lots)->countAllResults();
         $held=(clone $lots)->whereIn('l.quality_status',['pending','held','rejected'])->countAllResults();
         return ['submitted'=>$submitted,'drafts'=>$drafts,'lots'=>$lotCount,'quality_pending'=>$held];
     }
@@ -98,7 +98,7 @@ final class QueryService
         $departments=$this->db->table('form_records r')->select('d.name,COUNT(*) AS records',false)->join('form_versions v','v.id=r.form_version_id')->join('form_templates t','t.id=v.template_id')->join('departments d','d.id=t.department_id')->where(['r.status'=>'submitted','r.reversed_at'=>null,'r.production_date >='=>$from,'r.production_date <='=>$today->format('Y-m-d')]);
         $this->scope($departments,$user,'t.department_id');
         $quality=$this->db->table('material_lots l')->select('l.quality_status AS status,COUNT(*) AS lots',false)->where('l.plant_id',1)->where('l.retired_at',null)->groupBy('l.quality_status')->get()->getResultArray();
-        return ['days'=>$days,'departments'=>$departments->groupBy('d.id,d.name')->orderBy('records','DESC')->limit(8)->get()->getResultArray(),'quality'=>$quality,'recent'=>$this->records($user)->orderBy('r.created_at','DESC')->limit(6)->get()->getResultArray()];
+        return ['days'=>$days,'departments'=>$departments->groupBy('d.id,d.name')->orderBy('records','DESC')->limit(8)->get()->getResultArray(),'quality'=>$quality,'recent'=>$this->records($user)->where('r.status','submitted')->where('r.reversed_at',null)->orderBy('r.created_at','DESC')->limit(6)->get()->getResultArray()];
     }
 
     /** Bounded reference lookups keep selectors fast as the plant catalog grows. */
@@ -114,7 +114,7 @@ final class QueryService
         }elseif($type==='personnel'){
             $q=$this->db->table('users')->select('id,username AS name')->where('active',1)->where('deleted_at',null)->groupStart()->where('status',null)->orWhere('status !=','banned')->groupEnd();$idColumn='id';$searchCols=['username'];$q->orderBy('username');
         }elseif(in_array($type,['departments','materials','suppliers','equipment','storage_locations','customers'],true)){
-            $q=$this->db->table($type)->select('id,code,name');$idColumn='id';$searchCols=['code','name'];
+            $q=$this->db->table($type)->select($type==='materials'?'id,code,name,unit':'id,code,name');$idColumn='id';$searchCols=['code','name'];
             if($id===null||$id==='')$q->where('active',1);
             if($type==='departments'&&!Access::allDepartments($user))$q->whereIn('id',$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
             $q->orderBy('name');
@@ -122,7 +122,7 @@ final class QueryService
         if($id!==null&&$id!=='')$q->where($idColumn,$id);
         elseif($search!==''){$q->groupStart();foreach($searchCols as $i=>$c)$i===0?$q->like($c,$search):$q->orLike($c,$search);$q->groupEnd();}
         $rows=$q->limit(26,($page-1)*25)->get()->getResultArray();$more=count($rows)>25;
-        return ['options'=>array_map(static fn($r)=>['value'=>(string)$r['id'],'label'=>$type==='lots'?$r['code'].' · '.$r['material'].' · '.$r['quantity'].' '.$r['unit'].' · '.$r['quality_status']:($r['name'].(isset($r['code'])?' · '.$r['code']:''))],array_slice($rows,0,25)),'has_more'=>$more];
+        return ['options'=>array_map(static fn($r)=>['value'=>(string)$r['id'],'label'=>$type==='lots'?$r['code'].' · '.$r['material'].' · '.$r['quantity'].' '.$r['unit'].' · '.$r['quality_status']:($r['name'].(isset($r['code'])?' · '.$r['code']:'').(isset($r['unit'])?' · '.$r['unit']:''))],array_slice($rows,0,25)),'has_more'=>$more];
     }
     public function references(object $user): array
     {

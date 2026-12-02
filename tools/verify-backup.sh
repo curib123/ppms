@@ -24,4 +24,6 @@ SELECT COUNT(*) AS balance_mismatches FROM (
  GROUP BY b.lot_id,b.quantity HAVING b.quantity<>COALESCE(SUM(l.quantity),0)
 ) AS differences;
 SQL
-echo 'Restore verification completed. Compare counts and require zero balance mismatches before accepting the backup.'
+mismatch_count=$(mysql --defaults-extra-file="$credential_file" --batch --skip-column-names "$database_name" -e 'SELECT COUNT(*) FROM (SELECT b.lot_id FROM inventory_balances b LEFT JOIN location_balances l ON l.lot_id=b.lot_id GROUP BY b.lot_id,b.quantity HAVING b.quantity<>COALESCE(SUM(l.quantity),0)) AS differences')
+[[ "$mismatch_count" == 0 ]] || { echo 'Restored inventory failed reconciliation.' >&2; exit 1; }
+echo 'Restore verification completed; inventory balances reconciled.'

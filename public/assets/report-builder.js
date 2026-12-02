@@ -17,6 +17,9 @@
   function select(label, choices, value, onChange, parent) {
     const wrap = element('label', 'form-label mb-0'); wrap.append(element('span', 'd-block small mb-1', label));
     const control = element('select', 'form-select form-select-sm');
+    control.setAttribute('aria-label', label);
+    if(label === 'Form revision') control.dataset.searchable = '';
+    else control.dataset.search = 'off';
     choices.forEach(([key, title]) => { const option = new Option(title, key); option.selected = String(value) === String(key); control.add(option); });
     control.addEventListener('change', () => { onChange(control.value); serialize(); });
     wrap.append(control); parent.append(wrap); return control;
@@ -41,6 +44,7 @@
     } catch(e) { error.textContent = e.message; error.classList.remove('d-none'); }
   }
   function render() {
+    container.querySelectorAll('select').forEach(control => control.tomselect?.destroy());
     container.replaceChildren(); error.classList.add('d-none');
     Object.entries(config.metrics).forEach(([metric, [label, unit]]) => {
       const section = element('section', 'border rounded p-3 mb-3');
@@ -54,6 +58,8 @@
         const row = element('div', 'report-rule d-grid gap-2 align-items-end mb-2');
         row.style.gridTemplateColumns = 'repeat(auto-fit,minmax(150px,1fr))';
         const fieldSelect = element('select','form-select form-select-sm'); fieldSelect.setAttribute('aria-label', `${label} source field`);
+        // Source choices arrive asynchronously; keep this control native so a refresh cannot leave a stale selection widget.
+        fieldSelect.dataset.search = 'off';
         select('Form revision', [['','Choose form'],...config.templates.map(t => [t.id, `${t.document_number} · ${t.title} · v${t.revision}`])], rule.form_version_id, value => {rule.form_version_id = value; rule.field=''; fields(rule,fieldSelect);}, row);
         select('Section',[['header','Header'],['rows','Table rows'],['summary','Summary']],rule.section,value => {rule.section=value;rule.field='';fields(rule,fieldSelect);},row);
         const fieldLabel = element('label','form-label mb-0');fieldLabel.append(element('span','d-block small mb-1','Source field'),fieldSelect);row.append(fieldLabel);
@@ -65,6 +71,7 @@
       });
       container.append(section);
     });
+    PPMS.enhanceSelects(container);
   }
   document.getElementById('report-reload').addEventListener('click',()=>{try{const value=JSON.parse(output.value);if(!value||Array.isArray(value)||typeof value!=='object')throw new Error('Expected a mapping object.');mapping=value;render();}catch(e){error.textContent=e.message;error.classList.remove('d-none');}});
   form.addEventListener('submit',event=>{serialize();const rules=Object.values(mapping).flat();if(!rules.length||rules.some(r=>!r.form_version_id||!r.field)){event.preventDefault();error.textContent='Choose a form revision and source field for every source before publishing.';error.classList.remove('d-none');error.scrollIntoView({block:'center'});}});

@@ -9,6 +9,9 @@ $assets=[
     'dataTables.bootstrap5.min.js'=>'https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js',
     'dataTables.bootstrap5.min.css'=>'https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css',
     'cytoscape.min.js'=>'https://cdn.jsdelivr.net/npm/cytoscape@3.29.2/dist/cytoscape.min.js',
+    'chart.umd.js'=>'https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.js',
+    'tom-select.complete.min.js'=>'https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/js/tom-select.complete.min.js',
+    'tom-select.bootstrap5.min.css'=>'https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/css/tom-select.bootstrap5.min.css',
 ];
 $dir=dirname(__DIR__).'/public/assets/vendor';
 if(!is_dir($dir)&&!mkdir($dir,0775,true))throw new RuntimeException('Cannot create assets directory.');

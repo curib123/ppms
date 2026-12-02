@@ -10,7 +10,7 @@ final class InventoryService
     public function __construct(private $db){}
     public function location(int $id): void
     {
-        if($id<1||!$this->db->table('storage_locations')->where(['id'=>$id,'plant_id'=>1])->countAllResults())throw new DomainException('Unknown storage location.');
+        if($id<1||!$this->db->table('storage_locations')->where(['id'=>$id,'plant_id'=>1,'active'=>1])->countAllResults())throw new DomainException('Select an active storage location.');
     }
     public function lot(string $id): array
     {
@@ -20,6 +20,7 @@ final class InventoryService
     {
         $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
         if($lot['retired_at']!==null||$lot['quality_status']!=='released'||($lot['expires_on']!==null&&$lot['expires_on']<max($today,$date)))throw new Conflict('Lot is held, rejected, pending, or expired.');
+        (new \App\Modules\Quality\QualityService($this->db))->assertReleaseAllowed($lot['id']);
     }
     public function available(string $lot,int $location): string
     {

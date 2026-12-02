@@ -40,7 +40,7 @@ final class Reporting extends BaseController
         [$key,$month]=$this->params();$r=(new SummaryReportService($db))->monthly($u,$key,$month);
         $c=$r['catalog'];$headings=['Date'];foreach($c['metrics'] as [$label,$unit])$headings[]=$label.($unit!==''?' ('.$unit.')':'');
         $rows=array_map(static fn($line)=>array_values($line),array_merge($r['days'],[$r['totals']]));
-        $metadata=['Document'=>'PR-003 · Rev '.$c['revision'].' · '.$c['series'],'Effectivity date'=>'01-May-2021','Area'=>$c['area'],'Month'=>$month,'Source documents'=>$c['source'],'Mapping version'=>$r['version']??'DRAFT / UNCONFIGURED','Unmapped metrics'=>implode(', ',$r['unmapped']),'Blank cells'=>'No verified mapping or no observed data; not zero'];
+        $metadata=['Document'=>'PR-003 · Rev '.$c['revision'].' · '.$c['series'],'Effectivity date'=>'01-Apr-2021','Area'=>$c['area'],'Month'=>$month,'Source documents'=>$c['source'],'Mapping version'=>$r['version']??'DRAFT / UNCONFIGURED','Unmapped metrics'=>implode(', ',$r['unmapped']),'Blank cells'=>'No verified mapping or no observed data; not zero'];
         return $this->download((string)$this->request->getGet('format'),'pr003-'.$key.'-'.$month,$c['title'],$metadata,$headings,$rows);
     });}
 }

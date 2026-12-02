@@ -22,6 +22,7 @@ final class CreateUser extends BaseCommand
         if($group==='personnel'&&(!$department||!$db->table('departments')->where('id',$department)->countAllResults())){CLI::error('Personnel require a valid department ID.');return EXIT_ERROR;}
         try{
             Transaction::run($db,function()use($email,$username,$password,$group,$department,$db){
+                Transaction::graphLock($db);
                 $users=auth()->getProvider();
                 if($users->findByCredentials(['email'=>$email]))throw new \DomainException('Email already registered.');
                 if(!$users->save(new User(['username'=>$username,'email'=>$email,'password'=>$password,'active'=>1])))throw new \DomainException('Account validation failed: '.implode('; ',$users->errors()));

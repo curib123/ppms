@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace App\Modules\Reporting;
 use App\Modules\Core\{Access,Values,Transaction,Forbidden,Conflict};
 use App\Modules\Production\RecordService;
+use App\Modules\Forms\Schema;
 use DomainException;
 
 /** PR-003 column names follow the supplied workbooks. Calculation mappings are
@@ -48,11 +49,11 @@ final class SummaryReportService
                 if(!in_array($section,['header','rows','summary'],true)||!is_string($field)||!in_array($operation,['SUM','COUNT','DISTINCT','TEXT'],true))throw new DomainException('Invalid report source.');
                 if($op!==null&&$operation!==$op)throw new DomainException('A metric must use one aggregation type.');
                 $op=$operation;
-                $fields=array_column($template['schema'][$section==='rows'?'columns':$section],null,'key');
+                $fields=array_column($section==='rows'?Schema::columns($template['schema']):$template['schema'][$section],null,'key');
                 $definition=$fields[$field]??null;
                 if(!$definition)throw new DomainException('Source field is missing from the published schema.');
                 if($op==='SUM'&&$section!=='summary'&&!in_array($definition['type']??'',['number','decimal'],true))throw new DomainException('SUM requires a numeric source.');
-                if($op==='SUM'&&$section==='summary'&&!in_array($definition['op']??'',['SUM','COUNT','AVERAGE','MIN','MAX'],true))throw new DomainException('Summary is not numeric.');
+                if($op==='SUM'&&$section==='summary'&&!isset($definition['formula'])&&!in_array($definition['op']??'',['SUM','COUNT','AVERAGE','MIN','MAX'],true))throw new DomainException('Summary is not numeric.');
                 $factor=$op==='SUM'?Values::quantity($rule['factor']??'1'):'1.000000';
                 $fingerprint="$version:$section:$field";
                 if(isset($seen[$fingerprint]))throw new DomainException('Duplicate source in metric.');

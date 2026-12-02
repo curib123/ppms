@@ -11,6 +11,8 @@ final class Maintenance extends BaseCommand
     {
         $db=db_connect();$db->table('trace_sessions')->where('expires_at <=',gmdate('Y-m-d H:i:s'))->delete();
         CLI::write('Expired traversal sessions removed: '.$db->affectedRows());
+        $db->table('sync_cursors')->where('expires_at <=',gmdate('Y-m-d H:i:s'))->delete();
+        CLI::write('Expired synchronization cursors removed: '.$db->affectedRows());
         return EXIT_SUCCESS;
     }
 }

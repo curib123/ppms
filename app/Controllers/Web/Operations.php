@@ -48,7 +48,8 @@ final class Operations extends BaseController
         return $this->page($u,'distribution',['shipments'=>$shipments,'cases'=>$cases,'customers'=>$db->table('customers')->orderBy('name')->get()->getResultArray(),'lots'=>$this->lots($db),'locations'=>$db->table('storage_locations')->orderBy('name')->get()->getResultArray()]);
     });}
     public function dispatch(){return $this->run(function($u,$db){
-        $data=$this->request->getPost();$data['items']=[['lot_id'=>$data['lot_id']??'','location_id'=>$data['location_id']??0,'quantity'=>$data['quantity']??'']];
+        $data=$this->request->getPost();
+        $data['items']=isset($data['items'])&&is_array($data['items'])?array_values($data['items']):[['lot_id'=>$data['lot_id']??'','location_id'=>$data['location_id']??0,'quantity'=>$data['quantity']??'']];
         (new DistributionService($db))->dispatch($u,$data);
         return redirect()->to(site_url('distribution'))->with('success','Shipment posted.');
     },true);}
@@ -57,6 +58,24 @@ final class Operations extends BaseController
         return redirect()->to(site_url('distribution/recall/'.$r['id']))->with('success','Recall investigation snapshot created. Review affected stock and customers.');
     },true);}
     public function recallDetails($id){return $this->run(fn($u,$db)=>$this->page($u,'recall',(new DistributionService($db))->details($u,$id)));}
+    public function recallAction($id){return $this->run(function($u,$db)use($id){
+        (new DistributionService($db))->followup($u,$id,$this->request->getPost());
+        return redirect()->to(site_url('distribution/recall/'.$id))->with('success','Recall action recorded.');
+    },true);}
+    public function reviews(){return $this->run(function($u,$db){Access::require($u,'ppm.review');return $this->page($u,'reviews');});}
+    public function reviewsGrid(){return $this->run(fn($u,$db)=>$this->response->setJSON((new QueryService($db))->reviews($u,$this->request->getGet())));}
+    public function synchronization(){return $this->run(function($u,$db){
+        $service=new \App\Modules\Synchronization\SyncService($db);
+        return $this->page($u,'synchronization',['devices'=>$service->devices($u),'conflicts'=>$service->conflicts($u)]);
+    });}
+    public function revokeDevice($id){return $this->run(function($u,$db)use($id){
+        (new \App\Modules\Synchronization\SyncService($db))->revoke($u,$id);
+        return redirect()->to(site_url('synchronization'))->with('success','Device synchronization access revoked.');
+    },true);}
+    public function resolveConflict($id){return $this->run(function($u,$db)use($id){
+        (new \App\Modules\Synchronization\SyncService($db))->resolve($u,(int)$id,$this->request->getPost());
+        return redirect()->to(site_url('synchronization'))->with('success','Conflict resolution recorded.');
+    },true);}
     public function audit(){return $this->run(function($u,$db){
         Access::require($u,'ppm.audit');
         return $this->page($u,'audit');

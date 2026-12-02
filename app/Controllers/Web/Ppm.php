@@ -33,8 +33,8 @@ final class Ppm extends BaseController
         }
     }
     private function page(string $page,array $data=[]){return view('ppm/layout',$data+['page'=>$page,'user'=>auth('session')->user()]);}
-    public function dashboard(){return $this->run(fn($u,$db)=>$this->page('dashboard',['metrics'=>(new QueryService($db))->dashboard($u)]));}
-    public function production(){return $this->run(fn($u,$db)=>$this->page('production',['templates'=>(new QueryService($db))->templates($u)]));}
+    public function dashboard(){return $this->run(fn($u,$db)=>$this->page('dashboard',['metrics'=>(new QueryService($db))->dashboard($u),'analytics'=>(new QueryService($db))->analytics($u)]));}
+    public function production(){return $this->run(fn($u,$db)=>$this->page('production',['templates'=>(new QueryService($db))->templates($u),'references'=>(new QueryService($db))->references($u)]));}
     public function newRecord($id)
     {
         return $this->run(function($u,$db)use($id){
@@ -62,12 +62,14 @@ final class Ppm extends BaseController
     }
     public function save()
     {
-        return $this->run(function($u,$db){
+        $ajax=$this->request->isAJAX();
+        return $this->run(function($u,$db)use($ajax){
             $raw=$this->request->getPost('record_json');
             $data=is_string($raw)&&$raw!==''?Values::decode($raw):$this->request->getPost();
             $result=(new RecordService($db))->saveDraft($u,$data);
+            if($ajax)return $this->response->setJSON($result+['csrf'=>['name'=>csrf_token(),'hash'=>csrf_hash()]]);
             return redirect()->to(site_url('production/record/'.$result['id']))->with('success','Draft saved.');
-        },false,true);
+        },$ajax,true);
     }
     public function submit($id)
     {
@@ -94,6 +96,7 @@ final class Ppm extends BaseController
     public function traceSearch(){return $this->run(fn($u,$db)=>$this->response->setJSON((new TraceService($db))->search($u,(string)$this->request->getGet('code'))),true);}
     public function tracePage($id,$direction){return $this->run(fn($u,$db)=>$this->response->setJSON((new TraceService($db))->page($u,$id,$direction,(int)($this->request->getGet('limit')??100),$this->request->getGet('cursor'))),true);}
     public function grid($kind){return $this->run(fn($u,$db)=>$this->response->setJSON((new QueryService($db))->grid($u,$kind,$this->request->getGet())),true);}
+    public function lookup($kind){return $this->run(fn($u,$db)=>$this->response->setJSON((new QueryService($db))->lookup($u,$kind,$this->request->getGet())),true);}
     public function configuration()
     {
         return $this->run(function($u,$db){
@@ -107,7 +110,9 @@ final class Ppm extends BaseController
         return $this->run(function($u,$db)use($id){
             Access::require($u,'ppm.configure');$t=(new RecordService($db))->template($u,(int)$id);$process=null;
             if($t['process_version_id'])$process=Values::decode($db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray()['definition']);
-            return $this->page('configuration',['templates'=>[],'references'=>(new QueryService($db))->references($u),'editing'=>$t,'process'=>$process]);
+            $duplicating=$this->request->getGet('duplicate')==='1';
+            if($duplicating){$t['template_key']='';$t['title'].=' (copy)';$t['id']=null;}
+            return $this->page('configuration',['templates'=>[],'references'=>(new QueryService($db))->references($u),'editing'=>$t,'process'=>$process,'duplicating'=>$duplicating]);
         });
     }
     public function master(){return $this->run(function($u,$db){(new ConfigurationService($db))->master($u,(string)$this->request->getPost('type'),$this->request->getPost());return redirect()->to(site_url('configuration'))->with('success','Master record created.');},false,true);}
@@ -117,10 +122,20 @@ final class Ppm extends BaseController
             $data=$this->request->getPost();
             $data['schema']=Values::decode((string)($data['schema_json']??'{}'));
             $raw=trim((string)($data['process_json']??''));$data['process']=$raw===''?null:Values::decode($raw);
-            (new ConfigurationService($db))->publish($u,$data);
-            return redirect()->to(site_url('configuration'))->with('success','New immutable template revision published.');
+            $draft=($data['intent']??'publish')==='draft';
+            $service=new ConfigurationService($db);
+            $id=$draft?$service->saveDraft($u,$data):$service->publish($u,$data);
+            return redirect()->to(site_url($draft?'configuration/template/'.$id:'configuration'))->with('success',$draft?'Template draft saved. Continue editing or publish when ready.':'New immutable template revision published.');
         },false,true);
     }
+    public function archiveTemplate($id){return $this->run(function($u,$db)use($id){
+        (new ConfigurationService($db))->archive($u,(int)$id);
+        return redirect()->to(site_url('configuration'))->with('success','Revision archived. Existing records and their history remain available.');
+    },false,true);}
+    public function templateData($id){return $this->run(function($u,$db)use($id){
+        Access::require($u,'ppm.configure');
+        return $this->response->setJSON((new RecordService($db))->template($u,(int)$id));
+    },true);}
     private function dates(): array
     {
         $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')));

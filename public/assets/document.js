@@ -1,0 +1,181 @@
+'use strict';
+// Document editing stays separate from management grids. The server owns calculations.
+document.addEventListener('DOMContentLoaded',()=>{
+    const wrapper=document.getElementById('document-wrapper');if(!wrapper)return;
+    const form=document.getElementById('record-form'),scroll=document.getElementById('document-scroll');
+    const canvas=document.getElementById('document'),status=document.getElementById('draft-status');
+    const schema=JSON.parse(document.getElementById('document-schema').textContent);
+    const tables=[...(schema.columns?.length?[{key:'main',columns:schema.columns,max_rows:500}]:[]),...(schema.tables||[])];
+    const fields=new Map([...schema.header,...tables.flatMap(t=>t.columns)].map(f=>[f.key,f]));
+    const valueOf=input=>input.tomselect?input.tomselect.getValue():input.value;
+    const uuid=()=>crypto.randomUUID?crypto.randomUUID():([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+    let zoom=1;
+    function applyZoom(){canvas.style.zoom=String(zoom);document.getElementById('zoom-level').textContent=Math.round(zoom*100)+'%';}
+    document.getElementById('zoom-in')?.addEventListener('click',()=>{zoom=Math.min(2,zoom+.1);applyZoom();});
+    document.getElementById('zoom-out')?.addEventListener('click',()=>{zoom=Math.max(.5,zoom-.1);applyZoom();});
+    document.getElementById('fullscreen')?.addEventListener('click',()=>wrapper.requestFullscreen?.().catch(()=>{status.textContent='Fullscreen is unavailable in this browser.';}));
+    document.getElementById('exit-fullscreen')?.addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
+    document.getElementById('print-document')?.addEventListener('click',()=>window.print());
+    document.getElementById('entry-mode')?.addEventListener('click',event=>{
+        const active=wrapper.classList.toggle('simple-entry');event.currentTarget.textContent=active?'Table view':'Simplified entry';event.currentTarget.setAttribute('aria-pressed',String(active));
+    });
+    let space=false,pan=null,pinch=null;
+    document.addEventListener('keydown',event=>{if(event.code==='Space'&&!event.target.closest('input,select,textarea,button,[contenteditable]')){space=true;event.preventDefault();}});
+    document.addEventListener('keyup',event=>{if(event.code==='Space')space=false;});
+    window.addEventListener('blur',()=>{space=false;pan=null;wrapper.classList.remove('panning');});
+    scroll.addEventListener('pointerdown',event=>{if((space||event.button===1)&&!event.target.closest('input,select,textarea,button')){pan={x:event.clientX,y:event.clientY,left:scroll.scrollLeft,top:scroll.scrollTop};scroll.setPointerCapture(event.pointerId);wrapper.classList.add('panning');event.preventDefault();}});
+    scroll.addEventListener('pointermove',event=>{if(pan){scroll.scrollLeft=pan.left-event.clientX+pan.x;scroll.scrollTop=pan.top-event.clientY+pan.y;}});
+    scroll.addEventListener('pointerup',()=>{pan=null;wrapper.classList.remove('panning');});
+    scroll.addEventListener('wheel',event=>{if(event.ctrlKey){event.preventDefault();zoom=Math.min(2,Math.max(.5,zoom-event.deltaY*.002));applyZoom();}},{passive:false});
+    const distance=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
+    scroll.addEventListener('touchstart',event=>{if(event.touches.length===2){pinch={distance:distance(event.touches),zoom};event.preventDefault();}},{passive:false});
+    scroll.addEventListener('touchmove',event=>{if(pinch&&event.touches.length===2){zoom=Math.min(2,Math.max(.5,pinch.zoom*distance(event.touches)/pinch.distance));applyZoom();event.preventDefault();}},{passive:false});
+    scroll.addEventListener('touchend',()=>{pinch=null;});
+    if(!form)return;
+
+    const submitForm=document.getElementById('submit-record'),recovery=document.getElementById('draft-recovery');
+    const named=name=>form.elements.namedItem(name);
+    const id=()=>named('id').value;
+    const version=()=>Number(named('version').value);
+    const base=(document.body.dataset.site||'').replace(/\/$/,'');
+    const localPrefix='ppms:draft:'+form.dataset.user+':'+named('form_version_id').value+':';
+    let storageKey=localPrefix+(version()===0?'new':id()),dirty=false,timer=null,saving=null,blocked=false,nativeSubmit=false,officialSubmit=false,leaving=false,pendingRequest=null;
+    const tokenInput=()=>Array.from(form.querySelectorAll('input[type="hidden"]')).find(el=>!['id','version','form_version_id','operation_id','record_json'].includes(el.name));
+    const notify=(message,error=false)=>{status.textContent=message;status.classList.toggle('text-danger',error);};
+    const tableBody=key=>Array.from(form.querySelectorAll('[data-table-rows]')).find(e=>e.dataset.tableRows===key);
+    function normalizeValue(value){return typeof value==='boolean'?(value?'1':'0'):String(value??'');}
+    function conditionalVisibility(){
+        const header={};form.querySelectorAll('[name^="header["][data-field]').forEach(input=>header[input.dataset.field]=valueOf(input));
+        const update=(root,values)=>root.querySelectorAll('[data-field-cell]').forEach(cell=>{
+            const f=fields.get(cell.dataset.fieldCell);if(!f?.visible_when)return;
+            const c=f.visible_when,equal=normalizeValue(values[c.field])===normalizeValue(c.value),show=c.operator==='eq'?equal:!equal;
+            cell.classList.toggle('condition-hidden',!show);cell.setAttribute('aria-hidden',String(!show));
+            cell.querySelectorAll('[data-field]').forEach(input=>{input.dataset.conditionHidden=show?'false':'true';if(input.tomselect){if(show)input.tomselect.enable();else input.tomselect.disable();}else input.disabled=!show;});
+        });
+        form.querySelectorAll('.row [data-field-cell]').forEach(cell=>{const f=fields.get(cell.dataset.fieldCell);if(!f?.visible_when)return;const c=f.visible_when,equal=normalizeValue(header[c.field])===normalizeValue(c.value),show=c.operator==='eq'?equal:!equal;cell.classList.toggle('condition-hidden',!show);cell.querySelectorAll('[data-field]').forEach(input=>{input.dataset.conditionHidden=show?'false':'true';input.disabled=!show;});});
+        form.querySelectorAll('[data-record-row]').forEach(row=>{const values={...header};row.querySelectorAll('[data-field]').forEach(input=>values[input.dataset.field]=valueOf(input));update(row,values);});
+    }
+    function reindex(){
+        let number=0;
+        tables.forEach(table=>{
+            const body=tableBody(table.key);if(!body)return;
+            Array.from(body.rows).forEach((row,index)=>{
+                row.querySelector('.row-no').textContent=String(++number);
+                row.querySelectorAll('[data-field]').forEach(input=>{const prefix=table.key==='main'?'rows':'tables['+table.key+']';input.name=prefix+'['+index+']['+input.dataset.field+']';});
+            });
+            body.closest('[data-document-table]').querySelector('[data-row-count]').textContent=body.rows.length+' rows';
+        });
+    }
+    function addRow(key,values=null){
+        const body=tableBody(key),section=body.closest('[data-document-table]');
+        if(form.querySelectorAll('[data-record-row]').length>=500||body.rows.length>=Number(section.dataset.maxRows)){notify('This document has reached its row limit.',true);return;}
+        const template=Array.from(section.querySelectorAll('template[data-row-template]')).find(t=>t.dataset.rowTemplate===key);
+        const row=template.content.firstElementChild.cloneNode(true);body.append(row);reindex();
+        if(values)row.querySelectorAll('[data-field]').forEach(input=>setValue(input,values[input.dataset.field]));
+        window.PPMS?.enhanceSelects(row);conditionalVisibility();return row;
+    }
+    function setValue(input,value){
+        value=normalizeValue(value);
+        if(input.tagName==='SELECT'&&value&&!Array.from(input.options).some(o=>o.value===value)){const option=new Option(value,value,true,true);input.add(option);input.tomselect?.addOption({value,label:value,text:value});}
+        if(input.tomselect)input.tomselect.setValue(value,true);else input.value=value;
+    }
+    function collect(){
+        const payload={id:id(),form_version_id:Number(named('form_version_id').value),version:version(),production_date:named('production_date').value,operation_id:named('operation_id').value,header:{},tables:{}};
+        form.querySelectorAll('[name^="header["][data-field]').forEach(input=>payload.header[input.dataset.field]=input.dataset.conditionHidden==='true'?null:valueOf(input));
+        tables.forEach(table=>{payload.tables[table.key]=Array.from(tableBody(table.key)?.rows||[]).map(row=>{const values={};row.querySelectorAll('[data-field]').forEach(input=>values[input.dataset.field]=input.dataset.conditionHidden==='true'?null:valueOf(input));return values;});});
+        return payload;
+    }
+    const snapshot=payload=>JSON.stringify({production_date:payload.production_date,header:payload.header,tables:payload.tables});
+    function persist(){try{localStorage.setItem(storageKey,JSON.stringify({saved_at:new Date().toISOString(),data:collect()}));}catch{notify('Local draft storage is unavailable. Save to the server before leaving.',true);}}
+    function markDirty(){if(leaving)return;dirty=true;conditionalVisibility();persist();clearTimeout(timer);if(!blocked){notify('Draft changed · saving shortly');timer=setTimeout(()=>saveAutomatically(),3000);}}
+    form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
+    form.addEventListener('click',event=>{
+        const add=event.target.closest('[data-add-row]');if(add){const row=addRow(add.dataset.addRow);row?.querySelector('[data-field]:not([readonly])')?.focus();markDirty();}
+        const remove=event.target.closest('.remove-row');if(remove){remove.closest('tr').querySelectorAll('select').forEach(s=>s.tomselect?.destroy());remove.closest('tr').remove();reindex();markDirty();}
+    });
+    form.addEventListener('keydown',event=>{
+        if(event.key!=='Enter'||event.ctrlKey||event.metaKey||!event.target.matches('input[data-field]')||event.target.closest('.ts-control'))return;
+        event.preventDefault();const controls=Array.from(form.querySelectorAll('input[data-field]:not([readonly]):not(:disabled),select[data-field]:not(:disabled)')).filter(el=>el.getClientRects().length);
+        controls[controls.indexOf(event.target)+1]?.focus();
+    });
+    function updatePreview(preview){
+        if(!preview)return;if(preview.error){notify('Draft saved · '+preview.error,true);return;}
+        form.querySelectorAll('[name^="header["][data-calculated]').forEach(input=>setValue(input,preview.header?.[input.dataset.field]));
+        const counters={};(preview.rows||[]).forEach(values=>{const key=values._table||'main',index=counters[key]||0;counters[key]=index+1;const row=tableBody(key)?.rows[index];row?.querySelectorAll('[data-calculated]').forEach(input=>setValue(input,values[input.dataset.field]));});
+        document.querySelectorAll('[data-summary]').forEach(el=>el.textContent=preview.summary?.[el.dataset.summary]??'—');conditionalVisibility();
+    }
+    function updateCsrf(csrf){
+        if(!csrf?.name||!csrf?.hash)return;const prior=tokenInput();if(prior){const old=prior.name;document.querySelectorAll('input[type="hidden"]').forEach(input=>{if(input.name===old){input.name=csrf.name;input.value=csrf.hash;}});}
+    }
+    function saveAutomatically(){
+        if(saving)return saving;if(blocked||!dirty)return Promise.resolve(!blocked);
+        clearTimeout(timer);const current=collect();
+        if(!current.production_date){notify('Choose a production date to save the draft.',true);return Promise.resolve(false);}
+        if(!pendingRequest){current.operation_id=uuid();pendingRequest={payload:current,snapshot:snapshot(current)};}
+        const request=pendingRequest;notify('Saving draft…');
+        saving=(async()=>{
+            try{
+                const data=new URLSearchParams({record_json:JSON.stringify(request.payload)}),csrf=tokenInput();if(csrf)data.set(csrf.name,csrf.value);
+                const response=await fetch(form.action,{method:'POST',credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:data});
+                const body=await response.json();updateCsrf(body.csrf);const result=body.data||body;
+                if(!response.ok||!result.id||!result.version){if(response.status===409||response.status===401||response.status===403)blocked=true;throw new Error(body.message||body.error||result.message||'The server could not save this draft.');}
+                named('version').value=String(result.version);named('operation_id').value=uuid();submitForm.elements.namedItem('version').value=String(result.version);submitForm.querySelector('button').disabled=false;
+                pendingRequest=null;dirty=snapshot(collect())!==request.snapshot;
+                if(!dirty){try{localStorage.removeItem(storageKey);}catch{}notify('Draft saved · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));updatePreview(result.preview);}
+                else persist();
+                if(storageKey.endsWith(':new')){const old=storageKey;storageKey=localPrefix+id();try{localStorage.removeItem(old);}catch{}if(dirty)persist();history.replaceState(null,'',base+'/production/record/'+encodeURIComponent(id()));}
+                if(dirty&&!blocked)timer=setTimeout(()=>saveAutomatically(),1200);
+                return true;
+            }catch(error){persist();notify((blocked?'Saving paused. Reload the latest server version and compare your local draft. ':'Draft kept on this device. ')+error.message,true);return false;}
+            finally{saving=null;}
+        })();
+        return saving;
+    }
+    form.addEventListener('submit',async event=>{
+        if(nativeSubmit)return;event.preventDefault();clearTimeout(timer);
+        if(saving&&!(await saving))return;
+        if(blocked){notify('Resolve the server conflict before saving this draft.',true);return;}
+        if(pendingRequest&&!(await saveAutomatically()))return;
+        persist();const payload=collect();payload.operation_id=uuid();const input=document.createElement('input');input.type='hidden';input.name='record_json';input.value=JSON.stringify(payload);form.append(input);
+        const csrf=tokenInput();Array.from(form.elements).forEach(element=>{if(element.name&&element!==input&&element!==csrf)element.disabled=true;});
+        nativeSubmit=true;leaving=true;form.submit();
+    });
+    submitForm.addEventListener('submit',async event=>{
+        if(officialSubmit)return;event.preventDefault();clearTimeout(timer);
+        if(saving&&!(await saving))return;
+        for(let attempt=0;dirty&&attempt<3;attempt++){if(!(await saveAutomatically()))return;}
+        if(dirty){notify('Finish editing and wait for the draft to save before submitting.',true);return;}
+        if(blocked||version()<1){notify('Save this draft before submitting.',true);return;}
+        if(!confirm('Submit this saved record as official production data?'))return;
+        submitForm.elements.namedItem('version').value=String(version());officialSubmit=true;leaving=true;submitForm.requestSubmit();
+    });
+    let saved=null;
+    try{saved=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
+    if(saved?.data&&String(saved.data.form_version_id)===named('form_version_id').value){
+        if(Number(saved.data.version)<version()){try{localStorage.removeItem(storageKey);}catch{}}
+        else{recovery.classList.remove('d-none');recovery.querySelector('span').textContent='A local draft from '+new Date(saved.saved_at).toLocaleString()+' is available. Review it before submitting.';}
+    }
+    recovery.querySelector('[data-restore-draft]').addEventListener('click',()=>{
+        if(!saved?.data)return;const data=saved.data;
+        if(version()===0){named('id').value=data.id;named('version').value=String(data.version||0);submitForm.action=base+'/production/submit/'+encodeURIComponent(data.id);}
+        named('production_date').value=data.production_date||'';
+        form.querySelectorAll('[name^="header["][data-field]').forEach(input=>setValue(input,data.header?.[input.dataset.field]));
+        tables.forEach(table=>{const body=tableBody(table.key);body.querySelectorAll('select').forEach(s=>s.tomselect?.destroy());body.replaceChildren();const values=data.tables?.[table.key]||(table.key==='main'?data.rows:[])||[];values.forEach(row=>addRow(table.key,row));});
+        reindex();recovery.classList.add('d-none');markDirty();
+    });
+    recovery.querySelector('[data-discard-draft]').addEventListener('click',()=>{try{localStorage.removeItem(storageKey);}catch{}saved=null;recovery.classList.add('d-none');});
+    window.addEventListener('beforeunload',event=>{if(dirty&&!leaving){persist();event.preventDefault();event.returnValue='';}});
+    // USB/keyboard scanners enter codes into searchable lot controls. Camera scanning is optional.
+    form.querySelectorAll('select[data-lookup="lots"]').forEach(select=>{
+        if(!('BarcodeDetector' in window)||!navigator.mediaDevices?.getUserMedia)return;
+        const button=document.createElement('button');button.type='button';button.className='btn btn-sm btn-outline-secondary mt-1';button.textContent='Scan QR';button.setAttribute('aria-label','Scan '+select.getAttribute('aria-label'));
+        select.after(button);button.addEventListener('click',async()=>{
+            const dialog=document.createElement('dialog'),video=document.createElement('video'),close=document.createElement('button');video.autoplay=true;video.playsInline=true;video.style.maxWidth='min(90vw,480px)';close.type='button';close.textContent='Close scanner';close.className='btn btn-secondary d-block mt-2';dialog.append(video,close);document.body.append(dialog);dialog.showModal();let stream,active=true;
+            const stop=()=>{active=false;stream?.getTracks().forEach(t=>t.stop());dialog.remove();};close.addEventListener('click',stop);dialog.addEventListener('cancel',stop);
+            try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});video.srcObject=stream;await video.play();const detector=new BarcodeDetector({formats:['qr_code','code_128','ean_13']});
+                const scan=async()=>{if(!active)return;const codes=await detector.detect(video);if(codes.length){const raw=codes[0].rawValue;stop();if(select.tomselect){select.tomselect.focus();select.tomselect.setTextboxValue(raw);select.tomselect.load(raw);}else{setValue(select,raw);markDirty();}}else requestAnimationFrame(scan);};scan().catch(error=>{stop();notify(error.message,true);});
+            }catch(error){stop();notify('Camera unavailable. Enter or scan the lot code into the search field.',true);}
+        });
+    });
+    reindex();conditionalVisibility();
+});

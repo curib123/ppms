@@ -4,8 +4,8 @@ use CodeIgniter\Router\RouteCollection;
 $routes->setAutoRoute(false);
 $routes->get('login','AuthController::login',['as'=>'login']);
 $routes->post('login','AuthController::attempt');
-$routes->post('logout','AuthController::logout',['filter'=>'session']);
-$routes->group('', ['filter'=>'session'], static function($routes){
+$routes->post('logout','AuthController::logout',['filter'=>'ppm-session']);
+$routes->group('', ['filter'=>'ppm-session'], static function($routes){
     $routes->get('/','Web\Ppm::dashboard');
     $routes->get('production','Web\Ppm::production');
     $routes->get('production/new/(:num)','Web\Ppm::newRecord/$1');

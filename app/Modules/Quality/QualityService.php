@@ -139,10 +139,10 @@ final class QualityService
             if (!in_array($next,$allowed[$row['status']],true)) throw new Conflict('Choose the next valid corrective action state.');
             if ($next==='verified') Access::require($user,'ppm.qa');
             if ($next==='verified' && ((int)$row['assigned_to']===(int)$user->id || (int)($row['resolved_by']??0)===(int)$user->id)) throw new Forbidden('Another quality officer must independently verify this corrective action.');
-            $changes=['status'=>$next,'version'=>$version+1,'updated_at'=>date('Y-m-d H:i:s')];
-            if ($next==='resolved') $changes+=['resolution'=>$remarks,'resolved_by'=>$user->id,'resolved_at'=>date('Y-m-d H:i:s')];
+            $changes=['status'=>$next,'version'=>$version+1,'updated_at'=>gmdate('Y-m-d H:i:s')];
+            if ($next==='resolved') $changes+=['resolution'=>$remarks,'resolved_by'=>$user->id,'resolved_at'=>gmdate('Y-m-d H:i:s')];
             if ($next==='in_progress' && $row['status']==='resolved') $changes+=['resolution'=>null,'resolved_by'=>null,'resolved_at'=>null];
-            if ($next==='verified') $changes+=['verified_by'=>$user->id,'verified_at'=>date('Y-m-d H:i:s')];
+            if ($next==='verified') $changes+=['verified_by'=>$user->id,'verified_at'=>gmdate('Y-m-d H:i:s')];
             $this->db->table('corrective_actions')->where('id',$id)->update($changes);
             $this->history($user,$id,$row['status'],$next,$remarks,array_merge($row,$changes));
             Transaction::audit($this->db,(int)$user->id,'corrective_action.'.$next,$id,['version'=>$version+1]);

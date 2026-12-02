@@ -120,6 +120,9 @@ test('visual builder creates, saves, publishes and renders a multi-table product
     await screenshot(page,testInfo,'ui-production-document-dark');
     await page.setViewportSize({width:390,height:844});
     await page.getByRole('button',{name:'Simplified entry',exact:true}).click();
+    await expect(page.locator('#document-scroll')).toHaveCSS('max-height','none');
+    expect(await page.locator('#document-scroll').evaluate(element=>element.scrollHeight<=element.clientHeight+1)).toBe(true);
+    await expect(page.locator('#exit-fullscreen')).not.toBeVisible();
     await screenshot(page,testInfo,'ui-production-document-mobile');
     expect(errors).toEqual([]);
 });

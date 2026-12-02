@@ -15,6 +15,7 @@ final class RecordService
         Access::require($user,'ppm.read');
         $t=$this->db->table('form_versions v')->select('v.*,t.title,t.document_number,t.template_key,t.department_id')->join('form_templates t','t.id=v.template_id')->where('v.id',$id)->get()->getRowArray();
         if(!$t)throw new DomainException('Template version not found.');
+        if($t['status']==='draft'&&!$user->can('ppm.configure'))throw new Forbidden('Unpublished template.');
         Access::department($this->db,$user,(int)$t['department_id']);
         $t['schema']=Values::decode($t['schema_json']);unset($t['schema_json']);
         return $t;

@@ -16,3 +16,5 @@
 /public/index.php
 /public/.htaccess
 /spark
+!/app/Config/Paths.php
+/public/assets/vendor/

@@ -66,7 +66,7 @@ final class PpmCatalogSeeder extends Seeder
             $schema=Schema::definition(['header'=>[['key'=>'shift','label'=>'Shift','type'=>'text','required'=>false]],'columns'=>$fields,'summary'=>[]]);
             $this->db->table('form_templates')->insert(['template_key'=>$key,'document_number'=>$doc,'title'=>$title,'department_id'=>$ids[$dept]]);
             $id=$this->db->insertID();
-            $this->db->table('form_versions')->insert(['template_id'=>$id,'revision'=>1,'schema_json'=>Values::json($schema),'status'=>'draft','review_enabled'=>0,'created_by'=>0]);
+            $this->db->table('form_versions')->insert(['template_id'=>$id,'revision'=>1,'schema_json'=>Values::json($schema),'document_revision'=>$rev!==''?$rev:null,'effective_on'=>$effectivity!==''?$effectivity:null,'status'=>'draft','review_enabled'=>0,'created_by'=>0]);
         }
         echo "Seeded draft document catalog (28 production forms + PI-001). Verify controlled layouts, units and mappings before publishing.\n";
     }

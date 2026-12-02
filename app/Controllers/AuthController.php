@@ -6,6 +6,7 @@ final class AuthController extends BaseController
 {
     public function login()
     {
+        helper(['url','form']);
         if(auth('session')->loggedIn())return redirect()->to(site_url('/'));
         return view('ppm/login');
     }

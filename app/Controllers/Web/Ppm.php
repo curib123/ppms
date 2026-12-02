@@ -62,7 +62,9 @@ final class Ppm extends BaseController
     public function save()
     {
         return $this->run(function($u,$db){
-            $result=(new RecordService($db))->saveDraft($u,$this->request->getPost());
+            $raw=$this->request->getPost('record_json');
+            $data=is_string($raw)&&$raw!==''?Values::decode($raw):$this->request->getPost();
+            $result=(new RecordService($db))->saveDraft($u,$data);
             return redirect()->to(site_url('production/record/'.$result['id']))->with('success','Draft saved.');
         },false,true);
     }

@@ -30,7 +30,11 @@ final class Values
         return $value;
     }
     public static function json(mixed $value): string { return json_encode($value,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE); }
-    public static function decode(string $value): array { return json_decode($value,true,512,JSON_THROW_ON_ERROR); }
+    public static function decode(string $value): array {
+        $decoded=json_decode($value,true,512,JSON_THROW_ON_ERROR);
+        if(!is_array($decoded))throw new DomainException('Expected a JSON object or array.');
+        return $decoded;
+    }
     public static function text(mixed $value,int $limit=180): string
     {
         if (!is_string($value) || trim($value)==='' || mb_strlen($value)>$limit) throw new DomainException('Invalid or missing text.');

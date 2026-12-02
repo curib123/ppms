@@ -31,13 +31,18 @@ final class ConfigurationService
         $title=Values::text($data['title']??null);
         $department=(int)($data['department_id']??0);
         if(!$this->db->table('departments')->where('id',$department)->countAllResults())throw new DomainException('Department missing.');
-        $schema=Schema::definition($data['schema']??[]);
+        $schemaInput=$data['schema']??[];
+        if(!is_array($schemaInput))throw new DomainException('Invalid form schema.');
+        $schema=Schema::definition($schemaInput);
+        $docRevision=isset($data['document_revision'])&&$data['document_revision']!==''?Values::text($data['document_revision'],20):null;
+        $effective=isset($data['effective_on'])&&$data['effective_on']!==''?Values::date($data['effective_on']):null;
+        $series=isset($data['series_number'])&&$data['series_number']!==''?Values::text($data['series_number'],80):null;
         $process=$data['process']??null;
         if($process!==null){
             if(!is_array($process))throw new DomainException('Invalid process definition.');
             $process=$this->processDefinition($schema,$process);
         }
-        return Transaction::run($this->db,function()use($user,$data,$key,$document,$title,$department,$schema,$process){
+        return Transaction::run($this->db,function()use($user,$data,$key,$document,$title,$department,$schema,$process,$docRevision,$effective,$series){
             Transaction::graphLock($this->db);
             $template=$this->db->table('form_templates')->where('template_key',$key)->get()->getRowArray();
             if(!$template){
@@ -57,7 +62,7 @@ final class ConfigurationService
                 $this->db->table('process_versions')->insert(['process_id'=>$pid,'version'=>$version,'definition'=>Values::json($process),'created_by'=>$user->id]);$pv=(int)$this->db->insertID();
             }
             // New publication never changes the old schema or process definition.
-            $this->db->table('form_versions')->insert(['template_id'=>$tid,'revision'=>$rev,'process_version_id'=>$pv,'schema_json'=>Values::json($schema),'status'=>'published','review_enabled'=>!empty($data['review_enabled']),'created_by'=>$user->id]);$id=(int)$this->db->insertID();
+            $this->db->table('form_versions')->insert(['template_id'=>$tid,'revision'=>$rev,'process_version_id'=>$pv,'schema_json'=>Values::json($schema),'document_revision'=>$docRevision,'effective_on'=>$effective,'series_number'=>$series,'status'=>'published','review_enabled'=>!empty($data['review_enabled']),'created_by'=>$user->id]);$id=(int)$this->db->insertID();
             Transaction::audit($this->db,(int)$user->id,'template.publish',(string)$id,['template'=>$key,'revision'=>$rev]);
             return $id;
         });

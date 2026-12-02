@@ -1,7 +1,17 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · PPMS</title>
 <?= view('ppm/components/theme') ?>
 <link rel="stylesheet" href="<?= base_url('assets/vendor/bootstrap.min.css') ?>"><link rel="stylesheet" href="<?= base_url('assets/ppm.css') ?>"><script src="<?= base_url('assets/ui.js') ?>" defer></script></head>
-<body class="login-page"><div class="login-topbar"><a class="brand" href="<?= site_url('login') ?>"><span class="brand-mark">P</span><span>PPMS<small>Production workspace</small></span></a><button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="Switch color theme"><span class="theme-sun"><?= view('ppm/components/icon',['name'=>'sun']) ?></span><span class="theme-moon"><?= view('ppm/components/icon',['name'=>'moon']) ?></span></button></div>
+<body class="login-page">
+<div class="login-topbar">
+    <a class="brand" href="<?= site_url('login') ?>">
+        <img class="login-logo" src="<?= base_url('assets/images/peanut-kisses.png') ?>" width="800" height="395" alt="Peanut Kisses">
+        <span>PPMS<small>Production workspace</small></span>
+    </a>
+    <button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="Switch color theme">
+        <span class="theme-sun"><?= view('ppm/components/icon',['name'=>'sun']) ?></span>
+        <span class="theme-moon"><?= view('ppm/components/icon',['name'=>'moon']) ?></span>
+    </button>
+</div>
 <main class="login-layout"><section class="login-intro"><span class="eyebrow">Clarity at every stage</span><h1>Connected production.<br><span>Confident decisions.</span></h1><p>Keep production records, inventory, quality checks, and material history together in one shared workspace.</p><div class="login-feature"><?= view('ppm/components/icon',['name'=>'production']) ?><span>Simple production capture</span></div><div class="login-feature"><?= view('ppm/components/icon',['name'=>'trace']) ?><span>Traceable from source to dispatch</span></div><div class="login-feature"><?= view('ppm/components/icon',['name'=>'quality']) ?><span>Clear, accountable quality control</span></div></section>
 <section class="login-card"><span class="login-card-mark"><?= view('ppm/components/icon',['name'=>'forms']) ?></span><h2>Welcome back</h2><p class="text-secondary">Sign in to your production workspace.</p>
 <?php if (session('error')): ?><div role="alert" class="alert alert-danger"><?= esc(session('error')) ?></div><?php endif ?>

@@ -100,13 +100,13 @@ final class RecordService
     private function idempotent(object $user,array $data,callable $work): array
     {
         if(empty($data['operation_id']))return $work();
-        $op=Values::uuid((string)$data['operation_id']);$hash=hash('sha256',Values::json($data));
+        $op=Values::uuid((string)$data['operation_id']);$hash=Values::fingerprint($data);
         $prior=$this->db->table('sync_operations')->where(['user_id'=>$user->id,'operation_id'=>$op])->get()->getRowArray();
         if($prior){
             if(!hash_equals($prior['request_hash'],$hash))throw new Conflict('Operation ID was reused for a different request.');
-            return Values::decode($prior['response_json']);
+            return Values::canonical(Values::decode($prior['response_json']));
         }
-        $result=$work();
+        $result=Values::canonical($work());
         $this->db->table('sync_operations')->insert(['user_id'=>$user->id,'operation_id'=>$op,'request_hash'=>$hash,'response_json'=>Values::json($result)]);
         return $result;
     }

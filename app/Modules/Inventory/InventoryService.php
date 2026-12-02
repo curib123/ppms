@@ -82,14 +82,14 @@ final class InventoryService
     }
     public function once(object $user,string $id,array $data,callable $work): array
     {
-        $hash=hash('sha256',Values::json($data));
+        $hash=Values::fingerprint($data);
         $prior=$this->db->table('stock_operations')->where('id',$id)->get()->getRowArray();
         if($prior){
             if((int)$prior['user_id']!==(int)$user->id)throw new Forbidden('Operation belongs to another user.');
             if(!hash_equals($prior['request_hash'],$hash))throw new Conflict('Operation ID was reused.');
-            return Values::decode($prior['response_json']);
+            return Values::canonical(Values::decode($prior['response_json']));
         }
-        $result=$work();
+        $result=Values::canonical($work());
         $this->db->table('stock_operations')->insert(['id'=>$id,'user_id'=>$user->id,'request_hash'=>$hash,'response_json'=>Values::json($result)]);
         return $result;
     }

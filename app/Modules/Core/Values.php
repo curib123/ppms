@@ -29,6 +29,18 @@ final class Values
         if (!is_string($value) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D',$value,$m) || !checkdate((int)$m[2],(int)$m[3],(int)$m[1])) throw new DomainException('Invalid date.');
         return $value;
     }
+    /** JSON object member ordering is not semantic. Arrays retain positional order. */
+    public static function canonical(mixed $value): mixed
+    {
+        if(!is_array($value))return $value;
+        foreach($value as $key=>$item)$value[$key]=self::canonical($item);
+        if(!array_is_list($value))ksort($value,SORT_STRING);
+        return $value;
+    }
+    public static function fingerprint(array $value): string
+    {
+        return hash('sha256',self::json(self::canonical($value)));
+    }
     public static function json(mixed $value): string { return json_encode($value,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE); }
     public static function decode(string $value): array {
         $decoded=json_decode($value,true,512,JSON_THROW_ON_ERROR);

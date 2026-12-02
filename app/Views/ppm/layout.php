@@ -4,7 +4,7 @@ $navigation = [
     ['path'=>'production', 'label'=>'Production', 'icon'=>'production', 'pages'=>['production','record']],
     ['path'=>'traceability', 'label'=>'Traceability', 'icon'=>'trace', 'pages'=>['traceability']],
     ['path'=>'inventory', 'label'=>'Inventory & quality', 'icon'=>'inventory', 'pages'=>['inventory']],
-    ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly']],
+    ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly','operational_reports']],
 ];
 if ($user->can('ppm.inventory')) $navigation[] = ['path'=>'stock','label'=>'Stock operations','icon'=>'stock','pages'=>['stock']];
 if ($user->can('ppm.dispatch') || $user->can('ppm.recall')) $navigation[] = ['path'=>'distribution','label'=>'Dispatch & recalls','icon'=>'dispatch','pages'=>['distribution','recall']];

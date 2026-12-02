@@ -4,8 +4,8 @@ use CodeIgniter\Router\RouteCollection;
 $routes->setAutoRoute(false);
 $routes->get('login','AuthController::login',['as'=>'login']);
 $routes->post('login','AuthController::attempt');
-$routes->post('logout','AuthController::logout',['filter'=>'session']);
-$routes->group('', ['filter'=>'session'], static function($routes){
+$routes->post('logout','AuthController::logout',['filter'=>'ppm-session']);
+$routes->group('', ['filter'=>'ppm-session'], static function($routes){
     $routes->get('/','Web\Ppm::dashboard');
     $routes->get('production','Web\Ppm::production');
     $routes->get('production/new/(:num)','Web\Ppm::newRecord/$1');
@@ -30,6 +30,8 @@ $routes->group('', ['filter'=>'session'], static function($routes){
     $routes->get('reports','Web\Ppm::reports');
     $routes->get('reports/export','Web\Ppm::export');
     $routes->get('reports/native','Web\Reporting::native');
+    $routes->get('reports/operations','Web\OperationalReports::index');
+    $routes->get('reports/operations/export','Web\OperationalReports::export');
     $routes->get('reports/monthly','Web\Reporting::monthly');
     $routes->get('reports/monthly/export','Web\Reporting::monthlyExport');
     $routes->post('reports/monthly/publish','Web\Reporting::publish');

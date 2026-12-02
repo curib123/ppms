@@ -3,7 +3,7 @@ $analytics = $analytics ?? ['days'=>[],'departments'=>[],'quality'=>[],'recent'=
 $metricCards = [
     ['submitted','Official records','production','Successfully submitted'],
     ['drafts','Draft records','forms','Saved work in progress'],
-    ['lots','Material lots','inventory','Traceable material identities'],
+    ['lots','Material lots','inventory','Active traceable material identities'],
     ['quality_pending','Quality attention','quality','Pending, held or rejected'],
 ];
 ?>

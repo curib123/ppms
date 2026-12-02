@@ -4428,7 +4428,7 @@
         },
         {
           "key": "total_vanilla",
-          "label": "Total vanilla (ml)",
+          "label": "Total vanilla (row unit: ml)",
           "column": "vanilla_qty",
           "table": "main",
           "op": "SUM"
@@ -4437,7 +4437,7 @@
       "source": {
         "file": "Production Process Monitoring - Mixing - Meringue.docx",
         "sha256": "ead91c20cb55dc7b48ac7cd410a3fccd8117e73317760bd1a38c20944e466670",
-        "note": "Imported as a draft. Confirm measurement units, process mappings, production-code and release rules before publication."
+        "note": "Imported as a draft. Confirm measurement units, process mappings, production-code and release rules before publication. The original vanilla row uses ml while its footer says kilos; confirm the approved conversion before mapping that report."
       },
       "reference_layout": [
         [

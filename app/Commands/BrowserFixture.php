@@ -21,6 +21,7 @@ final class BrowserFixture extends BaseCommand
             $other=(int)$db->table('departments')->where('code','peanut')->get()->getRowArray()['id'];
             $raw=$service->master($actor,'materials',['code'=>'BROWSER_RAW','name'=>'Browser raw material','unit'=>'kg']);
             $finished=$service->master($actor,'materials',['code'=>'BROWSER_FINISHED','name'=>'Browser finished product','unit'=>'kg','dispatchable'=>true]);
+            $service->master($actor,'customers',['code'=>'BROWSER_CUSTOMER','name'=>'Browser acceptance customer']);
             $qty=['key'=>'qty','label'=>'Quantity','type'=>'decimal','required'=>true];
             $code=['key'=>'code','label'=>'Output lot code','type'=>'text','required'=>true];
             $lot=['key'=>'source','label'=>'Source lot','type'=>'lot_reference','required'=>true];

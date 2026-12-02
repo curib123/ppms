@@ -6,6 +6,8 @@ use App\Modules\Core\{Values,Conflict};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,FollowupService};
 use App\Modules\Traceability\TraceService;
+use App\Modules\Inventory\InventoryService;
+use App\Modules\Distribution\DistributionService;
 
 final class Smoke extends BaseCommand
 {
@@ -32,7 +34,7 @@ final class Smoke extends BaseCommand
             $dept=$config->master($actor,'departments',['code'=>$prefix,'name'=>'Test department']);
             $raw=$config->master($actor,'materials',['code'=>$prefix.'_raw','name'=>'Test raw','unit'=>'kg']);
             $mid=$config->master($actor,'materials',['code'=>$prefix.'_mid','name'=>'Test intermediate','unit'=>'kg']);
-            $finished=$config->master($actor,'materials',['code'=>$prefix.'_finished','name'=>'Test finished','unit'=>'kg']);
+            $finished=$config->master($actor,'materials',['code'=>$prefix.'_finished','name'=>'Test finished','unit'=>'kg','dispatchable'=>true]);
             $qty=['key'=>'qty','label'=>'Quantity','type'=>'decimal','required'=>true];
             $code=['key'=>'code','label'=>'Lot code','type'=>'text','required'=>true];
             $lot=['key'=>'source','label'=>'Source lot','type'=>'lot_reference','required'=>true];
@@ -86,7 +88,24 @@ final class Smoke extends BaseCommand
             $quality->quality($actor,$dLot,['status'=>'held','reason'=>'Integration check']);
             try{$trace->page($actor,$root,'forward',1,$cursor);throw new \RuntimeException('Stale traversal accepted.');}catch(Conflict){}
             $this->check($trace->audit($actor)['acyclic'],'Graph integrity failed.');
-            CLI::write('MySQL production, review, idempotency, rollback, graph and cursor smoke checks passed.','green');
+            $stock=new InventoryService($db);$distribution=new DistributionService($db);
+            $destination=$stock->createLocation($actor,['code'=>$prefix.'_store','name'=>'Test warehouse']);
+            $transfer=['operation_id'=>Values::uuid(),'kind'=>'transfer','lot_id'=>$root,'location_id'=>1,'target_location_id'=>$destination,'quantity'=>'2','reason'=>'Test transfer'];
+            $moved=$stock->operation($actor,$transfer);
+            $this->check($stock->operation($actor,$transfer)===$moved&&bccomp($balance($root),'5',6)===0,'Transfer duplicated or changed global balance.');
+            $reserve=['operation_id'=>Values::uuid(),'kind'=>'reserve','lot_id'=>$root,'location_id'=>$destination,'quantity'=>'1.5','reason'=>'Test reservation'];
+            $stock->operation($actor,$reserve);
+            try{$stock->operation($actor,['operation_id'=>Values::uuid(),'kind'=>'transfer','lot_id'=>$root,'location_id'=>$destination,'target_location_id'=>1,'quantity'=>'1','reason'=>'Reserved stock test']);throw new \RuntimeException('Reserved stock was consumed.');}catch(Conflict){}
+            $stock->operation($actor,['operation_id'=>Values::uuid(),'kind'=>'release_reservation','reservation_id'=>$reserve['operation_id'],'lot_id'=>$root,'location_id'=>$destination,'reason'=>'Release test']);
+            $quality->quality($actor,$dLot,['status'=>'released','reason'=>'Test release']);
+            $customer=$config->master($actor,'customers',['code'=>$prefix.'_customer','name'=>'Test customer']);
+            $shipment=['operation_id'=>Values::uuid(),'reference'=>$prefix.'_shipment','customer_id'=>$customer,'shipped_on'=>'2026-12-02','items'=>[['lot_id'=>$dLot,'location_id'=>1,'quantity'=>'0.5']]];
+            $posted=$distribution->dispatch($actor,$shipment);
+            $this->check($distribution->dispatch($actor,$shipment)===$posted&&bccomp($balance($dLot),'0.5',6)===0,'Dispatch was not atomic or idempotent.');
+            $case=$distribution->recall($actor,['operation_id'=>Values::uuid(),'lot_id'=>$root,'reason'=>'Mock recall']);
+            $this->check($case['affected_lots']===4&&$case['shipment_lines']===1,'Recall coverage failed.');
+            $this->check($stock->reconcile($actor)['reconciled'],'Stock ledger reconciliation failed.');
+            CLI::write('MySQL production, review, idempotency, rollback, graph, cursor, stock and recall smoke checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $e){CLI::error($e->getMessage());CLI::error($e->getTraceAsString());return EXIT_ERROR;}
     }

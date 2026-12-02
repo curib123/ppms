@@ -6,6 +6,8 @@ use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,FollowupService};
 use App\Modules\Traceability\TraceService;
 use App\Modules\Reporting\QueryService;
+use App\Modules\Inventory\InventoryService;
+use App\Modules\Distribution\DistributionService;
 use DomainException;
 use Throwable;
 
@@ -41,6 +43,11 @@ final class Ppm extends BaseController
     public function quality($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->quality($u,$id,$this->body());return ['updated'=>true];});}
     public function review($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,$this->body());return ['record_status'=>'submitted'];});}
     public function report(){return $this->run(fn($u,$db)=>(new QueryService($db))->reports($u,(string)$this->request->getGet('from'),(string)$this->request->getGet('to')));}
+    public function stockOperation(){return $this->run(fn($u,$db)=>(new InventoryService($db))->operation($u,$this->body()));}
+    public function stockReconcile(){return $this->run(fn($u,$db)=>(new InventoryService($db))->reconcile($u));}
+    public function dispatch(){return $this->run(fn($u,$db)=>(new DistributionService($db))->dispatch($u,$this->body()));}
+    public function recall(){return $this->run(fn($u,$db)=>(new DistributionService($db))->recall($u,$this->body()));}
+    public function recallDetails($id){return $this->run(fn($u,$db)=>(new DistributionService($db))->details($u,$id));}
     public function push()
     {
         // Each operation is atomic and independently acknowledged. No mobile client is included.

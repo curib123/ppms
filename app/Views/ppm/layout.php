@@ -20,6 +20,9 @@
 <?php foreach([''=>'Dashboard','production'=>'Production','traceability'=>'Traceability','inventory'=>'Inventory & quality','reports'=>'Reports'] as $path=>$label): ?>
 <a class="nav-item <?= (($page==='dashboard'&&$path==='')||($path==='production'&&in_array($page,['production','record']))||$page===$path)?'active':'' ?>" href="<?= site_url($path) ?>"><?= esc($label) ?></a>
 <?php endforeach ?>
+<?php if($user->can('ppm.inventory')): ?><a class="nav-item <?= $page==='stock'?'active':'' ?>" href="<?= site_url('stock') ?>">Stock operations</a><?php endif ?>
+<?php if($user->can('ppm.dispatch')||$user->can('ppm.recall')): ?><a class="nav-item <?= in_array($page,['distribution','recall'])?'active':'' ?>" href="<?= site_url('distribution') ?>">Dispatch & recalls</a><?php endif ?>
+<?php if($user->can('ppm.audit')): ?><a class="nav-item <?= $page==='audit'?'active':'' ?>" href="<?= site_url('audit') ?>">Audit history</a><?php endif ?>
 <?php if($user->can('ppm.configure')): ?><div class="nav-label mt-4">Administration</div><a class="nav-item <?= $page==='configuration'?'active':'' ?>" href="<?= site_url('configuration') ?>">Forms & configuration</a><?php endif ?>
 </nav>
 <main id="main" class="workspace">

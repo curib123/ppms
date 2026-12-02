@@ -54,6 +54,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if ($('templates-grid')) new DataTable('#templates-grid',{pageLength:25,order:[[0,'asc']]});
         if ($('report-grid')) new DataTable('#report-grid',{pageLength:25,order:[[2,'desc']]});
+        document.querySelectorAll('.simple-grid').forEach(table=>new DataTable(table,{pageLength:25}));
+        if($('audit-grid'))new DataTable('#audit-grid',{processing:true,serverSide:true,ordering:false,ajax:url('audit/grid'),columns:['id','user_id','action','target','payload','created_at'].map(data=>({data,render:safe}))});
     } else if ($('records-grid') || $('lots-grid')) {
         const e=create('p','UI assets are missing. Run php tools/assets.php on the server.','alert alert-warning');
         ($('records-grid')||$('lots-grid')).before(e);

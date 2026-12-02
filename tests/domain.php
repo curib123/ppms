@@ -18,4 +18,6 @@ $s=Schema::definition(['header'=>[],'columns'=>[['key'=>'qty','label'=>'Quantity
 $r=Schema::summarize($s['summary'],[['qty'=>'1.25'],['qty'=>'2.50']]);
 check($r['total']==='3.750000'&&$r['avg']==='1.875000','Aggregate calculation incorrect');
 try{Schema::definition(['columns'=>[['key'=>'qty','label'=>'Quantity','type'=>'decimal']],'summary'=>[['key'=>'x','label'=>'Bad','op'=>'eval','column'=>'qty']]]);throw new RuntimeException('Accepted arbitrary formula.');}catch(DomainException){}
+check(Values::fingerprint(['b'=>2,'a'=>['x'=>1,'w'=>2]])===Values::fingerprint(['a'=>['w'=>2,'x'=>1],'b'=>2]),'Object key order changed fingerprint.');
+check(Values::fingerprint(['rows'=>[1,2]])!==Values::fingerprint(['rows'=>[2,1]]),'Ordered rows lost their order.');
 echo "Domain tests passed.\n";

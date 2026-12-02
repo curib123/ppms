@@ -13,6 +13,8 @@ $routes->group('', ['filter'=>'session'], static function($routes){
     $routes->post('production/save','Web\Ppm::save');
     $routes->post('production/submit/(:segment)','Web\Ppm::submit/$1');
     $routes->post('production/review/(:segment)','Web\Ppm::review/$1');
+    $routes->post('production/amend/(:segment)','Web\Ppm::amend/$1');
+    $routes->post('production/reverse/(:segment)','Web\Ppm::reverse/$1');
     $routes->get('inventory','Web\Ppm::inventory');
     $routes->post('inventory/quality/(:segment)','Web\Ppm::quality/$1');
     $routes->get('traceability','Web\Ppm::traceability');
@@ -24,8 +26,22 @@ $routes->group('', ['filter'=>'session'], static function($routes){
     $routes->post('configuration/template','Web\Ppm::publish');
     $routes->get('reports','Web\Ppm::reports');
     $routes->get('reports/export','Web\Ppm::export');
+    $routes->get('reports/native','Web\Reporting::native');
+    $routes->get('reports/monthly','Web\Reporting::monthly');
+    $routes->get('reports/monthly/export','Web\Reporting::monthlyExport');
+    $routes->post('reports/monthly/publish','Web\Reporting::publish');
     $routes->get('grid/(:segment)','Web\Ppm::grid/$1');
     $routes->get('audit/graph','Web\Ppm::graphAudit');
+    $routes->get('stock','Web\Operations::stock');
+    $routes->post('stock','Web\Operations::stockPost');
+    $routes->post('stock/location','Web\Operations::location');
+    $routes->get('stock/reconcile','Web\Operations::reconcile');
+    $routes->get('distribution','Web\Operations::distribution');
+    $routes->post('distribution/dispatch','Web\Operations::dispatch');
+    $routes->post('distribution/recall','Web\Operations::recall');
+    $routes->get('distribution/recall/(:segment)','Web\Operations::recallDetails/$1');
+    $routes->get('audit','Web\Operations::audit');
+    $routes->get('audit/grid','Web\Operations::auditGrid');
 });
 $routes->group('api/v1',static function($routes){
     $routes->post('auth/login','AuthController::token');
@@ -40,6 +56,8 @@ $routes->group('api/v1',static function($routes){
         $routes->post('records','Api\V1\Ppm::save');
         $routes->patch('records/(:segment)','Api\V1\Ppm::patch/$1');
         $routes->post('records/(:segment)/submit','Api\V1\Ppm::submit/$1');
+        $routes->post('records/(:segment)/amend','Api\V1\Ppm::amend/$1');
+        $routes->post('records/(:segment)/reverse','Api\V1\Ppm::reverse/$1');
         $routes->get('lots','Api\V1\Ppm::lots');
         $routes->get('traceability/search','Api\V1\Ppm::search');
         $routes->get('traceability/(:segment)/(:segment)','Api\V1\Ppm::trace/$1/$2');
@@ -47,5 +65,10 @@ $routes->group('api/v1',static function($routes){
         $routes->post('reviews/(:segment)','Api\V1\Ppm::review/$1');
         $routes->get('reports','Api\V1\Ppm::report');
         $routes->post('sync/push','Api\V1\Ppm::push');
+        $routes->post('stock/operations','Api\V1\Ppm::stockOperation');
+        $routes->get('stock/reconcile','Api\V1\Ppm::stockReconcile');
+        $routes->post('shipments','Api\V1\Ppm::dispatch');
+        $routes->post('recalls','Api\V1\Ppm::recall');
+        $routes->get('recalls/(:segment)','Api\V1\Ppm::recallDetails/$1');
     });
 });

@@ -10,6 +10,8 @@ final class Transaction
     public static function run($db,callable $work): mixed
     {
         $db->transException(true);
+        // A previous rejected transaction must not poison the next independent transaction.
+        if (method_exists($db, 'resetTransStatus')) $db->resetTransStatus();
         if (!$db->transBegin()) throw new RuntimeException('Could not start transaction.');
         try {
             $result=$work();

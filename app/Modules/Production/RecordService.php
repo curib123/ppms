@@ -5,6 +5,7 @@ namespace App\Modules\Production;
 use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
 use App\Modules\Forms\Schema;
 use App\Modules\Traceability\Graph;
+use App\Modules\Inventory\InventoryService;
 use DomainException;
 
 final class RecordService
@@ -30,7 +31,7 @@ final class RecordService
         if($r['status']==='draft'&&(int)$r['user_id']!==(int)$user->id&&!$user->can('ppm.configure'))throw new Forbidden('Draft belongs to another user.');
         $r['header']=Values::decode($r['header_json']);$r['summary']=Values::decode($r['summary_json']);
         unset($r['header_json'],$r['summary_json']);
-        $r['rows']=array_map(static fn($row)=>Values::decode($row['values_json']),$this->db->table('form_record_rows')->where('record_id',$id)->orderBy('row_number')->get()->getResultArray());
+        $r['rows']=array_map(static fn($row)=>Values::decode($row['values_json']),$this->db->table('form_record_rows')->where('record_id',$id)->orderBy('row_index')->get()->getResultArray());
         return $r;
     }
     public function saveDraft(object $user,array $data): array
@@ -59,7 +60,7 @@ final class RecordService
                     $version=1;
                     $this->db->table('form_records')->insert($record+['id'=>$id,'user_id'=>$user->id,'form_version_id'=>$tid,'version'=>$version,'status'=>'draft']);
                 }
-                foreach($rows as $i=>$row)$this->db->table('form_record_rows')->insert(['record_id'=>$id,'row_number'=>$i+1,'values_json'=>Values::json($row)]);
+                foreach($rows as $i=>$row)$this->db->table('form_record_rows')->insert(['record_id'=>$id,'row_index'=>$i+1,'values_json'=>Values::json($row)]);
                 Transaction::audit($this->db,(int)$user->id,'record.draft',$id,['version'=>$version]);
                 return ['id'=>$id,'version'=>$version,'status'=>'draft'];
             });
@@ -84,7 +85,7 @@ final class RecordService
                 }
                 foreach($r['rows'] as $i=>$row){
                     $row=Schema::values($schema['columns'],$row,$this->db);$rows[]=$row;
-                    $this->db->table('form_record_rows')->where(['record_id'=>$id,'row_number'=>$i+1])->update(['values_json'=>Values::json($row)]);
+                    $this->db->table('form_record_rows')->where(['record_id'=>$id,'row_index'=>$i+1])->update(['values_json'=>Values::json($row)]);
                     if($process!==null)$this->postRow($r,$i+1,$row,(int)$t['process_version_id'],$process);
                 }
                 $summary=Schema::summarize($schema['summary'],$rows);$version=(int)$r['version']+1;
@@ -99,33 +100,36 @@ final class RecordService
     private function idempotent(object $user,array $data,callable $work): array
     {
         if(empty($data['operation_id']))return $work();
-        $op=Values::uuid((string)$data['operation_id']);$hash=hash('sha256',Values::json($data));
+        $op=Values::uuid((string)$data['operation_id']);$hash=Values::fingerprint($data);
         $prior=$this->db->table('sync_operations')->where(['user_id'=>$user->id,'operation_id'=>$op])->get()->getRowArray();
         if($prior){
             if(!hash_equals($prior['request_hash'],$hash))throw new Conflict('Operation ID was reused for a different request.');
-            return Values::decode($prior['response_json']);
+            return Values::canonical(Values::decode($prior['response_json']));
         }
-        $result=$work();
+        $result=Values::canonical($work());
         $this->db->table('sync_operations')->insert(['user_id'=>$user->id,'operation_id'=>$op,'request_hash'=>$hash,'response_json'=>Values::json($result)]);
         return $result;
     }
     private function postRow(array $r,int $number,array $row,int $pv,array $process): void
     {
-        $event=Values::uuid();$inputs=[];
+        $event=Values::uuid();$inputs=[];$allocations=[];$stock=new InventoryService($this->db);
         foreach($process['inputs'] as $m){
             $lot=Values::uuid((string)($row[$m['lot_field']]??''));
             $qty=Values::quantity($row[$m['quantity_field']]??null);
             $actual=$this->db->query('SELECT l.*,b.quantity FROM material_lots l JOIN inventory_balances b ON b.lot_id=l.id WHERE l.id=? AND l.plant_id=1 FOR UPDATE',[$lot])->getRowArray();
             $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
-            if(!$actual||(int)$actual['material_id']!==$m['material_id']||$actual['quality_status']!=='released'||($actual['expires_on']!==null&&$actual['expires_on']<max($today,$r['production_date'])))throw new DomainException('Input lot is unavailable, expired, held, or the wrong material.');
-            $total=bcadd($inputs[$lot]??'0',$qty,6);
-            if(bccomp($actual['quantity'],$total,6)<0)throw new Conflict('Insufficient material balance for '.$actual['code'].'.');
-            $inputs[$lot]=$total;
+            if(!$actual||(int)$actual['material_id']!==$m['material_id']||$actual['retired_at']!==null||$actual['quality_status']!=='released'||($actual['expires_on']!==null&&$actual['expires_on']<max($today,$r['production_date'])))throw new DomainException('Input lot is unavailable, expired, held, or the wrong material.');
+            $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
+            $stock->location($location);
+            $total=bcadd($allocations[$lot][$location]??'0',$qty,6);
+            if(bccomp($stock->available($lot,$location),$total,6)<0)throw new Conflict('Insufficient material balance for '.$actual['code'].' at the selected location.');
+            $allocations[$lot][$location]=$total;
+            $inputs[$lot]=bcadd($inputs[$lot]??'0',$qty,6);
         }
-        $this->db->table('production_events')->insert(['id'=>$event,'record_id'=>$r['id'],'row_number'=>$number,'process_version_id'=>$pv]);
+        $this->db->table('production_events')->insert(['id'=>$event,'record_id'=>$r['id'],'row_index'=>$number,'process_version_id'=>$pv]);
         foreach($inputs as $lot=>$qty){
             $this->db->table('production_event_inputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
-            $this->db->query('UPDATE inventory_balances SET quantity=quantity-? WHERE lot_id=?',[$qty,$lot]);
+            foreach($allocations[$lot] as $location=>$amount)$stock->move($lot,(int)$location,bcsub('0',$amount,6),'consumption',(int)$r['user_id'],'Production input',$event);
             $this->db->table('inventory_movements')->insert(['event_id'=>$event,'lot_id'=>$lot,'movement_type'=>'consumption','quantity'=>$qty]);
         }
         foreach($process['outputs'] as $m){
@@ -136,7 +140,8 @@ final class RecordService
             if($expiry!==null&&$expiry<$r['production_date'])throw new DomainException('Output expiry precedes production.');
             $this->db->table('material_lots')->insert(['id'=>$lot,'plant_id'=>1,'material_id'=>$m['material_id'],'code'=>$code,'quality_status'=>$m['release_policy'],'supplier_id'=>$row[$m['supplier_field']]??null,'supplier_code'=>$row[$m['supplier_code_field']]??null,'expires_on'=>$expiry]);
             $this->db->table('production_event_outputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
-            $this->db->table('inventory_balances')->insert(['lot_id'=>$lot,'quantity'=>$qty]);
+            $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
+            $stock->move($lot,$location,$qty,'production',(int)$r['user_id'],'Production output',$event);
             $this->db->table('inventory_movements')->insert(['event_id'=>$event,'lot_id'=>$lot,'movement_type'=>'production','quantity'=>$qty]);
             foreach($inputs as $parent=>$unused){
                 if(Graph::reachable($lot,$parent,fn($node)=>array_column($this->db->table('lot_trace_edges')->select('child_lot_id')->where('parent_lot_id',$node)->get()->getResultArray(),'child_lot_id')))throw new Conflict('Traceability cycle rejected.');

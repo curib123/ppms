@@ -12,7 +12,7 @@ final class FollowupService
     {
         Access::require($user,'ppm.review');
         $r=(new RecordService($this->db))->get($user,$id);
-        if($r['status']!=='submitted'||!(bool)$r['review_enabled'])throw new DomainException('Optional review is not enabled for this submitted record.');
+        if($r['status']!=='submitted'||$r['reversed_at']!==null||!(bool)$r['review_enabled'])throw new DomainException('Optional review is not enabled for this submitted record.');
         $action=$data['action']??'';
         if(!in_array($action,['evaluated','checked','reviewed','approved','note','correction_requested'],true))throw new DomainException('Unknown review action.');
         $position=Values::text($data['position']??null,180);
@@ -29,8 +29,9 @@ final class FollowupService
         if(!in_array($status,['released','held','rejected','pending'],true))throw new DomainException('Invalid quality status.');
         Transaction::run($this->db,function()use($user,$lot,$status,$reason){
             Transaction::graphLock($this->db);
-            $old=$this->db->query('SELECT quality_status,expires_on FROM material_lots WHERE id=? AND plant_id=1 FOR UPDATE',[$lot])->getRowArray();
+            $old=$this->db->query('SELECT quality_status,expires_on,retired_at FROM material_lots WHERE id=? AND plant_id=1 FOR UPDATE',[$lot])->getRowArray();
             if(!$old)throw new DomainException('Lot not found.');
+            if($old['retired_at']!==null)throw new DomainException('Retired lots cannot be released or reclassified.');
             if($status==='released'&&$old['expires_on']!==null&&$old['expires_on']<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'))throw new DomainException('Expired material cannot be released.');
             $this->db->table('material_lots')->where('id',$lot)->update(['quality_status'=>$status]);
             $this->db->table('quality_checks')->insert(['lot_id'=>$lot,'user_id'=>$user->id,'previous_status'=>$old['quality_status'],'new_status'=>$status,'reason'=>$reason]);

@@ -48,7 +48,7 @@ final class TraceService
             $deadline=microtime(true)+2.0;
             while(($active!==null||!$queue->isEmpty())&&count($edges)<2000&&microtime(true)<$deadline){
                 if($active===null){$active=$queue->dequeue();$after=0;}
-                $batch=$this->db->table('lot_trace_edges e')->select('e.*,p.record_id,p.row_number')->join('production_events p','p.id=e.production_event_id')
+                $batch=$this->db->table('lot_trace_edges e')->select('e.*,p.record_id,p.row_index')->join('production_events p','p.id=e.production_event_id')
                     ->where('e.'.$edgeColumn,$active)->where('e.id >',$after)->orderBy('e.id')->limit(100)->get()->getResultArray();
                 if(!$batch){$active=null;$after=0;continue;}
                 foreach($batch as $edge){

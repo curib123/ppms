@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mysql:
         image: mysql:8.4
@@ -33,7 +33,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: intl, mbstring, mysqli, bcmath, curl
+          extensions: intl, mbstring, mysqli, bcmath, curl, gd, zip, dom
           coverage: none
           tools: composer:v2
       - name: Install dependencies
@@ -51,5 +51,32 @@ jobs:
           cp .env.example .env
           sed -i 's/CI_ENVIRONMENT = production/CI_ENVIRONMENT = development/; s/database.default.database = ppms/database.default.database = ppms_test/; s/database.default.username = ppms/database.default.username = ppms_test/; s/database.default.password = .*/database.default.password = test-app-password/' .env
           php spark migrate --all
+          mysql -h 127.0.0.1 -u ppms_test -ptest-app-password ppms_test -e 'SELECT document_revision FROM form_versions LIMIT 1; SELECT token_hash FROM trace_sessions LIMIT 1; SELECT id FROM users LIMIT 1;' 
           php spark db:seed PpmCatalogSeeder
           php spark ppm:smoke
+      - name: Install browser test tooling and local frontend assets
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          node tools/vendor-assets.mjs
+          npx playwright install --with-deps chromium
+      - name: Prepare browser acceptance fixtures
+        env:
+          PPMS_INTEGRATION_TEST: '1'
+          PPMS_USER_PASSWORD: 'PPMS-CI-only-test-2026!987'
+        run: |
+          php spark ppm:user admin@example.test ciadmin admin
+          php spark ppm:user operator@example.test cioperator personnel 1
+          php spark ppm:browser-fixture
+      - name: Browser acceptance
+        env:
+          PPMS_BROWSER_PASSWORD: 'PPMS-CI-only-test-2026!987'
+        run: npm run test:browser
+      - name: Upload browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-diagnostics
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore

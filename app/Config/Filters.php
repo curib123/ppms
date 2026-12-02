@@ -7,7 +7,8 @@ class Filters extends \CodeIgniter\Config\Filters
         'secureheaders'=>\CodeIgniter\Filters\SecureHeaders::class,
         'invalidchars'=>\CodeIgniter\Filters\InvalidChars::class,
         'forcehttps'=>\CodeIgniter\Filters\ForceHTTPS::class,
-        'session'=>\CodeIgniter\Shield\Filters\SessionAuth::class,
+        // Use an application-owned alias: Shield's registrar supplies "session".
+        'ppm-session'=>\App\Filters\SessionAccess::class,
         'tokens'=>\CodeIgniter\Shield\Filters\TokenAuth::class,
     ];
     public array $required = ['before'=>['forcehttps'],'after'=>[]];

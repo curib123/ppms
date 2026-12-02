@@ -1,59 +1,159 @@
-# PPMS web implementation — v1.2 target
+# PPMS web/backend implementation
 
-## Scope
-This is an initial operational web/backend implementation of the PPMTS architecture. No Flutter application or mobile code is included. All records are official immediately after successful server validation and commit. Optional document review never gates posting. Quality releases remain independent.
+## Scope and current evidence
 
-## Setup (PHP 8.2+, MySQL 8, Composer)
-Required PHP extensions: intl, mbstring, mysqli, bcmath, gd, zip, dom and the XML extensions required by PhpSpreadsheet and mPDF; enable OpenSSL and standard PHP extensions. A network connection is required during dependency and asset installation only. The PHP/DB runtime is LAN-first.
+This repository implements the PPMTS v1.2 web and REST backend. Flutter is excluded. A valid personnel submission becomes official after successful server validation and atomic commit; optional document evaluation, checking and approval are follow-up actions. Independent material inspections, holds and release rules still govern stock use.
 
-1. Clone this branch and create a new empty MySQL database named ppms with an application database user. Do not use a root DB account.
-2. Run composer install. Its post-autoload script creates the standard CodeIgniter scaffold from the installed framework release, preserving PPMS-owned source files. Run php tools/bootstrap.php manually if Composer scripts were disabled.
-3. Copy .env.example to .env and set the database credentials and app.baseURL. Use production mode, HTTPS, secure session cookies and a public/ document root for deployment. Set security.csrfProtection to session. Do not commit .env.
-4. Run php spark migrate --all, then php spark db:seed PpmCatalogSeeder.
-5. Run php tools/assets.php to install the pinned Bootstrap, jQuery, DataTables and Cytoscape assets locally.
-6. Create an administrator using the CLI. Set PPMS_USER_PASSWORD securely via a local environment variable, then run php spark ppm:user admin@example.com admin admin. Remove the environment variable afterward. Do not use a shared or default password. Create personnel accounts with an assigned department ID: php spark ppm:user operator@example.com operator personnel 1. No public registration.
-7. Run php spark serve for local development, or use Apache/Nginx with public/ as the web root.
-8. In Forms & configuration, verify document fields and controlled revisions, set up lot-reference columns and process mappings, and publish a verified revision. No draft is usable for production before publication.
+The [complete CI run](https://github.com/curib123/ppms/actions/runs/46826054578) for runtime commit `dfa9eea764768a405563bf99a733ad3e9a036761` passed PHP/domain checks, all MySQL suites, encrypted backup/restore and all seven browser acceptance scenarios. The desktop light/dark dashboard, document builder, mobile document entry and native PDF/Excel samples were also inspected. [ACCEPTANCE.md](ACCEPTANCE.md) records the exact evidence and remaining plant configuration decisions. No production deployment or operator sign-off is claimed.
 
-## Functional scope
-- Shield web sessions, bearer-token REST access, group permissions and department-scoped records.
-- Master-data creation, draft template catalog for all 28 PPM forms plus PI-001, editable versioned schemas, simple visual field builder, safe aggregate calculations.
-- Save drafts, optimistic version checks, official submission, fixed-point quantities, transactional input/output lots, immutable ledger, graph edges, audit history and idempotent operation IDs.
-- Plant-wide authorized lot search, forward/backward iterative BFS, SplQueue, visited hash, 100-node default / 500-node maximum, bounded edge pages, opaque one-time cursors bound to user and graph revision. Kahn audit and BFS cycle validation.
-- DataTables server-side record/lot lists, Bootstrap desktop/responsive views, document fullscreen and zoom, Cytoscape graph and accessible list.
-- Optional reviews, independent quality release/hold/rejection, active submitted-only date-range reports, CSV, native XLSX and PDF exports.
-- Location-aware stock ledger, transfers, reservations, wastage, authorized adjustments, and balance/ledger reconciliation.
-- Customer master data, atomic shipment API, single-line dispatch web form and immutable forward-trace recall investigation snapshots.
-- Audited non-stock amendments, conditional compensating reversals of intact unused output lots, permanent retirement of reversed lots and audit viewer.
-- PR-003 monthly summary catalog (Egg Preparation, Forming, Baking) with controlled column definitions and versioned administrator-approved source mappings; unconfigured metrics remain blank.
-- Versioned REST routes and ordered sync push for draft/submit operations. No Flutter, mobile SQLite, full sync pull or device registration.
+## Runtime and setup
 
-## Production mapping
-Each repeatable row is a separate event. For input mappings select a lot_reference field and a quantity field with the approved material's base unit. For outputs configure measured quantities, a code field or generated unique code, and a release policy (pending by default). Input/output mappings may also identify a location_reference field using location_field; otherwise MAIN storage is used. Reservations reduce available stock and must be released before ordinary consumption. All input lots in a row contribute to each output. Split independent allocations into distinct rows. For a monitoring-only form leave process mapping empty. Never map both transfer and consumption as material consumption; model actual transformations only. Supplier lot codes and UUIDs are preserved separately. A new lot is generated for each output, including rework.
+Use PHP 8.2+, Composer, MySQL 8/InnoDB and Node/npm for frontend assets and browser tests. Enable PHP `intl`, `mbstring`, `mysqli`, `bcmath`, `gd`, `zip`, `dom`, OpenSSL and the XML extensions required by PhpSpreadsheet and mPDF. CI uses PHP 8.3 and MySQL 8.4. Assets are served locally after installation; the application is designed for LAN use.
 
-The source-document catalog is draft-only and intentionally does not automatically post stock. It preserves document numbers and known controlled revision/date metadata but uses flattened column approximations, not exact grouped/merged-cell layouts. Document QA must confirm the proposed base units, quantities, actual codes, process mappings, expiry rules and release policies. In particular the primary-packing versus product-information shelf-life discrepancy remains unresolved. Do not publish incomplete or unverified forms.
+1. Create an empty development database and a dedicated application database user.
+2. Run `composer install`. Its post-autoload script creates the standard CodeIgniter scaffold while preserving PPMS files. Run `php tools/bootstrap.php` if Composer scripts were disabled.
+3. Copy `.env.example` to `.env`; configure database credentials and `app.baseURL`. Keep session CSRF protection enabled and `.env` outside version control.
+4. Run `php spark migrate --all`, then `php spark db:seed PpmCatalogSeeder`.
+5. Run `npm ci --no-audit --no-fund --ignore-scripts` and `node tools/vendor-assets.mjs`. The locked npm dependencies and Composer lockfile pin the frontend and PHP packages used by CI. Bootstrap, DataTables, Chart.js, Tom Select and Cytoscape assets are copied locally. `php tools/assets.php` is an alternative asset installer.
+6. Set `PPMS_USER_PASSWORD` securely, run `php spark ppm:user admin@example.com admin admin`, then remove that environment variable. For a personnel account, supply its department ID: `php spark ppm:user operator@example.com operator personnel 1`. There is no public registration.
+7. Use `php spark serve` for development. A deployed server requires HTTPS, production mode, secure session cookies, an isolated `public/` document root and writable-directory permissions appropriate to its service account.
+8. Configure active departments, materials, locations and users. Verify and publish the necessary form revisions, process mappings, report mappings and QA specifications before plant use.
 
-## API
-All protected routes are under /api/v1 and require Authorization: Bearer TOKEN. POST auth/login accepts email/password and returns a 12-hour token; POST auth/logout revokes it. The auth/me, master-data, templates, records, lots, traceability/search, traceability/{uuid}/forward, traceability/{uuid}/backward, reports, quality/{uuid}, reviews/{uuid}, and sync/push endpoints use the same services as web controllers. Trace page query parameters: limit (1–500) and cursor. If a cursor expires or graph revision changes, restart the trace. A cursor may only be advanced once. Run php spark ppm:maintenance periodically to delete expired cursors.
+The default installation is for one plant. Production records are department-scoped; authorized genealogy and inventory access spans the plant. Keep operational documents, production exports, credentials and personnel data out of Git and test fixtures.
 
-Draft payload: id (UUID, optional on initial save), operation_id (UUID recommended), form_version_id, production_date (YYYY-MM-DD), version (0 for new or current draft revision), header object, rows array. Quantity values must be decimal strings. Submit payload: version and a fresh operation_id. A repeated operation ID with the identical request returns the original response; differing request content is rejected. The sync push endpoint accepts an ordered operations array of up to 50 save_draft or submit entries; each operation has an operation_id and payload. It stops at the first rejected operation. Review action is not needed to submit. Additional routes: POST records/{uuid}/amend, POST records/{uuid}/reverse, POST stock/operations, GET stock/reconcile, POST shipments, POST recalls, GET recalls/{uuid}. The same immutable ledger and authorization checks apply to web and API operations.
+## Centralized interface and application structure
 
-## Controlled reports and corrections
-The three PR-003 monthly report layouts preserve the supplied workbook's headings, document/revision/series and source document references. A report mapping identifies exact published form version IDs, fields, section (header, rows or summary), aggregation (SUM, COUNT, DISTINCT or TEXT), and an explicit unit conversion factor when needed. Configure and publish only verified mappings. No observation or unmapped field is shown as zero; distinct counts and text do not receive automatic monthly totals. Native exports preserve decimal strings and identifiers without evaluating spreadsheet formulas. Corrections require a reason and current record version; stock/genealogy fields cannot be amended directly. A reversal is allowed only for intact output stock without downstream consumption, shipment, active reservations or incompatible movements. Reversal retires those output lot identities and restores original consumption by location; original events and genealogy remain historical. Dependent or legacy cases require manual authorized investigation.
+The shared layout uses a black, white and red palette with persistent light/dark modes. Common navigation, search/filter controls, server-side DataTables, searchable reference selectors, feedback messages and action styles are reused across features. Chart.js supplies dashboard visualizations; Cytoscape supplies genealogy visualization alongside a list view. Production documents support grouped tables, responsive entry, zoom, fullscreen, local draft recovery and printing.
 
-## Tests
-- composer lint
-- composer test
-- In a disposable MySQL database named ppms_test* with all migrations applied, set PPMS_INTEGRATION_TEST=1 and run php spark ppm:smoke. It exercises receiving, split outputs, atomic rollback, optional review, idempotency, forward and backward traversal, cursor revision invalidation, quality state, transfers, reservations, dispatch, recall, stock reconciliation, amendments, reversals and report exports.
-- Browser tests: npm install, node tools/vendor-assets.mjs, npx playwright install chromium. On a disposable migrated/seeded database provision the test accounts as described in .github/workflows/verify.yml; run php spark ppm:browser-fixture with PPMS_INTEGRATION_TEST=1, then npm run test:browser with PPMS_BROWSER_PASSWORD set. Never provision CI test credentials in a real database. The Chromium suite exercises login, scoped forms, draft/submission, genealogy, inventory, reporting, responsive navigation, permissions and bearer-token login/revocation.
-- Verified evidence: GitHub Actions run 46819368593, runtime commit f092e94a986d43b3f038856b40d8f12cbec6cb30. All CI steps passed including two Playwright tests. See docs/ACCEPTANCE.md for outstanding requirements.
-- The full application still requires runtime, authorization, browser, load, backup/restore and plant-specific acceptance tests. Never run the smoke command against production.
+| Responsibility | Shared implementation |
+| --- | --- |
+| Template validation, visibility, defaults and calculations | `app/Modules/Forms/Schema.php`, `Formula.php`, `ConfigurationService.php` |
+| Drafts, official posting, corrections and optional reviews | `app/Modules/Production/` |
+| Stock, genealogy, shipments and recall follow-up | `app/Modules/Inventory/`, `Traceability/`, `Distribution/` |
+| Specifications, inspections, corrective actions and account/master administration | `app/Modules/Quality/`, `Administration/` |
+| Data queries, controlled summaries, operational reports and native exports | `app/Modules/Reporting/` |
+| Device lifecycle, ordered synchronization and conflicts | `app/Modules/Synchronization/` |
+| Shared UI, form builder and document runtime | `public/assets/ui.js`, `builder.js`, `document.js`, `ppm.css`; `app/Views/ppm/` |
 
-## Remaining implementation / acceptance
-This is a verified functional development increment, not a fully implemented or production-certified v1.2 release. Remaining work includes exact grouped/multi-table paper layouts, controlled template/process mappings for every source document, richer formulas/conditional fields, validated product-specific code and expiry rules, QA specification/check/corrective-action workflows, complete web account and department administration, multi-line dispatch web UX, recall follow-up actions, incremental sync pull/device registration (if still desired for future clients), large-volume benchmarks, concurrency/load and recovery tests, verified PR-003 calculations and operator/QA sign-off. Default deployment is a single plant; the plant-wide genealogy access is an explicit permission scope. The local development server is not a production deployment.
+Web and API controllers call the same domain services. Database constraints, current permissions and server validation remain authoritative; browser calculations and hidden inputs do not authorize stock movements.
 
-## Deployment
-Use a LAN server, InnoDB, HTTPS, least-privilege credentials, secure cookies and an isolated public web root. Configure log rotation, encrypted off-site backups and restoration tests before rollout. Keep template drafts and actual company production documents private. Do not commit production exports, credentials or personnel data.
+## Forms, source catalog and production mappings
 
-## Recovery from the initial migration failure
-The original first migration used the reserved MySQL identifier row_number. The corrected schema uses row_index. Fresh disposable databases migrate cleanly. If a prior failed migration left partially created tables in an existing database, back up and inspect the schema before any repair. Do not blindly rerun or drop tables containing production data. MySQL DDL is not fully transactional.
+### Template lifecycle
+
+The extracted source catalog contains **29 draft templates: 28 PPM documents and PI-001, with 45 repeatable tables, 472 header/table fields and 27 summaries**. `app/Database/Seeds/source-forms.json` preserves source identifiers, controlled metadata, grouped headings and a condensed merged-cell reference layout. Repeated blank paper rows are compressed. Private filled-in product/personnel content is not a manufacturing configuration supplied by the seed.
+
+The seeder adds an unseen schema as a draft and leaves existing published revisions and historical records intact. A document controller can create, modify, validate, publish and archive templates through the visual builder. Published revisions remain the reference for records created from them. Stock mappings are deliberately empty in the source drafts until verified.
+
+Schemas support header fields, a legacy `columns` table named `main`, additional `tables`, and summaries. Tables have keys, labels, grouped columns and row limits. Fields support widths, header spans, references, timestamps, scalar/default tokens (`$today`, `$now`, `$user`), conditional visibility and derived values. Legacy single-table schemas and `rows` payloads remain supported.
+
+Arithmetic uses a bounded decimal parser, not evaluated code. Formula dependencies and visibility conditions are validated; circular references, invalid expressions and division by zero are rejected. The server recomputes derived values and summaries, discards values in inactive conditional fields, checks required visible fields and enforces row limits on submission. A document is limited to 500 total rows and a 2 MB payload. Active references are required for new selections; unchanged historical references remain readable.
+
+### Posting rules
+
+Each repeatable row is a separate production event. A mapping identifies its table and fields. Inputs need an existing lot reference and measured quantity; outputs need a measured quantity and either a code field or an approved generated-code rule. An explicit decimal `quantity_factor` converts an approved source unit into the material's base unit; no conversion is inferred from a label. Generated codes use a transactional counter with configured prefix, date format and digit width.
+
+Mappings may use a location reference, otherwise `MAIN` storage is used. Reservations reduce usable stock. All inputs in one row contribute to each output in that row, so independent allocations belong in separate rows. Supplier lot codes and internal UUIDs are separate identifiers. Rework creates a new lot. Monitoring-only forms may have no stock mappings.
+
+Posting validates current stock, release/expiry status, current QA requirements, active output materials and code uniqueness inside one transaction. A current specification requiring inspection forces a new output lot to pending QA even if a mapping requested immediate release. Consumption requires the current applicable inspection and corrective-action rules to permit release. Optional document review does not replace these checks.
+
+### Corrections and history
+
+Draft updates use optimistic versions. Official non-stock amendments require a reason and current version; stock/genealogy fields and their formula or condition dependencies cannot be edited around the ledger. The server recalculates affected derived values. Reversal is a compensating transaction for eligible intact output stock, with downstream consumption, shipment, reservations and incompatible movements checked first. Reversed output lot identities are retired; original events, genealogy and audit history remain visible. Cases that cannot be safely reversed require an authorized investigation.
+
+## Quality, administration, distribution and traceability
+
+- **Quality:** publish immutable, effective specification revisions with numeric limits or accepted choices; inspections bind to their exact specification revision. Failed checks hold material. Corrective actions move through assigned, resolved and independently verified stages; open actions block release/consumption. Verifying an action does not automatically release a lot. Manufacturing limits and shelf-life policies must be configured from authorized sources.
+- **Administration:** create and maintain users, department assignments and controlled role groups; deactivate accounts and archive master data through version-checked operations. Historical references are retained, active selectors exclude archived items, and protection prevents removal of the last administrator. Dedicated permissions distinguish evaluation, checking and approval.
+- **Inventory and distribution:** location balances, immutable movements, transfers, reservations, wastage, authorized adjustments, multi-line shipments and reconciliation. Recall investigations preserve descendant/customer snapshots, case history and explicit hold/follow-up actions. The application does not send customer communications automatically.
+- **Genealogy:** iterative breadth-first traversal with a visited set, bounded node/edge pages, forward/backward traces and Kahn cycle auditing. Default pages contain 100 nodes, with a 500-node maximum. Opaque trace cursors bind to user and graph revision, expire and may only be advanced once; restart after invalidation.
+
+## Reporting and exports
+
+Reports enforce the same permissions and department scope as their source records. Native XLSX and PDF exports use PhpSpreadsheet and mPDF; decimal values and identifiers are preserved without treating user text as spreadsheet formulas. The document view also supports browser printing.
+
+### Controlled PR-003 summaries
+
+Egg Preparation, Forming and Baking summaries retain the supplied workbook headings, document/revision/series identifiers and source-document references. All three supplied workbooks identify **1 April 2021** as their effectivity date (Excel serial `44287`); the earlier hardcoded 1 May date has been corrected.
+
+Versioned report mappings identify exact published form revisions, header/table/summary fields, aggregation (`SUM`, `COUNT`, `DISTINCT`, `TEXT`) and any approved conversion factor. Configure and publish verified mappings. Unmapped or unobserved values remain blank, rather than representing a measured zero. Distinct/text columns do not receive invented monthly totals. The original numeric monthly totals are retained where applicable.
+
+### Operational reports
+
+| Report | Measures and interpretation |
+| --- | --- |
+| Inventory movements & balances | Opening and closing balance by lot/location/material/unit, production receipts and consumption, transfers, adjustments/opening entries, wastage, dispatch and reversals; current ledger reconciliation. |
+| Material flows & production yield | Active official events with input/output quantities by material and unit. A yield percentage is calculated only for comparable input/output of the same material; cross-material recipe yield needs an approved definition. |
+| Quality checks & deviations | Specification revision, criterion, measurement, outcome, disposition, quality changes and corrective-action history. A later passing check does not erase earlier failures. |
+| Document review activity | Optional evaluation/check/approval actions and reviewer history, including the record's current status. The activity date is distinct from its production date. |
+
+Operational activity ranges use the Asia/Manila plant calendar and are converted to UTC for timestamp queries. Production yield uses the document's production date. Snapshot-consistent queries are bounded to 10,000 rows; narrow the range when the cap is reached. Different units/materials are not added together. Labor productivity or AWOL/LOA cannot be derived from record counts or blank signatures. The operational MySQL/export suite and browser report workflows passed in the verified CI run.
+
+## REST and synchronization contracts
+
+Protected REST routes are under `/api/v1` and require `Authorization: Bearer TOKEN`. `POST auth/login` accepts email/password and returns a 12-hour token; `POST auth/logout` revokes it. Routes cover templates, records, lots, traceability, stock, reports, reviews, quality, administration, shipments, recalls and synchronization. [Routes.php](../app/Config/Routes.php) is the complete route inventory. Lookups accept `q`, `page` and an optional selected `id`, returning `{options: [{value, label}], has_more}` for searchable controls.
+
+A draft payload includes `id` (optional on first save), `operation_id`, `form_version_id`, `production_date`, `version`, `header` and either legacy `rows` or a keyed `tables` object. Quantities use decimal strings. For example, a published template with table `batches` can receive:
+
+```json
+{
+  "form_version_id": 123,
+  "production_date": "2026-12-02",
+  "version": 0,
+  "header": {},
+  "tables": {
+    "batches": [{"quantity": "12.500000"}]
+  }
+}
+```
+
+Use the actual published template's IDs, fields and required values, and a fresh UUID `operation_id` for a mutation. Submission supplies the current draft `version` and a fresh operation ID. Repeating the same operation ID with identical content returns the original result; different content is rejected. Draft saving and official submission are separate requests. Optional review is not a prerequisite.
+
+Device synchronization is a **permission-scoped invalidation/refetch feed**, not a full offline application:
+
+1. Register a UUID device with `POST sync/devices`. Revocation disables synchronization for that device and removes its cursors. Independent REST tokens remain separate; revoke those tokens or suspend the account when all API access must end.
+2. Call `GET sync/pull` with `device_id`, optional `cursor` and `limit` (default 50, maximum 100). Results contain ordered change identifiers, a next cursor, `has_more`, server time and authorized bootstrap/refetch routes. Fetch record contents through those normal endpoints.
+3. Cursors bind to user, device and permission/department scope, and expire after seven days. On scope change or expiry, clear the stale cache and resynchronize. Raw audit payloads are not exposed as sync data.
+4. `POST sync/push` accepts `device_id` and at most 50 ordered `save_draft`/`submit` operations, each with its UUID operation ID and payload. Each operation is atomic; processing stops at the first rejection. Preserve dependency order in a client queue.
+5. Conflict acknowledgment records a reason; it does not overwrite official data. Device/conflict management is available in the web interface and API.
+
+Browser local draft recovery is implemented separately. No Flutter client, mobile SQLite database or background mobile outbox is provided. Run `php spark ppm:maintenance` periodically to remove expired trace and sync cursors.
+
+## Verification commands
+
+Run smoke commands only with `PPMS_INTEGRATION_TEST=1` against a disposable migrated database named `ppms_test*`. Seed the catalog before the integration suites. The commands deliberately create records and stock movements.
+
+| Command | Main coverage |
+| --- | --- |
+| `composer lint` / `composer test` | PHP syntax, domain rules, all source schemas, formulas/conditions/protected fields, bounded graph-volume cases. |
+| `node --check public/assets/<file>.js` | JavaScript syntax; CI checks every public asset script. |
+| `php spark ppm:smoke` | Official posting, rollback, idempotency, genealogy/cursors, stock, optional review, distribution, corrections and monthly/native reports. |
+| `php spark ppm:form-smoke` | Multiple tables, generated codes, exact conversion factors, formula tampering, conditional rollback, protected amendments and reconciliation. |
+| `php spark ppm:quality-smoke` | Specification/inspection/corrective-action workflows and authorization. |
+| `php spark ppm:system-smoke` | Device lifecycle, scoped synchronization/conflicts and administration behavior. |
+| `php spark ppm:concurrency-smoke` | Concurrent stock consumption without overspending. |
+| `php spark ppm:operational-smoke` | Report date boundaries, stock reconciliation, material-safe yield, QA/review history, scope and XLSX/PDF signatures. |
+| `npm run test:browser` | Chromium workflows, visual builder/document entry, navigation, dark/light mode, QA/admin, permissions and report interactions. |
+
+Install Chromium with `npx playwright install chromium`. Follow [.github/workflows/verify.yml](../.github/workflows/verify.yml) for disposable test users, `ppm:browser-fixture`, the browser password environment variable and the automated backup/restore check. Never use CI credentials or fixture commands in a real plant database. See [ACCEPTANCE.md](ACCEPTANCE.md) for measured outcomes; test existence alone does not mean a test has passed.
+
+## Deployment, backups and recovery
+
+No production deployment has been performed. Before rollout, configure the real LAN/HTTPS host, least-privilege credentials, secure cookies, logs, service monitoring and an agreed recovery process. Test realistic production volumes and operator workflows in the intended environment.
+
+The repository supplies database backup and isolated verification scripts using MySQL client option files and `age` encryption:
+
+```sh
+tools/backup.sh /secure/mysql-client.cnf ppms AGE_RECIPIENT /backup/ppms.sql.age
+tools/verify-backup.sh /secure/mysql-client.cnf ppms_restore_test_trial /secure/age-identity /backup/ppms.sql.age
+```
+
+Use protected credential/key files and a new backup filename. The backup streams an InnoDB snapshot directly into encryption. Restore verification requires an existing empty database whose name begins `ppms_restore_test_`, reports restored counts and fails on location/global balance mismatch. It never selects a production database as its restore target. These scripts cover database content; deployment configuration and any private external files need their own backup policy. The disposable CI restore exercise has passed; an actual plant restore drill remains required.
+
+The original first migration used MySQL's reserved identifier `row_number`; the corrected schema uses `row_index`. Fresh disposable migrations have passed. If a previous failure left partial tables in an existing database, back up and inspect its schema and migration history before repair. MySQL DDL is not fully transactional; do not drop real data or blindly repeat migrations to resolve a partial installation.
+
+## Plant/source decisions still required
+
+The software supports the workflows above, but it cannot authorize manufacturing rules. The original PI-001 shelf life is eight months while primary-packing coding refers to six months; PI-001's literal `09/01/19` date is ambiguous; vanilla appears in millilitres in a row and kilos in a total. No values are inferred to resolve these conflicts. Attendance signatures do not establish AWOL/LOA, and overlapping egg-breaking sheets must not double-count the same eggs.
+
+Verify source fields, required values, units, conversions, code/expiry rules, stock allocations and all PR-003 mappings with authorized personnel. Exact reproduction of every printed form/report has not been certified. Complete plant operator/QA review, a receiving-to-dispatch pilot and a documented mock recall before production acceptance. The actionable checklist is in [ACCEPTANCE.md](ACCEPTANCE.md).

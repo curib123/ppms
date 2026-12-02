@@ -1,17 +1,38 @@
 # PPMS — Production Process Monitoring & Traceability System
 
-CodeIgniter 4 / PHP · MySQL 8 · Bootstrap 5 · DataTables · Cytoscape.js · Shield.
+PPMS implements the PPMTS v1.2 web application and REST backend for production records, material genealogy, inventory, quality, reporting and administration. **A valid personnel submission becomes official immediately after server validation and atomic commit.** Optional document reviews do not delay posting; material quality controls remain independent.
 
-Web and REST backend implementation of the PPMTS v1.2 plan. Flutter is intentionally excluded.
+**Stack:** CodeIgniter 4 · PHP 8.2+ · MySQL 8/InnoDB · Shield · Bootstrap 5 · DataTables · Chart.js · Tom Select · Cytoscape.js.
+
+## Implemented scope
+
+- A shared black, white and red interface with light/dark modes, responsive navigation, searchable tables, filters and reference dropdowns.
+- A visual form/process builder, versioned templates, grouped and multiple tables, defaults, conditional fields, safe calculations, draft recovery and document entry/print views.
+- A source catalog of **29 draft templates, 45 tables and 472 header/table fields**, with 27 additional summary definitions. Source layouts and controlled metadata are retained for verification.
+- Atomic production posting, exact decimal quantities, lot codes, genealogy, inventory movements, reservations, multi-line dispatch, recall investigations and follow-up actions.
+- Versioned quality specifications, inspections, corrective actions, controlled review roles, account/department administration and master-data archiving.
+- Controlled PR-003 monthly summaries, inventory/yield/quality/review reports, native XLSX/PDF exports, device registration and permission-scoped synchronization.
+
+## Verification status
+
+The web/backend implementation passed the [complete verification run](https://github.com/curib123/ppms/actions/runs/46826054578) at runtime commit `dfa9eea`: PHP/domain checks, all MySQL integration suites, concurrent stock consumption, operational reports, encrypted backup/restore, and **all 7 Chromium browser acceptance scenarios**. The shared redesign is in [PR #3](https://github.com/curib123/ppms/pull/3); its verified completion and release documentation are tracked in [PR #4](https://github.com/curib123/ppms/pull/4).
+
+See [acceptance evidence and remaining gates](docs/ACCEPTANCE.md) before treating this as a release. Manufacturing rules still require authorized plant decisions and validation. No Flutter application or production deployment is included.
 
 ## Quick start
 
-- composer install
-- Copy .env.example to .env and set your own MySQL credentials.
-- php spark migrate --all
-- php spark db:seed PpmCatalogSeeder
-- php tools/assets.php
-- Provision an administrator using the protected ppm:user command.
-- php spark serve
+Use an empty development database and the prerequisites in the [implementation guide](docs/IMPLEMENTATION.md).
 
-Read [the implementation and deployment guide](docs/IMPLEMENTATION.md) for exact setup, permissions, API contracts, tests, and remaining acceptance requirements. The included source-document catalog is draft-only and must be reviewed and published before use. Successful personnel submission creates official data; optional reviews never delay posting.
+```sh
+composer install
+cp .env.example .env
+# Configure database credentials and app.baseURL in .env before continuing.
+php spark migrate --all
+php spark db:seed PpmCatalogSeeder
+npm ci --no-audit --no-fund --ignore-scripts
+node tools/vendor-assets.mjs
+```
+
+Set `PPMS_USER_PASSWORD` securely for the initial administrator, run `php spark ppm:user admin@example.com admin admin`, then remove that environment variable. Start local development with `php spark serve`. Public registration is disabled.
+
+In **Forms & configuration**, review the relevant source template, fields, units and process mappings, then publish its verified revision. Seeded templates remain drafts and do not automatically post stock. Setup, API contracts, tests and recovery procedures are documented in the [implementation guide](docs/IMPLEMENTATION.md).

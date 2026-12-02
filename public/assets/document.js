@@ -85,7 +85,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         tables.forEach(table=>{payload.tables[table.key]=Array.from(tableBody(table.key)?.rows||[]).map(row=>{const values={};row.querySelectorAll('[data-field]').forEach(input=>values[input.dataset.field]=input.dataset.conditionHidden==='true'?null:valueOf(input));return values;});});
         return payload;
     }
-    const snapshot=payload=>JSON.stringify({production_date:payload.production_date,header:payload.header,tables:payload.tables});
+    const comparable=values=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>!fields.get(key)?.formula).map(([key,value])=>[key,normalizeValue(value)]));
+    const snapshot=payload=>JSON.stringify({production_date:payload.production_date,header:comparable(payload.header),tables:Object.fromEntries(Object.entries(payload.tables||{}).map(([key,rows])=>[key,rows.map(comparable)]))});
     function persist(){try{localStorage.setItem(storageKey,JSON.stringify({saved_at:new Date().toISOString(),data:collect()}));}catch{notify('Local draft storage is unavailable. Save to the server before leaving.',true);}}
     function markDirty(){if(leaving)return;dirty=true;conditionalVisibility();persist();clearTimeout(timer);if(!blocked){notify('Draft changed · saving shortly');timer=setTimeout(()=>saveAutomatically(),3000);}}
     form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
@@ -147,16 +148,33 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(dirty){notify('Finish editing and wait for the draft to save before submitting.',true);return;}
         if(blocked||version()<1){notify('Save this draft before submitting.',true);return;}
         if(!confirm('Submit this saved record as official production data?'))return;
-        submitForm.elements.namedItem('version').value=String(version());officialSubmit=true;leaving=true;submitForm.requestSubmit();
+        submitForm.elements.namedItem('version').value=String(version());officialSubmit=true;leaving=true;
+        // The original submit event is still being dispatched on the synchronous path.
+        // requestSubmit() re-enters that dispatch and can be ignored by the browser.
+        HTMLFormElement.prototype.submit.call(submitForm);
     });
     let saved=null;
     try{saved=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
+    let staleLocal=false;
     if(saved?.data&&String(saved.data.form_version_id)===named('form_version_id').value){
-        if(Number(saved.data.version)<version()){try{localStorage.removeItem(storageKey);}catch{}}
-        else{recovery.classList.remove('d-none');recovery.querySelector('span').textContent='A local draft from '+new Date(saved.saved_at).toLocaleString()+' is available. Review it before submitting.';}
+        if(snapshot(saved.data)===snapshot(collect())){try{localStorage.removeItem(storageKey);}catch{}saved=null;}
+        else{
+            staleLocal=Number(saved.data.version)<version();recovery.classList.remove('d-none');
+            recovery.querySelector('span').textContent=(staleLocal?'The server has a newer draft. Compare your unsynced changes before restoring. ':'A local draft is available. ')+new Date(saved.saved_at).toLocaleString();
+            const details=document.createElement('details'),heading=document.createElement('summary'),list=document.createElement('dl');heading.textContent='Compare local and current values';details.append(heading,list);recovery.append(details);
+            const current=collect();let count=0;
+            const compare=(local,server,prefix)=>Object.keys({...local,...server}).forEach(key=>{
+                if(count>=100||fields.get(key)?.formula||normalizeValue(local?.[key])===normalizeValue(server?.[key]))return;
+                const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=prefix+(fields.get(key)?.label||key);description.textContent='Local: '+normalizeValue(local?.[key])+' · Current: '+normalizeValue(server?.[key]);list.append(term,description);count++;
+            });
+            compare(saved.data.header,current.header,'Header · ');
+            tables.forEach(table=>{const local=saved.data.tables?.[table.key]||[],server=current.tables?.[table.key]||[];for(let i=0;i<Math.max(local.length,server.length);i++)compare(local[i]||{},server[i]||{},(table.label||table.key)+' · Row '+(i+1)+' · ');});
+        }
     }
     recovery.querySelector('[data-restore-draft]').addEventListener('click',()=>{
-        if(!saved?.data)return;const data=saved.data;
+        if(!saved?.data)return;
+        if(staleLocal&&!confirm('Replace the current entry form with your local values? Review the differences first. The next save will still check for newer server changes.'))return;
+        const data=saved.data;
         if(version()===0){named('id').value=data.id;named('version').value=String(data.version||0);submitForm.action=base+'/production/submit/'+encodeURIComponent(data.id);}
         named('production_date').value=data.production_date||'';
         form.querySelectorAll('[name^="header["][data-field]').forEach(input=>setValue(input,data.header?.[input.dataset.field]));

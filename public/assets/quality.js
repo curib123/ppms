@@ -5,6 +5,7 @@
   if (!form) return;
   const container = document.querySelector('#quality-criteria');
   const specifications = JSON.parse(document.querySelector('#quality-specifications')?.textContent || '[]');
+  const revisions = JSON.parse(document.querySelector('#quality-specification-revisions')?.textContent || '[]');
   const material = document.querySelector('#spec-material');
   let sequence = 0;
 
@@ -33,9 +34,9 @@
 
   function addCriterion(initial = {}) {
     const number = ++sequence;
-    const card = element('fieldset', { class: 'border rounded-3 p-3 mb-3', 'data-criterion': '' });
+    const card = element('fieldset', { class: 'border rounded-3 p-3 mb-3', 'data-criterion': '', 'aria-labelledby': `quality-check-${number}` });
     const heading = element('div', { class: 'd-flex justify-content-between align-items-center mb-3' });
-    heading.append(element('legend', { class: 'fs-6 fw-semibold mb-0 w-auto', 'data-check-title': '' }));
+    heading.append(element('h4', { id: `quality-check-${number}`, class: 'fs-6 fw-semibold mb-0 w-auto', 'data-check-title': '' }));
     const buttons = element('div', { class: 'd-flex gap-1' });
     for (const [text, direction] of [['Move up', -1], ['Move down', 1], ['Remove', 0]]) {
       const button = element('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary' }, text);
@@ -89,7 +90,7 @@
   }
 
   function updateExpectedRevision() {
-    const matching = specifications.filter(spec => String(spec.material_id) === material.value);
+    const matching = revisions.filter(spec => String(spec.material_id) === material.value);
     document.querySelector('#spec-expected').value = matching.reduce((max, spec) => Math.max(max, Number(spec.revision)), 0);
   }
 

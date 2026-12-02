@@ -62,6 +62,20 @@ jobs:
           php spark ppm:quality-smoke
           php spark ppm:system-smoke
           php spark ppm:concurrency-smoke
+          php spark ppm:operational-smoke
+      - name: Encrypted backup and isolated restore
+        env:
+          MYSQL_PWD: test-root-password
+        run: |
+          sudo apt-get install --no-install-recommends -y age
+          printf '[client]\nuser=root\npassword=test-root-password\nhost=127.0.0.1\n' > writable/backup-test.cnf
+          chmod 600 writable/backup-test.cnf
+          age-keygen -o writable/backup-test-key
+          backup_recipient="$(age-keygen -y writable/backup-test-key)"
+          tools/backup.sh writable/backup-test.cnf ppms_test "$backup_recipient" writable/ppms-test.sql.age
+          mysql -h 127.0.0.1 -u root -e 'CREATE DATABASE ppms_restore_test_ci'
+          tools/verify-backup.sh writable/backup-test.cnf ppms_restore_test_ci writable/backup-test-key writable/ppms-test.sql.age
+          test "$(mysql -h 127.0.0.1 -u root -N -e 'SELECT COUNT(*) FROM ppms_test.form_records')" = "$(mysql -h 127.0.0.1 -u root -N -e 'SELECT COUNT(*) FROM ppms_restore_test_ci.form_records')"
       - name: Install browser test tooling and local frontend assets
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
@@ -87,4 +101,6 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            writable/qa/
+            composer.lock
           if-no-files-found: ignore

@@ -139,10 +139,10 @@ final class QualityService
             if (!in_array($next,$allowed[$row['status']],true)) throw new Conflict('Choose the next valid corrective action state.');
             if ($next==='verified') Access::require($user,'ppm.qa');
             if ($next==='verified' && ((int)$row['assigned_to']===(int)$user->id || (int)($row['resolved_by']??0)===(int)$user->id)) throw new Forbidden('Another quality officer must independently verify this corrective action.');
-            $changes=['status'=>$next,'version'=>$version+1,'updated_at'=>date('Y-m-d H:i:s')];
-            if ($next==='resolved') $changes+=['resolution'=>$remarks,'resolved_by'=>$user->id,'resolved_at'=>date('Y-m-d H:i:s')];
+            $changes=['status'=>$next,'version'=>$version+1,'updated_at'=>gmdate('Y-m-d H:i:s')];
+            if ($next==='resolved') $changes+=['resolution'=>$remarks,'resolved_by'=>$user->id,'resolved_at'=>gmdate('Y-m-d H:i:s')];
             if ($next==='in_progress' && $row['status']==='resolved') $changes+=['resolution'=>null,'resolved_by'=>null,'resolved_at'=>null];
-            if ($next==='verified') $changes+=['verified_by'=>$user->id,'verified_at'=>date('Y-m-d H:i:s')];
+            if ($next==='verified') $changes+=['verified_by'=>$user->id,'verified_at'=>gmdate('Y-m-d H:i:s')];
             $this->db->table('corrective_actions')->where('id',$id)->update($changes);
             $this->history($user,$id,$row['status'],$next,$remarks,array_merge($row,$changes));
             Transaction::audit($this->db,(int)$user->id,'corrective_action.'.$next,$id,['version'=>$version+1]);
@@ -175,7 +175,9 @@ final class QualityService
         $data=['canQa'=>$canQa,'canSpecify'=>$user->can('ppm.specify'),'selectedLot'=>null,'currentSpecification'=>null,'inspections'=>[],'history'=>[]];
         $data['materials']=$canQa?$this->db->table('materials')->where('active',1)->orderBy('name')->get()->getResultArray():[];
         $data['specifications']=$canQa?$this->db->table('quality_specifications s')->select('s.*,m.name AS material')->join('materials m','m.id=s.material_id')->orderBy('s.id','DESC')->limit(500)->get()->getResultArray():[];
-        $data['lots']=$canQa?$this->db->table('material_lots l')->select('l.id,l.code,l.material_id,l.quality_status,m.name AS material')->join('materials m','m.id=l.material_id')->where(['l.plant_id'=>1,'l.retired_at'=>null])->orderBy('l.created_at','DESC')->limit(2000)->get()->getResultArray():[];
+        $data['specificationRevisions']=$canQa?$this->db->table('quality_specifications')->select('material_id,MAX(revision) AS revision',false)->groupBy('material_id')->get()->getResultArray():[];
+        // Selectors fetch bounded pages through the common reference endpoint.
+        $data['lots']=[];
         $actions=$this->db->table('corrective_actions a')->select('a.*,l.code,u.username AS assignee')->join('material_lots l','l.id=a.lot_id')->join('users u','u.id=a.assigned_to');
         if (!$canQa) $actions->where('a.assigned_to',$user->id);
         if ($lotId) {
@@ -183,6 +185,7 @@ final class QualityService
             if (!$canQa && !$this->db->table('corrective_actions')->where(['lot_id'=>$lotId,'assigned_to'=>$user->id])->countAllResults()) throw new Forbidden('This lot has no action assigned to you.');
             $data['selectedLot']=$this->db->table('material_lots l')->select('l.*,m.name AS material,m.unit')->join('materials m','m.id=l.material_id')->where(['l.id'=>$lotId,'l.plant_id'=>1])->get()->getRowArray();
             if (!$data['selectedLot']) throw new DomainException('Lot not found.');
+            if ($canQa) $data['lots'][]=$data['selectedLot'];
             $data['currentSpecification']=$this->currentSpecification((int)$data['selectedLot']['material_id']);
             $actions->where('a.lot_id',$lotId);
             if ($canQa) $data['inspections']=$this->db->table('quality_inspections i')->select('i.*,s.document_number,s.document_revision,s.revision,u.username AS inspector')->join('quality_specifications s','s.id=i.specification_id')->join('users u','u.id=i.inspected_by','left')->where('i.lot_id',$lotId)->orderBy('i.sequence_id','DESC')->limit(200)->get()->getResultArray();

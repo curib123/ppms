@@ -77,10 +77,18 @@ test('quality inspections, independent corrective verification and account admin
     await page.getByRole('button',{name:'Create account',exact:true}).click();
     await expect(page.locator('.alert[role="status"]')).toContainText('Account created.');
     await expect(page.locator('#account-username')).toHaveValue(accountName);
+    await page.locator('#people-grid_wrapper input[type="search"]').fill(accountName);
+    await expect(page.locator('#people-grid tbody')).toContainText(accountName);
+    await expect(page.locator('#people-grid tbody')).toContainText('Active');
+    const masterGrid=await page.request.get('/administration/master/materials/grid');
+    expect(masterGrid.ok(),await masterGrid.text()).toBeTruthy();
+    expect((await masterGrid.json()).recordsTotal).toBeGreaterThan(0);
     const accountId=new URL(page.url()).searchParams.get('user');expect(accountId).toBeTruthy();
     await page.locator('input[type="checkbox"][name="enabled"]').uncheck();await page.locator('#account-reason').fill('Browser acceptance suspension.');
     await page.getByRole('button',{name:'Save account',exact:true}).click();
     await expect(page.locator('.alert[role="status"]')).toContainText('Account and department access updated.');
+    await page.locator('#people-grid_wrapper input[type="search"]').fill(accountName);
+    await expect(page.locator('#people-grid tbody')).toContainText('Disabled');
     const suspended=await request.post('/api/v1/auth/login',{data:{email:accountEmail,password}});expect(suspended.status()).toBe(401);
     await page.goto('/administration?user='+me.id);
     await page.getByLabel('Administrator',{exact:true}).uncheck();await page.getByLabel('Quality officer',{exact:true}).check();
@@ -91,4 +99,56 @@ test('quality inspections, independent corrective verification and account admin
     expect((await request.get('/api/v1/administration',{headers:operatorHeaders})).status()).toBe(403);
     expect((await request.post('/api/v1/quality/specifications',{headers:operatorHeaders,data:{material_id:1}})).status()).toBe(403);
     expect(errors).toEqual([]);
+});
+
+test('account changes revoke existing browser sessions and suspended accounts lose access',async({page,request})=>{
+    if(!password)throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable accounts.');
+    const adminLogin=await request.post('/api/v1/auth/login',{data:{email:'admin@example.test',password}});
+    expect(adminLogin.ok(),await adminLogin.text()).toBeTruthy();
+    const headers={Authorization:'Bearer '+(await adminLogin.json()).data.access_token};
+    const suffix=randomUUID().slice(0,8);
+    const account={username:'session_'+suffix,email:'session_'+suffix+'@example.test',password,groups:['warehouse'],department_ids:[],enabled:true};
+    const created=await request.post('/api/v1/administration/users',{headers,data:account});
+    expect(created.ok(),await created.text()).toBeTruthy();
+    let {id,version}=(await created.json()).data;
+    const changedPassword='Changed-session-test-'+suffix+'!2026';
+    const signIn=async(secret)=>{
+        await page.goto('/login');
+        await page.locator('#email').fill(account.email);await page.locator('#password').fill(secret);
+        await page.getByRole('button',{name:'Sign in',exact:true}).click();
+        await expect(page.getByRole('heading',{name:'Production dashboard',exact:true})).toBeVisible();
+    };
+    const update=async(changes)=>{
+        const response=await request.post('/api/v1/administration/users/'+id,{headers,data:{...account,password:'',version,reason:'Browser session revocation acceptance.',...changes}});
+        expect(response.ok(),await response.text()).toBeTruthy();
+        version=(await response.json()).data.version;
+        Object.assign(account,changes);
+    };
+    await signIn(password);
+    await expect(page.getByRole('link',{name:'Stock operations',exact:true})).toBeVisible();
+    const protectedPage=await page.goto('/stock');
+    expect(protectedPage.headers()['cache-control']).toContain('no-store');
+    await update({password:changedPassword});
+    // The old cookie is still in this browser; the next protected request must revoke it.
+    await page.goto('/stock');
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('alert')).toContainText('Your account changed. Please sign in again.');
+    const oldPassword=await request.post('/api/v1/auth/login',{data:{email:account.email,password}});
+    expect(oldPassword.status()).toBe(401);
+    await signIn(changedPassword);
+    await expect(page.getByRole('link',{name:'Stock operations',exact:true})).toBeVisible();
+
+    await update({groups:['auditor']});
+    await page.goto('/stock');
+    await expect(page).toHaveURL(/\/login$/);
+    await signIn(changedPassword);
+    await expect(page.getByRole('link',{name:'Stock operations',exact:true})).toHaveCount(0);
+    expect((await page.request.get('/stock')).status()).toBe(403);
+
+    await update({enabled:false});
+    await page.goto('/reports');
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+    const suspendedLogin=await request.post('/api/v1/auth/login',{data:{email:account.email,password:changedPassword}});
+    expect(suspendedLogin.status()).toBe(401);
 });

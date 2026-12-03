@@ -2,13 +2,24 @@
 
 ## December 3 audit corrections
 
-The follow-up implements four source-review findings: live recall containment after interleaved production, version-bound review decisions and reopened queues, authorized inventory invalidations across restricted source events, and autosave recovery after rejected or uncertain requests. The workflow now requires `ppm:recall-regression`, `ppm:review-regression`, `ppm:sync-regression` and three additional browser scenarios. Verification of these additions is pending the follow-up CI run; the earlier results below describe the baseline delivery.
+The follow-up implements four source-review findings: live recall containment after interleaved production, version-bound review decisions and reopened queues, authorized inventory invalidations across restricted source events, and autosave recovery after rejected or uncertain requests.
+
+Runtime commit [`f43d2623814f9a7abc8743d5c2af6ed7eb05ffd1`](https://github.com/curib123/ppms/commit/f43d2623814f9a7abc8743d5c2af6ed7eb05ffd1) passed [CI run 47018572008](https://github.com/curib123/ppms/actions/runs/47018572008) with PHP 8.3, MySQL 8.4 and Chromium. **All 10 browser scenarios passed**, including all three new autosave cases. All existing PHP/domain/MySQL suites, concurrent consumption, operational reports and encrypted backup/isolated restore passed again. [PR #5](https://github.com/curib123/ppms/pull/5) tracks these corrections.
+
+| Added regression | Observed result | Verified behavior |
+| --- | --- | --- |
+| `ppm:recall-regression` | Passed | Descendants and shipments added after investigation are contained; the original snapshot is preserved, evidence samples are bounded, stale versions are rejected, dispatch/consumption are blocked and hold changes roll back atomically. |
+| `ppm:review-regression` | Passed | Decisions bind to the current record version, corrections and amendments reopen the queue, notes/checks preserve correction state, stale reviews are rejected and legacy history remains visible. Official posting and material QA stay independent. |
+| `ppm:sync-regression` | Passed | Authorized inventory refreshes reach restricted roles after shipment, other-department production and recall events without disclosing the source records; cursors advance and empty replays stay empty. |
+| Chromium autosave recovery | **3 of 3 passed** | Corrected input saves after a real validation rejection; a committed response lost in transit is reconciled idempotently before newer edits save; native Save and official Submit work after another request rotates the token. |
+
+Concurrent stock consumption again committed one request and rejected the competing request, leaving **4.000000 kg**. The encrypted backup restored into an isolated database with matching record counts and reconciled inventory balances. The operational browser scenario also verifies the recall containment summary.
 
 The review migration preserves historical actions with a nullable `record_version`; unknown historical approvals no longer satisfy the current-version queue. Review API callers must include the current record version. These corrections do not change immediate official posting or independent material QA gates.
 
-The first follow-up [run 47017909248](https://github.com/curib123/ppms/actions/runs/47017909248), runtime `5315da424c087b30cdf92f11357596c9e08db519`, passed all PHP/MySQL suites, all three new service regressions, encrypted backup/restore and all three autosave regressions. Browser acceptance was 9/10: an existing operations test requested the fixed date December 2 while its ledger movements were posted on December 3. The test now derives its production/monthly and inventory report windows from Asia/Manila time and retains its stock-row and export assertions; the full follow-up rerun is required.
+The first follow-up [run 47017909248](https://github.com/curib123/ppms/actions/runs/47017909248), runtime `5315da424c087b30cdf92f11357596c9e08db519`, passed all PHP/MySQL suites, all three new service regressions, encrypted backup/restore and all three autosave regressions. Browser acceptance was 9/10: an existing operations test requested the fixed date December 2 while its ledger movements were posted on December 3. The test now derives its production/monthly and inventory report windows from Asia/Manila time and retains its stock-row and export assertions; it passed in the complete follow-up run above.
 
-## Verified software implementation
+## Earlier verified software implementation
 
 Runtime commit: [`dfa9eea764768a405563bf99a733ad3e9a036761`](https://github.com/curib123/ppms/commit/dfa9eea764768a405563bf99a733ad3e9a036761).
 

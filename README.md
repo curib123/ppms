@@ -15,7 +15,9 @@ PPMS implements the PPMTS v1.2 web application and REST backend for production r
 
 ## Verification status
 
-The web/backend implementation passed the [complete verification run](https://github.com/curib123/ppms/actions/runs/46826054578) at runtime commit `dfa9eea`: PHP/domain checks, all MySQL integration suites, concurrent stock consumption, operational reports, encrypted backup/restore, and **all 7 Chromium browser acceptance scenarios**. The shared redesign is in [PR #3](https://github.com/curib123/ppms/pull/3); its verified completion and release documentation are tracked in [PR #4](https://github.com/curib123/ppms/pull/4).
+The web/backend implementation passed the [complete verification run](https://github.com/curib123/ppms/actions/runs/47018572008) at runtime commit `f43d262`: PHP/domain checks, all MySQL integration suites, concurrent stock consumption, operational reports, encrypted backup/restore, and **all 10 Chromium browser acceptance scenarios**. [PR #5](https://github.com/curib123/ppms/pull/5) fixes live recall containment, version-bound reviews, restricted-event inventory refreshes and draft-save recovery, with dedicated regressions for each area.
+
+When upgrading an existing installation, run `php spark migrate --all` before serving the updated application. Review API requests must include the current record `version`; historical reviews remain visible but do not approve unverified current content.
 
 See [acceptance evidence and remaining gates](docs/ACCEPTANCE.md) before treating this as a release. Manufacturing rules still require authorized plant decisions and validation. No Flutter application or production deployment is included.
 

@@ -1,5 +1,26 @@
 # PPMS v1.2 acceptance and verification log
 
+## December 3 re-audit corrections
+
+The second correction pass addresses complete amendment history after normalization, password byte limits and effective-password reset checks, report source-response ordering, draft recovery across reloads, preservation of rejected builder input, and personnel reference invalidations. It adds `ppm:amendment-regression` and `ppm:password-regression`, extends `ppm:sync-regression`, and expands browser acceptance from 10 to 19 scenarios.
+
+Runtime commit [`4c88bd03a6c10fb71f2fe7043f7c99ad3178c7fc`](https://github.com/curib123/ppms/commit/4c88bd03a6c10fb71f2fe7043f7c99ad3178c7fc) passed [CI run 47026605993](https://github.com/curib123/ppms/actions/runs/47026605993) with PHP 8.3, MySQL 8.4 and Chromium. **All 19 browser scenarios passed in 1.7 minutes.** All PHP/domain/MySQL suites, concurrent consumption, operational reports and encrypted backup/isolated restore passed. [PR #6](https://github.com/curib123/ppms/pull/6) tracks this correction pass.
+
+| Regression | Observed result | Verified behavior |
+| --- | --- | --- |
+| `ppm:amendment-regression` | Passed | Conditional field removals and calculated changes appear in normalized history; no-op requests leave versions, audit and operation receipts unchanged; stock protections and current-version review behavior remain enforced. |
+| `ppm:password-regression` | Passed | ASCII/UTF-8 byte limits, Shield login, rejected and accepted resets, legacy verification, unchanged state on rejection and actual CLI provisioning. |
+| Expanded `ppm:sync-regression` | Passed | Personnel create/rename/suspend/re-enable/provision refresh references for authorized roles without exposing private account events; cursor advancement and restricted inventory refreshes remain correct. |
+| Chromium draft recovery | **8 of 8 passed** | Rejected saves, uncertain automatic/native saves across reload, newer local edits, older receipts, cross-record guards, unavailable storage with safe in-page retries and stale-token Save/Submit. |
+| Chromium configuration recovery | **4 of 4 passed** | Rejected template/report submissions retain edits, malformed configuration remains safely editable, stale source responses cannot replace current fields and added report sources inherit aggregation. |
+| Existing browser workflows | **7 of 7 passed** | Production, operational reports, visual builder, responsive interface, QA/admin, session revocation and API authorization. |
+
+Concurrent consumption again committed one request and rejected the competing request, leaving **4.000000 kg**. The encrypted backup restored into an isolated database with matching record counts and reconciled inventory balances.
+
+The first [run 47025038963](https://github.com/curib123/ppms/actions/runs/47025038963), runtime `539beffb67b8dadb931550e5c97509ec2ff245cb`, passed all backend and backup/restore checks and 17 of 18 browser scenarios. The remaining test stopped before product assertions because its 100 ms clock-pause target expired between browser calls. The pause margin was corrected. The final run also includes compact pending-draft storage, truthful storage-failure warnings, an in-page Save fallback, and the additional unavailable-storage regression.
+
+These changes add no database migration. New credentials follow the configured hasher's byte limit (72 UTF-8 bytes with the shipped bcrypt configuration); a replacement equivalent to the existing password is rejected before any account mutation. Existing login verification remains compatible. Immediate official posting, optional document review, material QA and manufacturing acceptance requirements remain independent.
+
 ## December 3 audit corrections
 
 The follow-up implements four source-review findings: live recall containment after interleaved production, version-bound review decisions and reopened queues, authorized inventory invalidations across restricted source events, and autosave recovery after rejected or uncertain requests.

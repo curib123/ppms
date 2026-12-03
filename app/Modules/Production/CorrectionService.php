@@ -38,7 +38,7 @@ final class CorrectionService
                         foreach($m as $name=>$value)if(str_ends_with($name,'_field')&&is_string($value)&&$value!=='')$protected[$value]=true;
                 }
                 $protected=Schema::protectedFields($schema,array_keys($protected));
-                $h=$r['header'];$rows=$r['rows'];$seen=[];$entries=[];
+                $h=$r['header'];$rows=$r['rows'];$seen=[];
                 $definitions=array_column(Schema::tables($schema),null,'key');
                 $headerFields=array_column($schema['header'],null,'key');$rowFields=array_column(Schema::columns($schema),null,'key');
                 foreach($changes as $c){
@@ -57,14 +57,18 @@ final class CorrectionService
                     $seen[$fingerprint]=true;
                     $validationField=$field;unset($validationField['visible_when']);
                     $validated=Schema::values([$validationField],[$key=>$c['value']],$this->db)[$key];
-                    if($scope==='header'){$old=$h[$key]??null;$h[$key]=$validated;}
-                    else{$old=$rows[$index-1][$key]??null;$rows[$index-1][$key]=$validated;}
-                    if($old!==$validated)$entries[]=['scope'=>$scope,'row_index'=>$index,'key'=>$key,'before'=>$old,'after'=>$validated];
+                    if($scope==='header')$h[$key]=$validated;
+                    else $rows[$index-1][$key]=$validated;
                 }
-                if(!$entries)throw new DomainException('No values changed.');
                 $h=Schema::values($schema['header'],$h,$this->db,['user_id'=>$r['user_id'],'_allow_inactive_refs'=>true]);
                 foreach($rows as &$row){$table=$row['_table']??'main';$row=Schema::values($definitions[$table]['columns'],$row,$this->db,$h+['user_id'=>$r['user_id'],'_allow_inactive_refs'=>true])+['_table'=>$table];}unset($row);
-                $summary=Schema::summarize($schema['summary'],$rows,$h);$version=(int)$r['version']+1;
+                $summary=Schema::summarize($schema['summary'],$rows,$h);
+                // Audit the values actually persisted, including dependent fields cleared
+                // by visibility rules and calculated fields changed by their inputs.
+                $entries=$this->fieldChanges('header',0,$r['header'],$h);
+                foreach($rows as $i=>$row)foreach($this->fieldChanges('row',$i+1,$r['rows'][$i],$row) as $entry)$entries[]=$entry;
+                if(!$entries&&Values::canonical($summary)===Values::canonical($r['summary']))throw new DomainException('No values changed.');
+                $version=(int)$r['version']+1;
                 $this->db->table('form_records')->where('id',$id)->update(['header_json'=>Values::json($h),'summary_json'=>Values::json($summary),'version'=>$version]);
                 foreach($rows as $i=>$row){unset($row['_table']);$this->db->table('form_record_rows')->where(['record_id'=>$id,'row_index'=>$i+1])->update(['values_json'=>Values::json($row)]);}
                 $audit=['kind'=>'amend','from_version'=>(int)$r['version'],'to_version'=>$version,'fields'=>$entries,'summary_before'=>$r['summary'],'summary_after'=>$summary];
@@ -73,6 +77,17 @@ final class CorrectionService
                 return ['id'=>$id,'version'=>$version,'status'=>'submitted'];
             });
         });
+    }
+
+    private function fieldChanges(string $scope,int $index,array $before,array $after): array
+    {
+        $entries=[];
+        foreach(array_keys($before+$after) as $key){
+            if($key==='_table')continue;
+            $old=$before[$key]??null;$new=$after[$key]??null;
+            if($old!==$new)$entries[]=['scope'=>$scope,'row_index'=>$index,'key'=>$key,'before'=>$old,'after'=>$new];
+        }
+        return $entries;
     }
 
     public function reverse(object $user,string $id,array $data): array

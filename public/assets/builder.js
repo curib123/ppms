@@ -6,7 +6,7 @@ document.addEventListener('DOMContentLoaded',() => {
     const el=id=>document.getElementById(id),create=PPMS.create;
     const schemaInput=el('schema-json'),processInput=el('process-json');
     const types={text:'Text',decimal:'Decimal quantity',number:'Whole number',date:'Date',time:'Time',datetime:'Date & time',select:'Dropdown',boolean:'Yes / no',lot_reference:'Material lot',material_reference:'Material',supplier_reference:'Supplier',equipment_reference:'Equipment',location_reference:'Storage location',personnel_reference:'Personnel'};
-    let schema,process,dragging=null,dirty=false,controlCount=0;
+    let schema,process,dragging=null,dirty=false,controlCount=0,definitionLoaded=false;
     const openFields=new Set();
     const references=JSON.parse(el('builder-references')?.textContent||'{}');
     const setOptional=(object,key,value)=>{if(value===''||value===undefined||value===null)delete object[key];else object[key]=value;};
@@ -141,7 +141,7 @@ document.addEventListener('DOMContentLoaded',() => {
                 const choices=(allowed,emptyLabel='Choose a field')=>[{value:'',label:emptyLabel},...columns.filter(field=>allowed.includes(field.type)).map(field=>({value:field.key,label:field.label}))];
                 if(kind==='inputs')row.append(input('Lot field',mapping.lot_field||'',value=>{mapping.lot_field=value;},{choices:choices(['lot_reference']),column:'col-12'}));
                 row.append(input('Quantity field',mapping.quantity_field||'',value=>{mapping.quantity_field=value;},{choices:choices(['decimal','number']),column:'col-12'}));
-                row.append(input('Quantity conversion factor',mapping.quantity_factor||'1',value=>{mapping.quantity_factor=value;},{hint:'Multiply the captured quantity by this approved factor. Use 1 for the material’s base unit.',column:'col-12'}));
+                row.append(input('Quantity conversion factor',mapping.quantity_factor??'1',value=>{mapping.quantity_factor=value;},{hint:'Multiply the captured quantity by this approved factor. Use 1 for the material’s base unit.',column:'col-12'}));
                 row.append(input('Storage location field',mapping.location_field||'',value=>{mapping.location_field=value;},{choices:choices(['location_reference'],'Main storage location'),column:'col-12'}));
                 if(kind==='outputs'){
                     row.append(input('Initial quality status',mapping.release_policy||'pending',value=>{mapping.release_policy=value;},{choices:[{value:'pending',label:'Pending quality check'},{value:'released',label:'Released (approved policy)'}],column:'col-12'}));
@@ -188,16 +188,32 @@ document.addEventListener('DOMContentLoaded',() => {
     function activate(tab) {
         document.querySelectorAll('[data-builder-tab]').forEach(button=>{const active=button.dataset.builderTab===tab;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;});
         document.querySelectorAll('[data-builder-pane]').forEach(pane=>pane.hidden=pane.dataset.builderPane!==tab);
-        if(tab==='calculations')renderSummary();if(tab==='process')renderProcess();if(tab==='preview')renderPreview();
+        if(definitionLoaded){if(tab==='calculations')renderSummary();if(tab==='process')renderProcess();if(tab==='preview')renderPreview();}
+    }
+    function definitions() {
+        const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+        const next=JSON.parse(schemaInput.value);
+        if(!object(next)||!Array.isArray(next.header)||!Array.isArray(next.columns)||!Array.isArray(next.summary))throw new Error('The form needs header, columns, and summary arrays.');
+        next.tables??=[];
+        if(!Array.isArray(next.tables)||next.tables.some(table=>!object(table)||!Array.isArray(table.columns)))throw new Error('Each table needs a columns array.');
+        const fields=[...next.header,...next.columns,...next.tables.flatMap(table=>table.columns),...next.summary];
+        if(fields.some(field=>!object(field)||(field.options!==undefined&&!Array.isArray(field.options))))throw new Error('Fields and calculations must be objects with valid option arrays.');
+        const nextProcess=processInput.value.trim()?JSON.parse(processInput.value):{inputs:[],outputs:[]};
+        if(!object(nextProcess))throw new Error('The process must be an object.');
+        nextProcess.inputs??=[];nextProcess.outputs??=[];
+        if(!Array.isArray(nextProcess.inputs)||!Array.isArray(nextProcess.outputs)||[...nextProcess.inputs,...nextProcess.outputs].some(mapping=>!object(mapping)||(mapping.code_rule!==undefined&&!object(mapping.code_rule))))throw new Error('Process mappings must be arrays of objects with valid code rules.');
+        return {schema:next,process:nextProcess};
     }
     function read() {
         try{
-            const next=JSON.parse(schemaInput.value);if(!next||!Array.isArray(next.header)||!Array.isArray(next.columns)||!Array.isArray(next.summary))throw new Error('The form needs header, columns, and summary arrays.');
-            schema=next;schema.tables??=[];if(!Array.isArray(schema.tables))throw new Error('Tables must be an array.');
-            process=processInput.value.trim()?JSON.parse(processInput.value):{inputs:[],outputs:[]};process.inputs??=[];process.outputs??=[];
-            if(!Array.isArray(process.inputs)||!Array.isArray(process.outputs))throw new Error('Process mappings must be arrays.');
+            const next=definitions();schema=next.schema;process=next.process;definitionLoaded=true;
             error('');renderFields();renderSummary();renderProcess();renderPreview();
-        }catch(caught){error('Unable to load the builder: '+caught.message);}
+        }catch(caught){
+            definitionLoaded=false;
+            for(const id of ['visual-builder','summary-builder','process-builder','builder-preview'])el(id).replaceChildren();
+            error('Unable to load the builder: '+caught.message+' Correct the advanced configuration and apply it again.');
+        }
+        form.querySelectorAll('[data-builder-pane]:not([data-builder-pane="details"]) button, [data-builder-pane]:not([data-builder-pane="details"]) input, [data-builder-pane]:not([data-builder-pane="details"]) select').forEach(control=>{control.disabled=!definitionLoaded;});
     }
     document.querySelectorAll('[data-builder-tab]').forEach((tab,index,buttons)=>{
         tab.addEventListener('click',()=>activate(tab.dataset.builderTab));
@@ -215,10 +231,9 @@ document.addEventListener('DOMContentLoaded',() => {
         error('');
         try{
             // Parse visible advanced editors too; they are the submitted source of truth.
-            const submitted=JSON.parse(schemaInput.value);const keys=[...(submitted.header||[]),...(submitted.columns||[]),...(submitted.tables||[]).flatMap(table=>table.columns||[]),...(submitted.summary||[])].map(field=>field.key);
+            const submitted=definitions().schema;const keys=[...submitted.header,...submitted.columns,...submitted.tables.flatMap(table=>table.columns),...submitted.summary].map(field=>field.key);
             if(keys.some(key=>!key||!/^[a-z][a-z0-9_]{0,63}$/.test(key)))throw new Error('Use a valid unique lowercase key for every field and calculation.');
             if(new Set(keys).size!==keys.length)throw new Error('Field and calculation keys must be unique across the document.');
-            if(processInput.value.trim())JSON.parse(processInput.value);
             dirty=false;
         }catch(caught){event.preventDefault();error(caught.message);el('builder-errors').scrollIntoView({block:'center'});}
     });
@@ -227,5 +242,5 @@ document.addEventListener('DOMContentLoaded',() => {
         renderPreview();const frame=create('iframe');frame.style.cssText='position:fixed;left:-9999px;width:1100px;height:800px';frame.title='Form print preview';document.body.append(frame);
         const documentCopy=frame.contentDocument;documentCopy.open();documentCopy.write('<!doctype html><html><head><title>Form preview</title><style>body{font:12px Arial,sans-serif;padding:24px;color:#202124}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #aaa;padding:8px;text-align:left}th{background:#eee}.preview-field{padding:10px;border:1px solid #ccc;margin:8px 0}.preview-field label{font-weight:bold;margin-right:20px}.preview-summary{display:flex;gap:20px}.preview-summary>div{padding:12px;border:1px solid #ccc}h4{margin-top:24px}.row{display:flex;flex-wrap:wrap;gap:12px}.row>div{flex:1;min-width:180px}@page{size:A4 landscape;margin:12mm}</style></head><body>'+el('builder-preview').innerHTML+'</body></html>');documentCopy.close();frame.contentWindow.addEventListener('afterprint',()=>frame.remove(),{once:true});frame.contentWindow.focus();frame.contentWindow.print();
     });
-    read();dirty=false;
+    read();dirty=form.dataset.recovered==='1';
 });

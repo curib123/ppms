@@ -3,6 +3,7 @@ namespace App\Commands;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use CodeIgniter\Shield\Entities\User;
+use App\Modules\Administration\PasswordPolicy;
 use App\Modules\Core\Transaction;
 
 final class CreateUser extends BaseCommand
@@ -15,9 +16,11 @@ final class CreateUser extends BaseCommand
     {
         [$email,$username,$group]=array_pad($params,3,'');
         $password=getenv('PPMS_USER_PASSWORD');
-        if(!filter_var($email,FILTER_VALIDATE_EMAIL)||!preg_match('/^[A-Za-z0-9_.-]{3,30}$/D',$username)||!array_key_exists($group,config('AuthGroups')->groups)||!is_string($password)||strlen($password)<12){
-            CLI::error('Provide a valid email, username, group and PPMS_USER_PASSWORD of at least 12 characters.');return EXIT_ERROR;
+        if(!filter_var($email,FILTER_VALIDATE_EMAIL)||!preg_match('/^[A-Za-z0-9_.-]{3,30}$/D',$username)||!array_key_exists($group,config('AuthGroups')->groups)){
+            CLI::error('Provide a valid email, username and group.');return EXIT_ERROR;
         }
+        try{$password=PasswordPolicy::validate($password);}
+        catch(\DomainException $error){CLI::error('PPMS_USER_PASSWORD: '.$error->getMessage());return EXIT_ERROR;}
         $db=db_connect();$department=isset($params[3])?(int)$params[3]:0;
         if($group==='personnel'&&(!$department||!$db->table('departments')->where('id',$department)->countAllResults())){CLI::error('Personnel require a valid department ID.');return EXIT_ERROR;}
         try{

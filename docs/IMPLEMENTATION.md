@@ -4,7 +4,7 @@
 
 This repository implements the PPMTS v1.2 web and REST backend. Flutter is excluded. A valid personnel submission becomes official after successful server validation and atomic commit; optional document evaluation, checking and approval are follow-up actions. Independent material inspections, holds and release rules still govern stock use.
 
-The [complete CI run](https://github.com/curib123/ppms/actions/runs/46826054578) for runtime commit `dfa9eea764768a405563bf99a733ad3e9a036761` passed PHP/domain checks, all MySQL suites, encrypted backup/restore and all seven browser acceptance scenarios. The desktop light/dark dashboard, document builder, mobile document entry and native PDF/Excel samples were also inspected. [ACCEPTANCE.md](ACCEPTANCE.md) records the exact evidence and remaining plant configuration decisions. No production deployment or operator sign-off is claimed.
+The [complete CI run](https://github.com/curib123/ppms/actions/runs/47026605993) for runtime commit `4c88bd03a6c10fb71f2fe7043f7c99ad3178c7fc` passed PHP/domain checks, all MySQL suites, encrypted backup/restore and all 19 browser acceptance scenarios. Earlier visual/output checks covered the desktop light/dark dashboard, document builder, mobile document entry and native PDF/Excel samples. [ACCEPTANCE.md](ACCEPTANCE.md) records the exact evidence and remaining plant configuration decisions. No production deployment or operator sign-off is claimed.
 
 ## Runtime and setup
 
@@ -45,6 +45,8 @@ The extracted source catalog contains **29 draft templates: 28 PPM documents and
 
 The seeder adds an unseen schema as a draft and leaves existing published revisions and historical records intact. A document controller can create, modify, validate, publish and archive templates through the visual builder. Published revisions remain the reference for records created from them. Stock mappings are deliberately empty in the source drafts until verified.
 
+When template or report configuration fails server validation, the editor restores the submitted metadata and definitions so the invalid value can be corrected without recreating other edits. Failed JSON stays available for correction without being treated as a valid published definition.
+
 Schemas support header fields, a legacy `columns` table named `main`, additional `tables`, and summaries. Tables have keys, labels, grouped columns and row limits. Fields support widths, header spans, references, timestamps, scalar/default tokens (`$today`, `$now`, `$user`), conditional visibility and derived values. Legacy single-table schemas and `rows` payloads remain supported.
 
 Arithmetic uses a bounded decimal parser, not evaluated code. Formula dependencies and visibility conditions are validated; circular references, invalid expressions and division by zero are rejected. The server recomputes derived values and summaries, discards values in inactive conditional fields, checks required visible fields and enforces row limits on submission. A document is limited to 500 total rows and a 2 MB payload. Active references are required for new selections; unchanged historical references remain readable.
@@ -61,6 +63,8 @@ Posting validates current stock, release/expiry status, current QA requirements,
 
 Draft updates use optimistic versions. Official non-stock amendments require a reason and current version; stock/genealogy fields and their formula or condition dependencies cannot be edited around the ledger. The server recalculates affected derived values. Reversal is a compensating transaction for eligible intact output stock, with downstream consumption, shipment, reservations and incompatible movements checked first. Reversed output lot identities are retired; original events, genealogy and audit history remain visible. Cases that cannot be safely reversed require an authorized investigation.
 
+Amendment history is the complete difference between the original record and its final normalized values. It retains dependent fields cleared by visibility rules, recalculated header/row values and before/after summaries. A request that changes no final value is rejected without incrementing the record version or creating a successful operation receipt.
+
 Optional review actions also require the viewed record's current `version`. The server rejects stale reviews and stores `record_version` with each action. The pending queue follows the latest reviewed/approved/correction-requested decision on that version; notes and intermediate evaluations/checks do not clear a correction request. An amendment returns the record to the pending queue. Historical reviews without a recorded version remain visible as history but do not approve current content. Apply migrations with `php spark migrate --all` before deploying this contract change; existing API review clients must send `version`.
 
 ## Quality, administration, distribution and traceability
@@ -72,6 +76,8 @@ Optional review actions also require the viewed record's current `version`. The 
 A recall hold traverses the current descendant graph under the plant lock and holds all eligible affected lots, including lots created since the original investigation. The original lot/shipment snapshot stays unchanged. Each hold records its graph revision, affected membership, changed-lot count, and exact additional-lot/shipment counts; additional ID samples are limited to 200, while the complete affected-lot set retains the existing 100,000-lot traversal limit. The recall screen identifies scope added since the snapshot so QA can investigate newly affected distribution before recording containment.
 - **Genealogy:** iterative breadth-first traversal with a visited set, bounded node/edge pages, forward/backward traces and Kahn cycle auditing. Default pages contain 100 nodes, with a 500-node maximum. Opaque trace cursors bind to user and graph revision, expire and may only be advanced once; restart after invalidation.
 
+New passwords and replacements use one policy shared by administration, the API and CLI provisioning: at least 12 UTF-8 bytes and no more than the configured hasher supports (72 bytes with the shipped bcrypt configuration; the application's 256-byte ceiling remains for other explicitly configured hashers). Invalid UTF-8 and null bytes are rejected. The UI checks bytes without truncating pasted values. Existing credentials retain their original verification behavior; no hash migration is performed. A nonempty replacement that verifies against the existing hash is rejected as the same effective password, including the 72-byte prefix of a legacy long bcrypt credential. Leave an update password empty to retain it, or use a distinct compliant replacement.
+
 ## Reporting and exports
 
 Reports enforce the same permissions and department scope as their source records. Native XLSX and PDF exports use PhpSpreadsheet and mPDF; decimal values and identifiers are preserved without treating user text as spreadsheet formulas. The document view also supports browser printing.
@@ -81,6 +87,8 @@ Reports enforce the same permissions and department scope as their source record
 Egg Preparation, Forming and Baking summaries retain the supplied workbook headings, document/revision/series identifiers and source-document references. All three supplied workbooks identify **1 April 2021** as their effectivity date (Excel serial `44287`); the earlier hardcoded 1 May date has been corrected.
 
 Versioned report mappings identify exact published form revisions, header/table/summary fields, aggregation (`SUM`, `COUNT`, `DISTINCT`, `TEXT`) and any approved conversion factor. Configure and publish verified mappings. Unmapped or unobserved values remain blank, rather than representing a measured zero. Distinct/text columns do not receive invented monthly totals. The original numeric monthly totals are retained where applicable.
+
+The report builder applies field-loading responses only to the revision and section still selected. New sources inherit the metric's aggregation type, and publication waits for the current source fields to finish loading.
 
 ### Operational reports
 
@@ -125,9 +133,13 @@ Device synchronization is a **permission-scoped invalidation/refetch feed**, not
 
 Inventory refresh notifications are independent of visibility of the triggering production record, shipment or recall. A user authorized to read plant lots receives a generic `lots/*` refresh for those stock/quality changes, while restricted source identifiers and details remain hidden.
 
+Account creation, updates and CLI provisioning emit a generic `master-data/*` refresh so synchronized personnel references reflect new names and enabled/disabled accounts. These notifications do not expose account audit payloads.
+
 Browser local draft recovery is implemented separately. No Flutter client, mobile SQLite database or background mobile outbox is provided. Run `php spark ppm:maintenance` periodically to remove expired trace and sync cursors.
 
 Web autosave returns refreshed CSRF metadata on handled errors as well as successful saves. A definite validation rejection releases its old pending payload so corrected input can use a new operation. An unknown network/server outcome retains the exact operation and payload for idempotent reconciliation before newer edits are saved. The authenticated `GET /production/draft-token` endpoint refreshes the editor's current token without changing production data; automatic retries and native Save/Submit use it when needed. Local edits remain recoverable while a request is unresolved.
+
+The editor saves an uncertain operation's exact payload to local storage before sending it, for automatic and native draft saves. Restoring after reload replays that operation before saving newer local edits. An older idempotent receipt cannot downgrade the server version already loaded on the page. Recovery cannot switch the record while a save is in flight or replay a different record's operation through an already saved editor. A successful native first-save redirect clears its confirmed local copy. Unchanged pending data is stored once; newer edits retain a separate exact pending payload. Local recovery remains subject to browser storage availability. A storage failure keeps a visible warning until a local write or confirmed server save succeeds; native Save falls back to an in-page request so an uncertain response does not navigate away from the only remaining copy.
 
 ## Verification commands
 
@@ -145,8 +157,10 @@ Run smoke commands only with `PPMS_INTEGRATION_TEST=1` against a disposable migr
 | `php spark ppm:operational-smoke` | Report date boundaries, stock reconciliation, material-safe yield, QA/review history, scope and XLSX/PDF signatures. |
 | `php spark ppm:recall-regression` | Interleaved descendants/shipments, live holds, immutable investigation snapshots, bounded evidence, rollback and rejected use of held stock. |
 | `php spark ppm:review-regression` | Current-version review decisions, correction reopening, amendments/stale pages, legacy history, roles and independent posting/QA. |
-| `php spark ppm:sync-regression` | Real personnel/warehouse roles, shipment and other-department stock changes, recall holds, private event filtering and cursor advancement. |
-| `npm run test:browser` | Chromium workflows, visual builder/document entry, navigation, dark/light mode, QA/admin, permissions, reports, rejected autosave recovery, lost committed responses and stale-token Save/Submit. |
+| `php spark ppm:amendment-regression` | Complete normalized amendment history, conditional removals, formula cascades, no-op rejection, protected stock and current-version review behavior. |
+| `php spark ppm:password-regression` | Configured hash byte limits, ASCII/UTF-8 boundaries, account creation/reset, CLI provisioning and unchanged legacy credential verification. |
+| `php spark ppm:sync-regression` | Real personnel/warehouse roles, shipment and other-department stock changes, recall holds, personnel reference invalidations, private event filtering and cursor advancement. |
+| `npm run test:browser` | Chromium workflows, visual builder/document entry, navigation, dark/light mode, QA/admin, permissions, reports, configuration-error recovery, report source races, rejected autosave recovery, lost committed responses across reload, unavailable recovery storage and stale-token Save/Submit. |
 
 Install Chromium with `npx playwright install chromium`. Follow [.github/workflows/verify.yml](../.github/workflows/verify.yml) for disposable test users, `ppm:browser-fixture`, the browser password environment variable and the automated backup/restore check. Never use CI credentials or fixture commands in a real plant database. See [ACCEPTANCE.md](ACCEPTANCE.md) for measured outcomes; test existence alone does not mean a test has passed.
 

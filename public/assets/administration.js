@@ -4,6 +4,21 @@
     const span = document.createElement('span'); span.textContent = String(value ?? ''); return span.innerHTML;
   };
   const base = document.body.dataset.site || '';
+  const password = document.querySelector('#account-password');
+  if (password) {
+    const encoder = new TextEncoder();
+    const validatePassword = () => {
+      const bytes = encoder.encode(password.value).length;
+      const invalidLength = password.value !== '' && (bytes < Number(password.dataset.minBytes) || bytes > Number(password.dataset.maxBytes));
+      password.setCustomValidity(password.value.includes('\0') ? 'Passwords must be valid UTF-8 text without null bytes.' : (invalidLength ? password.dataset.passwordPolicy : ''));
+    };
+    password.addEventListener('input', validatePassword);
+    password.form.addEventListener('submit', event => {
+      validatePassword();
+      if (!password.checkValidity()) { event.preventDefault(); password.reportValidity(); }
+    });
+    validatePassword();
+  }
   const table = (element, options) => window.PPMS?.table ? window.PPMS.table(element, options) : new DataTable(element, options);
   const people = document.querySelector('#people-grid');
   if (people) {

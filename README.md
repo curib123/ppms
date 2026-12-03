@@ -15,9 +15,9 @@ PPMS implements the PPMTS v1.2 web application and REST backend for production r
 
 ## Verification status
 
-The web/backend implementation passed the [complete verification run](https://github.com/curib123/ppms/actions/runs/47018572008) at runtime commit `f43d262`: PHP/domain checks, all MySQL integration suites, concurrent stock consumption, operational reports, encrypted backup/restore, and **all 10 Chromium browser acceptance scenarios**. [PR #5](https://github.com/curib123/ppms/pull/5) fixes live recall containment, version-bound reviews, restricted-event inventory refreshes and draft-save recovery, with dedicated regressions for each area.
+The web/backend implementation passed the [complete verification run](https://github.com/curib123/ppms/actions/runs/47026605993) at runtime commit `4c88bd0`: PHP/domain checks, all MySQL integration suites, concurrent stock consumption, operational reports, encrypted backup/restore, and **all 19 Chromium browser acceptance scenarios**. [PR #6](https://github.com/curib123/ppms/pull/6) fixes normalized amendment history, password byte limits and equivalent resets, report source ordering, draft recovery across reload/storage failures, rejected configuration recovery and personnel synchronization refreshes. The earlier recall containment, version-bound review and restricted inventory-refresh regressions also passed again.
 
-When upgrading an existing installation, run `php spark migrate --all` before serving the updated application. Review API requests must include the current record `version`; historical reviews remain visible but do not approve unverified current content.
+When upgrading an existing installation, run `php spark migrate --all` before serving the updated application. Review API requests must include the current record `version`; historical reviews remain visible but do not approve unverified current content. This correction pass adds no new migration. With the shipped bcrypt configuration, new passwords use 12–72 UTF-8 bytes; a reset must differ from the effective current credential. Existing login verification remains compatible.
 
 See [acceptance evidence and remaining gates](docs/ACCEPTANCE.md) before treating this as a release. Manufacturing rules still require authorized plant decisions and validation. No Flutter application or production deployment is included.
 

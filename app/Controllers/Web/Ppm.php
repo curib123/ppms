@@ -149,7 +149,11 @@ final class Ppm extends BaseController
         $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')));
         return [(string)($this->request->getGet('from')??$today->format('Y-m-01')),(string)($this->request->getGet('to')??$today->format('Y-m-d'))];
     }
-    public function reports(){return $this->run(function($u,$db){[$from,$to]=$this->dates();return $this->page('reports',['from'=>$from,'to'=>$to,'rows'=>(new QueryService($db))->reports($u,$from,$to)]);});}
+    public function reports(){return $this->run(function($u,$db){
+        [$from,$to]=$this->dates();$from=Values::date($from);$to=Values::date($to);
+        if($from>$to)throw new DomainException('Invalid date range.');
+        return $this->page('reports',['from'=>$from,'to'=>$to]);
+    });}
     public function export()
     {
         return $this->run(function($u,$db){

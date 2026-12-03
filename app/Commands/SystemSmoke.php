@@ -24,6 +24,14 @@ final class SystemSmoke extends BaseCommand
             $this->check(count($analytics['days'])===14&&isset($analytics['quality'],$analytics['departments']),'Dashboard analytics invalid.');
             $this->check(isset($queries->reviews($actor,[])['recordsFiltered']),'Review queue failed.');
             $this->check(isset($queries->lookup($actor,'lots',['q'=>'smoke','usable'=>1])['options']),'Lot lookup failed.');
+            $reportPage=$queries->reportPage($actor,['from'=>'2000-01-01','to'=>'2099-12-31','page'=>1,'limit'=>1]);
+            $this->check(count($reportPage['items'])<=1&&$reportPage['has_more']===($reportPage['total']>1),'Report pagination is inconsistent.');
+            $templatePage=$queries->templatePage($actor,['page'=>1,'limit'=>1]);
+            $this->check(count($templatePage['items'])<=1&&$templatePage['has_more']===($templatePage['total']>1),'Template pagination is inconsistent.');
+            $references=$queries->referencePage($actor,['collection'=>'materials','page'=>1,'limit'=>1]);
+            $this->check(count($references['items'])<=1&&$references['has_more']===($references['total']>1),'Reference pagination is inconsistent.');
+            $grid=$queries->grid($actor,'reports',['from'=>'2000-01-01','to'=>'2099-12-31','length'=>1]);
+            $this->check(count($grid['data'])<=1&&$grid['recordsTotal']===$reportPage['total'],'Report grid scope differs from report API.');
             $sync=new SyncService($db);$device=Values::uuid();$sync->register($actor,['id'=>$device,'name'=>'Integration terminal']);
             $cursor=null;$count=0;$sequences=[];
             do{$page=$sync->pull($actor,['device_id'=>$device,'cursor'=>$cursor,'limit'=>25]);

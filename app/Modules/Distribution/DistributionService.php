@@ -105,7 +105,7 @@ final class DistributionService
                 if($action==='contained'&&$verification['shipment_line_count']>0&&!in_array($data['shipments_verified']??null,[true,1,'1'],true))throw new Conflict('Confirm that every affected shipment line has been reconciled and document the evidence in notes.');
                 if($action==='closed'){
                     $previous=$this->db->table('audit_logs')->select('payload')->where(['target'=>$id,'action'=>'recall.contained'])->orderBy('id','DESC')->get(1)->getRowArray();
-                    if(!$previous||!isset(Values::decode($previous['payload'])['verification'])||Values::decode($previous['payload'])['verification']!==$verification)throw new Conflict('Containment evidence is missing or outdated. Record current containment before closing.');
+                    if(!$previous||!isset(Values::decode($previous['payload'])['verification'])||!hash_equals(Values::fingerprint(Values::decode($previous['payload'])['verification']),Values::fingerprint($verification)))throw new Conflict('Containment evidence is missing or outdated. Record current containment before closing.');
                 }
             }
             $status=match($action){'contained'=>'contained','closed'=>'closed','reopen','hold_stock'=>'open',default=>$case['status']};

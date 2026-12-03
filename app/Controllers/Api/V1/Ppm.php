@@ -28,15 +28,27 @@ final class Ppm extends BaseController
     }
     private function fail(int $status,string $message){return $this->response->setStatusCode($status)->setJSON(['success'=>false,'message'=>$message,'errors'=>[]]);}
     private function body():array{$data=$this->request->getJSON(true);if(!is_array($data))throw new DomainException('JSON object required.');return $data;}
+    private function mutationBody(): array
+    {
+        $data=$this->body();
+        if(!is_string($data['operation_id']??null))throw new DomainException('A UUID operation_id is required for safe mutation retries.');
+        Values::uuid($data['operation_id']);return $data;
+    }
     public function me(){return $this->run(fn($u,$db)=>['id'=>$u->id,'username'=>$u->username,'groups'=>$u->getGroups()]);}
-    public function master(){return $this->run(fn($u,$db)=>(new QueryService($db))->references($u));}
-    public function templates(){return $this->run(fn($u,$db)=>(new QueryService($db))->templates($u));}
+    public function master(){return $this->run(function($u,$db){
+        $q=new QueryService($db);$p=$this->request->getGet();
+        return isset($p['collection'])||isset($p['page'])||isset($p['limit'])?$q->referencePage($u,$p):$q->references($u,true);
+    });}
+    public function templates(){return $this->run(function($u,$db){
+        $q=new QueryService($db);$p=$this->request->getGet();
+        return isset($p['page'])||isset($p['limit'])?$q->templatePage($u,$p):$q->templates($u,false,true);
+    });}
     public function template($id){return $this->run(fn($u,$db)=>(new RecordService($db))->template($u,(int)$id));}
     public function records(){return $this->run(fn($u,$db)=>(new QueryService($db))->grid($u,'records',$this->request->getGet()));}
     public function record($id){return $this->run(fn($u,$db)=>(new RecordService($db))->get($u,$id));}
-    public function save(){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,$this->body()));}
-    public function patch($id){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,['id'=>$id]+$this->body()));}
-    public function submit($id){return $this->run(fn($u,$db)=>(new RecordService($db))->submit($u,$id,$this->body()));}
+    public function save(){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,$this->mutationBody()));}
+    public function patch($id){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,['id'=>$id]+$this->mutationBody()));}
+    public function submit($id){return $this->run(fn($u,$db)=>(new RecordService($db))->submit($u,$id,$this->mutationBody()));}
     public function amend($id){return $this->run(fn($u,$db)=>(new CorrectionService($db))->amend($u,$id,$this->body()));}
     public function reverse($id){return $this->run(fn($u,$db)=>(new CorrectionService($db))->reverse($u,$id,$this->body()));}
     public function lots(){return $this->run(fn($u,$db)=>(new QueryService($db))->grid($u,'lots',$this->request->getGet()));}
@@ -44,7 +56,13 @@ final class Ppm extends BaseController
     public function trace($id,$direction){return $this->run(fn($u,$db)=>(new TraceService($db))->page($u,$id,$direction,(int)($this->request->getGet('limit')??100),$this->request->getGet('cursor')));}
     public function quality($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->quality($u,$id,$this->body());return ['updated'=>true];});}
     public function review($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,$this->body());return ['record_status'=>'submitted'];});}
-    public function report(){return $this->run(fn($u,$db)=>(new QueryService($db))->reports($u,(string)$this->request->getGet('from'),(string)$this->request->getGet('to')));}
+    public function report(){return $this->run(function($u,$db){
+        $q=new QueryService($db);$p=$this->request->getGet();
+        if(isset($p['page'])||isset($p['limit']))return $q->reportPage($u,$p);
+        $rows=$q->reports($u,(string)($p['from']??''),(string)($p['to']??''));
+        if(count($rows)>10000)throw new Conflict('Report exceeds 10,000 rows. Supply page and limit or narrow the dates.');
+        return $rows;
+    });}
     public function stockOperation(){return $this->run(fn($u,$db)=>(new InventoryService($db))->operation($u,$this->body()));}
     public function stockReconcile(){return $this->run(fn($u,$db)=>(new InventoryService($db))->reconcile($u));}
     public function dispatch(){return $this->run(fn($u,$db)=>(new DistributionService($db))->dispatch($u,$this->body()));}

@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace App\Modules\Production;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
-use App\Modules\Forms\Schema;
+use App\Modules\Forms\{PaperLayout,Schema};
 use App\Modules\Inventory\InventoryService;
 use DomainException;
 
@@ -31,6 +31,8 @@ final class CorrectionService
                 $r=$this->record($user,$id,$data);
                 $t=(new RecordService($this->db))->template($user,(int)$r['form_version_id']);
                 $schema=$t['schema'];$protected=[];
+                $paper = PaperLayout::load($schema['paper_layout'] ?? null);
+                $printedLines = array_column($paper['pages'] ?? [], 'line_field');
                 if($t['process_version_id']){
                     $pv=$this->db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray();
                     $process=Values::decode($pv['definition']);
@@ -49,6 +51,7 @@ final class CorrectionService
                     if($scope==='row'&&($index<1||$index>count($rows)))throw new DomainException('Invalid row number.');
                     $field=$scope==='row'?($rowFields[$key]??null):($headerFields[$key]??null);
                     if(!$field)throw new DomainException('Unknown field.');
+                    if (in_array($key, $printedLines, true)) throw new Conflict('Printed line numbers are assigned by the paper layout.');
                     if($scope==='row'&&!in_array($key,array_column($definitions[$rows[$index-1]['_table']??'main']['columns'],'key'),true))throw new DomainException('Field belongs to a different table.');
                     if(isset($field['formula']))throw new Conflict('Calculated fields are recomputed from their inputs.');
                     if(isset($protected[$key])||in_array($field['type'],['lot_reference','location_reference','supplier_reference'],true))throw new Conflict('Stock or genealogy-affecting fields require a controlled reversal and new submission.');

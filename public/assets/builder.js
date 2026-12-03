@@ -5,10 +5,13 @@ document.addEventListener('DOMContentLoaded',() => {
     if(!form)return;
     const el=id=>document.getElementById(id),create=PPMS.create;
     const schemaInput=el('schema-json'),processInput=el('process-json');
+    const paperPreview=el('builder-paper-preview');
+    const printedLineKeys=new Set(Array.from(paperPreview?.querySelectorAll('[data-paper-line]')||[],table=>table.dataset.paperLine));
     const types={text:'Text',decimal:'Decimal quantity',number:'Whole number',date:'Date',time:'Time',datetime:'Date & time',select:'Dropdown',boolean:'Yes / no',lot_reference:'Material lot',material_reference:'Material',supplier_reference:'Supplier',equipment_reference:'Equipment',location_reference:'Storage location',personnel_reference:'Personnel'};
     let schema,process,dragging=null,dirty=false,controlCount=0,definitionLoaded=false;
     const openFields=new Set();
     const references=JSON.parse(el('builder-references')?.textContent||'{}');
+    const usesPaper=()=>Boolean(paperPreview&&schema?.paper_layout===paperPreview.dataset.layout);
     const setOptional=(object,key,value)=>{if(value===''||value===undefined||value===null)delete object[key];else object[key]=value;};
     const tables=()=>[{key:'main',label:'Main production table',columns:schema.columns||[]},...(schema.tables||[])];
     const allFields=()=>[...(schema.header||[]),...tables().flatMap(table=>table.columns||[])];
@@ -38,6 +41,7 @@ document.addEventListener('DOMContentLoaded',() => {
         }else if(options.multiline){control=create('textarea',null,'form-control');control.rows=options.rows||3;}
         else{control=create('input',null,'form-control');control.type=options.type||'text';}
         control.id=id;control.value=value??'';if(options.placeholder)control.placeholder=options.placeholder;if(options.min!==undefined)control.min=options.min;if(options.max!==undefined)control.max=options.max;if(options.step)control.step=options.step;
+        if(options.readOnly)control.readOnly=true;
         if(options.lookup){delete control.dataset.search;control.dataset.lookup=options.lookup;control.dataset.searchable='';}
         const event=control.tagName==='SELECT'?'change':'input';
         control.addEventListener(event,()=>{change(control.value,control);write();});
@@ -66,50 +70,63 @@ document.addEventListener('DOMContentLoaded',() => {
     }
     function fieldCard(field,items,index,section) {
         const card=create('details',null,'builder-field');card.open=openFields.has(field.key);
+        card.dataset.builderKey=field.key;
         const summary=create('summary'),handle=create('span','⠿','drag-handle'),title=create('span',field.label||'Untitled field','field-title'),kind=create('span',types[field.type]||field.type,'field-kind');
         summary.append(handle,title,kind);if(field.required)summary.append(create('span','Required','field-required'));card.append(summary);
         card.addEventListener('toggle',()=>{if(card.open)openFields.add(field.key);else openFields.delete(field.key);});
-        bindDrag(card,handle,items,index,renderFields);
+        if(!usesPaper())bindDrag(card,handle,items,index,renderFields);
+        else handle.remove();
         const properties=create('div',null,'builder-field-properties'),row=create('div',null,'row g-3');
         row.append(input('Field label',field.label,value=>{field.label=value;title.textContent=value||'Untitled field';}),input('Field type',field.type,value=>{field.type=value;if(value==='select'&&!field.options)field.options=['Option 1'];renderFields();},{choices:Object.entries(types).map(([value,label])=>({value,label}))}));
-        row.append(input('Field key',field.key,value=>{const wasOpen=card.open;field.key=slug(value);if(wasOpen)openFields.add(field.key);},{hint:'Unique identifier used in formulas and process mappings.'}),input('Column group',field.group||'',value=>setOptional(field,'group',value),{hint:'Columns with the same adjacent group name share a heading.'}));
+        row.append(input('Field key',field.key,value=>{const wasOpen=card.open;field.key=slug(value);if(wasOpen)openFields.add(field.key);},{readOnly:usesPaper(),hint:'Unique identifier used in formulas and process mappings.'}));
+        if(!usesPaper())row.append(input('Column group',field.group||'',value=>setOptional(field,'group',value),{hint:'Columns with the same adjacent group name share a heading.'}));
         if(field.type==='select')row.append(input('Dropdown options',(field.options||[]).join('\n'),value=>{field.options=value.split('\n').map(text=>text.trim()).filter(Boolean);},{multiline:true,column:'col-12',hint:'Enter one option per line.'}));
         row.append(input('Default value',field.default??'',value=>setOptional(field,'default',value),{hint:'Use $today, $now, or $user for date, timestamp, or personnel defaults.'}));
-        row.append(input(section==='header'?'Header width (1–12)':'Column width (80–800 px)',section==='header'?(field.span??4):(field.width??160),value=>{const number=Number(value);setOptional(field,section==='header'?'span':'width',Number.isFinite(number)?number:null);},{type:'number',min:section==='header'?1:80,max:section==='header'?12:800}));
+        if(!usesPaper())row.append(input(section==='header'?'Header width (1–12)':'Column width (80–800 px)',section==='header'?(field.span??4):(field.width??160),value=>{const number=Number(value);setOptional(field,section==='header'?'span':'width',Number.isFinite(number)?number:null);},{type:'number',min:section==='header'?1:80,max:section==='header'?12:800}));
         if(['decimal','number'].includes(field.type))row.append(input('Calculated value',field.formula||'',value=>setOptional(field,'formula',value),{column:'col-12',placeholder:'accepted - damaged',hint:'Optional arithmetic: field names, +, -, *, /, and parentheses. The server calculates this field.'}));
         const condition=create('details',null,'mt-3'),conditionTitle=create('summary','Show this field only when…','small text-secondary');condition.append(conditionTitle);
         const conditionalRow=create('div',null,'row g-3 mt-1');
         const available=[{value:'',label:'Always show'},...(section==='header'?schema.header:[...schema.header,...items]).filter(other=>other!==field).map(other=>({value:other.key,label:other.label+' ('+other.key+')'}))];
         conditionalRow.append(input('Other field',field.visible_when?.field||'',value=>{if(!value)delete field.visible_when;else field.visible_when={...(field.visible_when||{}),field:value,operator:field.visible_when?.operator||'eq',value:field.visible_when?.value??''};},{choices:available}),input('Condition',field.visible_when?.operator||'eq',value=>{if(field.visible_when)field.visible_when.operator=value;},{choices:[{value:'eq',label:'Equals'},{value:'ne',label:'Does not equal'}],column:'col-md-3'}),input('Value',field.visible_when?.value??'',value=>{if(field.visible_when)field.visible_when.value=value;},{column:'col-md-3'}));
         condition.append(conditionalRow);
-        properties.append(row,create('div',null,'mt-3'));properties.lastChild.append(checkbox('Required field',field.required,checked=>{field.required=checked;}));properties.append(condition,orderButtons(items,index,renderFields));card.append(properties);return card;
+        properties.append(row,create('div',null,'mt-3'));properties.lastChild.append(checkbox('Required field',field.required,checked=>{field.required=checked;}));properties.append(condition);
+        if(!usesPaper())properties.append(orderButtons(items,index,renderFields));
+        card.append(properties);return card;
     }
     function section(label,description,fields,key) {
         const group=create('section',null,'builder-section'),heading=create('div',null,'builder-section-heading'),copy=create('div');
-        const title=create('h3',label);title.append(create('span',fields.length+' fields','builder-count'));copy.append(title,create('p',description));
+        const paper=usesPaper(),visible=paper?fields.filter(field=>!printedLineKeys.has(field.key)):fields;
+        const title=create('h3',label);title.append(create('span',visible.length+' fields','builder-count'));copy.append(title,create('p',description));
         const add=button('Add field',()=>{const field={key:uniqueKey('field'),label:'New field',type:'text',required:false};fields.push(field);openFields.add(field.key);write();renderFields();});
-        heading.append(copy,add);const body=create('div',null,'builder-section-body');fields.forEach((field,index)=>body.append(fieldCard(field,fields,index,key)));
-        if(!fields.length)body.append(create('div','No fields yet. Add a field to start this section.','builder-empty'));
+        heading.append(copy);if(!paper)heading.append(add);
+        const body=create('div',null,'builder-section-body');visible.forEach(field=>body.append(fieldCard(field,fields,fields.indexOf(field),key)));
+        if(!visible.length)body.append(create('div','No fields yet. Add a field to start this section.','builder-empty'));
         group.append(heading,body);return group;
     }
     function renderFields() {
-        const container=el('visual-builder');container.replaceChildren();
+        const container=el('visual-builder'),paper=usesPaper();container.replaceChildren();
+        el('builder-add-header').hidden=paper;el('builder-add-table').hidden=paper;
         container.append(section('General header','Information entered once for the whole document.',schema.header,'header'));
-        container.append(section('Main production table','Repeatable rows for the main production activity.',schema.columns,'main'));
+        if(!paper||schema.columns.length)container.append(section('Main production table','Repeatable rows for the main production activity.',schema.columns,'main'));
         schema.tables.forEach((table,index)=>{
             const group=section(table.label||'Additional table','An independent repeatable table in this document.',table.columns,table.key);
             const meta=create('div',null,'row g-3 mb-3');
             meta.append(input('Table title',table.label,value=>{table.label=value;},{column:'col-md-4'}),input('Table key',table.key,value=>{table.key=slug(value);},{column:'col-md-4'}),input('Minimum rows',table.min_rows??0,value=>{table.min_rows=Math.max(0,Number(value)||0);},{type:'number',min:0,max:500,column:'col-md-2'}),input('Maximum rows',table.max_rows??500,value=>{table.max_rows=Math.max(1,Number(value)||500);},{type:'number',min:1,max:500,column:'col-md-2'}));
-            group.querySelector('.builder-section-body').prepend(meta);
-            group.querySelector('.builder-section-body').append(orderButtons(schema.tables,index,renderFields));container.append(group);
+            if(!paper){
+                group.querySelector('.builder-section-body').prepend(meta);
+                group.querySelector('.builder-section-body').append(orderButtons(schema.tables,index,renderFields));
+            }
+            container.append(group);
         });
     }
     function renderSummary() {
-        const container=el('summary-builder');container.replaceChildren();
+        const container=el('summary-builder'),paper=usesPaper();container.replaceChildren();
+        el('builder-add-summary').hidden=paper;
         schema.summary.forEach((field,index)=>{
             const card=create('section',null,'process-card'),row=create('div',null,'row g-3');
+            card.dataset.builderKey=field.key;
             card.append(create('h3',field.label||'Calculation'));
-            row.append(input('Calculation label',field.label,value=>{field.label=value;}),input('Calculation key',field.key,value=>{field.key=slug(value);}));
+            row.append(input('Calculation label',field.label,value=>{field.label=value;}),input('Calculation key',field.key,value=>{field.key=slug(value);},{readOnly:paper}));
             row.append(input('Calculation type',field.formula!==undefined?'formula':(field.op||'SUM'),value=>{
                 if(value==='formula'){field.formula=field.formula||'';delete field.op;delete field.column;delete field.table;}
                 else{field.op=value;delete field.formula;field.table=field.table||'main';field.column=field.column||tables()[0]?.columns[0]?.key||'';}
@@ -122,7 +139,8 @@ document.addEventListener('DOMContentLoaded',() => {
                 const columns=tables().find(table=>table.key===(field.table||'main'))?.columns||[];
                 row.append(input('Source field',field.column||'',value=>{field.column=value;},{choices:[{value:'',label:'Choose a field'},...columns.filter(column=>field.op==='COUNT'||['number','decimal'].includes(column.type)).map(column=>({value:column.key,label:column.label}))]}));
             }
-            card.append(row,orderButtons(schema.summary,index,renderSummary));container.append(card);
+            card.append(row);if(!paper)card.append(orderButtons(schema.summary,index,renderSummary));
+            container.append(card);
         });
         if(!schema.summary.length)container.append(create('div','No calculations yet. Add totals or other summary values below.','builder-empty mb-3'));
     }
@@ -162,7 +180,12 @@ document.addEventListener('DOMContentLoaded',() => {
         container.append(journey);PPMS.enhanceSelects(container);
     }
     function renderPreview() {
-        const preview=el('builder-preview');preview.replaceChildren();preview.append(create('h3',el('template-title').value||'Untitled production form'));
+        const preview=el('builder-preview'),paper=usesPaper();
+        preview.replaceChildren();preview.hidden=paper;
+        if(paperPreview)paperPreview.hidden=!paper;
+        el('builder-preview-hint').textContent=paper?'Select a cell in the first row, a total, or an ending-inventory or remarks box to edit its field.':'Preview uses sample placeholders. Published records use the same field definitions.';
+        if(paper)return;
+        preview.append(create('h3',el('template-title').value||'Untitled production form'));
         const metadata=create('p',el('template-document').value+' · Revision '+(el('template-revision').value||'—')+' · Effective '+(el('template-effective').value||'—'),'small text-center');preview.append(metadata);
         const header=create('div',null,'row g-3');
         schema.header.forEach(field=>{const column=create('div',null,'col-md-'+Math.min(12,Math.max(1,Number(field.span)||4))),box=create('div',null,'preview-field');box.append(create('label',field.label+(field.required?' *':'')),create('span',field.default||'['+(types[field.type]||field.type)+']'));column.append(box);header.append(column);});preview.append(header);
@@ -210,6 +233,7 @@ document.addEventListener('DOMContentLoaded',() => {
             error('');renderFields();renderSummary();renderProcess();renderPreview();
         }catch(caught){
             definitionLoaded=false;
+            if(paperPreview)paperPreview.hidden=true;
             for(const id of ['visual-builder','summary-builder','process-builder','builder-preview'])el(id).replaceChildren();
             error('Unable to load the builder: '+caught.message+' Correct the advanced configuration and apply it again.');
         }
@@ -223,6 +247,17 @@ document.addEventListener('DOMContentLoaded',() => {
     el('builder-add-table').addEventListener('click',()=>{let index=schema.tables.length+1;while(schema.tables.some(table=>table.key==='table_'+index))index++;schema.tables.push({key:'table_'+index,label:'Additional table '+index,columns:[],min_rows:0,max_rows:500});write();renderFields();});
     el('builder-add-summary').addEventListener('click',()=>{schema.summary.push({key:uniqueKey('total'),label:'New total',op:'SUM',table:'main',column:''});write();renderSummary();});
     el('builder-reload').addEventListener('click',read);
+    paperPreview?.addEventListener('click',event=>{
+        const button=event.target.closest('[data-paper-edit]');
+        if(!button||!definitionLoaded)return;
+        const section=button.dataset.paperSection;
+        activate(section);
+        const field=el('builder-pane-'+section).querySelector('[data-builder-key="'+CSS.escape(button.dataset.paperEdit)+'"]');
+        if(!field)return;
+        if(field instanceof HTMLDetailsElement)field.open=true;
+        field.scrollIntoView({block:'center'});
+        field.querySelector('input,select')?.focus({preventScroll:true});
+    });
     el('template-title').addEventListener('input',()=>{const key=el('template-key');if(!key.readOnly&&!key.dataset.manual)key.value=slug(el('template-title').value);});
     el('template-key').addEventListener('input',()=>{el('template-key').dataset.manual='1';});
     form.addEventListener('invalid',event=>{const pane=event.target.closest('[data-builder-pane]');if(pane)activate(pane.dataset.builderPane);},true);
@@ -238,7 +273,12 @@ document.addEventListener('DOMContentLoaded',() => {
         }catch(caught){event.preventDefault();error(caught.message);el('builder-errors').scrollIntoView({block:'center'});}
     });
     window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
-    el('builder-print').addEventListener('click',()=>{
+    el('builder-print').addEventListener('click',async()=>{
+        if(usesPaper()){
+            await Promise.allSettled(Array.from(paperPreview.querySelectorAll('img'),image=>image.decode()));
+            window.print();
+            return;
+        }
         renderPreview();const frame=create('iframe');frame.style.cssText='position:fixed;left:-9999px;width:1100px;height:800px';frame.title='Form print preview';document.body.append(frame);
         const documentCopy=frame.contentDocument;documentCopy.open();documentCopy.write('<!doctype html><html><head><title>Form preview</title><style>body{font:12px Arial,sans-serif;padding:24px;color:#202124}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #aaa;padding:8px;text-align:left}th{background:#eee}.preview-field{padding:10px;border:1px solid #ccc;margin:8px 0}.preview-field label{font-weight:bold;margin-right:20px}.preview-summary{display:flex;gap:20px}.preview-summary>div{padding:12px;border:1px solid #ccc}h4{margin-top:24px}.row{display:flex;flex-wrap:wrap;gap:12px}.row>div{flex:1;min-width:180px}@page{size:A4 landscape;margin:12mm}</style></head><body>'+el('builder-preview').innerHTML+'</body></html>');documentCopy.close();frame.contentWindow.addEventListener('afterprint',()=>frame.remove(),{once:true});frame.contentWindow.focus();frame.contentWindow.print();
     });

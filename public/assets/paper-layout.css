@@ -1,0 +1,234 @@
+.document-paper {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.paper-pages {
+    display: grid;
+    gap: 20px;
+}
+
+.paper-sheet {
+    position: relative;
+    width: min(100%, 816px);
+    min-width: 640px;
+    aspect-ratio: 17 / 22;
+    margin-inline: auto;
+    color: #111;
+    background: #fff;
+    color-scheme: light;
+    box-shadow: 0 1px 7px #0003;
+    container-type: inline-size;
+    isolation: isolate;
+}
+
+.paper-art {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    user-select: none;
+}
+
+.paper-grid, .paper-slot {
+    position: absolute;
+}
+
+.paper-grid table {
+    width: 100%;
+    height: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.paper-grid td {
+    position: relative;
+    padding: 0;
+}
+
+.paper-grid .paper-capture, .paper-edit-cell, .paper-check, .paper-mark {
+    position: absolute;
+    inset: 1px;
+}
+
+.paper-edit-cell, .paper-check {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+}
+
+.paper-check, .paper-mark {
+    display: grid;
+    place-items: center;
+    font: 1.8cqw Arial, sans-serif;
+}
+
+.paper-check[aria-pressed="true"]::before {
+    content: "✓";
+}
+
+.paper-edit-cell:hover, .paper-edit-cell:focus-visible,
+.paper-check:hover, .paper-check:focus-visible, .paper-date:focus-within,
+.paper-capture :is(input, select, textarea):focus {
+    outline: 1px solid #3964af;
+    outline-offset: -1px;
+    background-color: #e7effa88;
+}
+
+.paper-capture :is(input, select, textarea), .paper-capture .record-value, .paper-print-value, .paper-total {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0 0.24em;
+    border: 0;
+    border-radius: 0;
+    color: inherit;
+    background: transparent;
+    font: 1.45cqw / 1.2 Arial, sans-serif;
+    letter-spacing: 0;
+    box-shadow: none;
+}
+
+.paper-capture :is(input, select, textarea):focus {
+    color: inherit;
+    box-shadow: none;
+}
+
+.paper-capture textarea {
+    padding: 0.2em 0.24em;
+    resize: none;
+}
+
+.paper-capture select {
+    text-overflow: ellipsis;
+}
+
+.paper-capture input[type="time"]::-webkit-calendar-picker-indicator {
+    display: none;
+}
+
+.paper-capture[data-paper-empty]:not(:focus-within) input[type="time"]::-webkit-datetime-edit {
+    visibility: hidden;
+}
+
+.paper-capture .record-value, .paper-total {
+    display: grid;
+    align-content: center;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.paper-capture.paper-multiline .record-value {
+    align-content: start;
+}
+
+.paper-total, .paper-slot[data-paper-type="decimal"] {
+    text-align: center;
+}
+
+.paper-date {
+    display: grid;
+    align-items: center;
+    font: 1.4cqw Arial, sans-serif;
+}
+
+.paper-date-parts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    text-align: center;
+}
+
+.paper-date-control {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.paper-print-value {
+    display: none;
+}
+
+.paper-save {
+    padding: 0 12px 12px;
+}
+
+#builder-paper-preview {
+    overflow: auto;
+    max-height: 78vh;
+    padding: 12px;
+    background: var(--canvas);
+}
+
+@page ppms-letter {
+    size: 8.5in 11in;
+    margin: 0;
+}
+
+@media print {
+    body:has([data-paper-document]) .skip-link,
+    body:has(#builder-paper-preview:not([hidden])) .skip-link,
+    body:has([data-paper-document]) .workspace > :not([data-paper-document]),
+    body:has(#builder-paper-preview:not([hidden])) .workspace > :not(#template-builder),
+    #template-builder:has(#builder-paper-preview:not([hidden])) > :not(#builder-form),
+    #builder-form:has(#builder-paper-preview:not([hidden])) > :not(#builder-pane-preview),
+    #builder-pane-preview:has(#builder-paper-preview:not([hidden])) > :not(#builder-paper-preview),
+    .paper-save, .paper-edit-cell, .paper-date-control,
+    .paper-capture :is(input, select, textarea, .ts-wrapper) {
+        display: none !important;
+    }
+
+    #builder-pane-preview:has(#builder-paper-preview:not([hidden])) {
+        display: block !important;
+    }
+
+    #template-builder:has(#builder-paper-preview:not([hidden])), #builder-paper-preview, .document-paper {
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        max-height: none;
+        overflow: visible;
+        padding: 0;
+        margin: 0 !important;
+        background: #fff;
+    }
+
+    .paper-pages {
+        display: block;
+    }
+
+    .paper-sheet {
+        page: ppms-letter;
+        break-inside: avoid;
+        break-after: page;
+        width: 8.5in;
+        min-width: 0;
+        height: 11in;
+        margin: 0;
+        box-shadow: none;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    .paper-sheet:last-child {
+        break-after: auto;
+    }
+
+    .paper-print-value {
+        display: grid;
+        align-content: center;
+        overflow: hidden;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .paper-multiline .paper-print-value {
+        align-content: start;
+    }
+}

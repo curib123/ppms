@@ -24,6 +24,8 @@ else echo esc($referenceType?$referenceLabel:(string)$val);
 <?php elseif(in_array($type,['boolean','select'],true)): ?>
 <select class="form-select form-select-sm" name="<?= $nameEsc ?>" <?= $attrs ?>><option value="">Select</option>
 <?php $options=$type==='boolean'?['1'=>'Yes','0'=>'No']:array_combine($field['options'],$field['options']);foreach($options as $k=>$label): ?><option value="<?= esc((string)$k,'attr') ?>" <?= (is_bool($val)?($val?'1':'0'):(string)$val)===(string)$k?'selected':'' ?>><?= esc($label) ?></option><?php endforeach ?></select>
+<?php elseif (!empty($multiline) && $type === 'text'): ?>
+<textarea class="form-control form-control-sm" name="<?= $nameEsc ?>" <?= $attrs ?>><?= esc((string) $val) ?></textarea>
 <?php else: ?>
 <input class="form-control form-control-sm" name="<?= $nameEsc ?>" value="<?= $valEsc ?>" type="<?= $type==='datetime'?'datetime-local':(in_array($type,['date','time'],true)?$type:'text') ?>" <?= in_array($type,['number','decimal'],true)?'inputmode="decimal"':'' ?> <?= $type==='datetime'?'step="1"':'' ?> <?= $attrs ?> <?= $isCalculated?'placeholder="Calculated when saved"':'' ?>>
 <?php endif ?>

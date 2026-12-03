@@ -2,8 +2,10 @@
 $duplicating = !empty($duplicating);
 $isEditing = isset($editing) && !$duplicating;
 $initialSchema = $editing['schema'] ?? ['header'=>[],'columns'=>[],'tables'=>[],'summary'=>[]];
+$paper = \App\Modules\Forms\PaperLayout::load($initialSchema['paper_layout'] ?? null);
 $submittedSchema = old('schema_json', null, false);
 $recovering = is_string($submittedSchema);
+$initialTab = $paper && !$recovering ? 'preview' : 'details';
 // Keep rejected text intact, including malformed JSON, for correction in the editor.
 // Escape it only at the HTML boundary; it is not a trusted schema or process yet.
 $inputValue = static function (string $key, $default = '') use ($recovering): string {
@@ -28,10 +30,10 @@ $unavailableDepartment = $details['department_id'] !== '' && !in_array($details[
 <section class="panel" id="template-builder"><div class="panel-heading"><div><h2><?= $isEditing ? 'Create the next revision' : 'Create a reusable template' ?></h2><p>Start with the document details, add fields, then configure the optional production process.</p></div><?php if($isEditing): ?><span class="status-badge">Revision <?= esc($editing['revision']) ?></span><?php endif ?></div>
 <form method="post" action="<?= site_url('configuration/template') ?>" id="builder-form" data-recovered="<?= $recovering?'1':'0' ?>"><?= csrf_field() ?>
 <div class="builder-tabs" role="tablist" aria-label="Template builder sections">
-<?php foreach (['details'=>'Document details','fields'=>'Fields & tables','calculations'=>'Calculations','process'=>'Production process','preview'=>'Preview'] as $tab=>$label): ?><button type="button" class="builder-tab" role="tab" id="builder-tab-<?= $tab ?>" aria-controls="builder-pane-<?= $tab ?>" aria-selected="<?= $tab==='details'?'true':'false' ?>" tabindex="<?= $tab==='details'?'0':'-1' ?>" data-builder-tab="<?= $tab ?>"><?= $label ?></button><?php endforeach ?>
+<?php foreach (['details'=>'Document details','fields'=>'Fields & tables','calculations'=>'Calculations','process'=>'Production process','preview'=>$paper ? 'Paper layout' : 'Preview'] as $tab=>$label): ?><button type="button" class="builder-tab" role="tab" id="builder-tab-<?= $tab ?>" aria-controls="builder-pane-<?= $tab ?>" aria-selected="<?= $tab===$initialTab?'true':'false' ?>" tabindex="<?= $tab===$initialTab?'0':'-1' ?>" data-builder-tab="<?= $tab ?>"><?= $label ?></button><?php endforeach ?>
 </div>
 <div role="alert" id="builder-errors" class="alert alert-danger" hidden></div>
-<div id="builder-pane-details" role="tabpanel" aria-labelledby="builder-tab-details" data-builder-pane="details">
+<div id="builder-pane-details" role="tabpanel" aria-labelledby="builder-tab-details" data-builder-pane="details" <?= $initialTab === 'details' ? '' : 'hidden' ?>>
 <div class="row g-3">
 <div class="col-lg-8"><label class="form-label" for="template-title">Form title</label><input class="form-control" id="template-title" required name="title" value="<?= esc($details['title'],'attr') ?>" <?= $isEditing?'readonly':'' ?> placeholder="e.g. Raw peanut receiving"><div class="form-text">Use the title printed on the controlled document.</div></div>
 <div class="col-lg-4"><label class="form-label" for="template-department">Department</label><select class="form-select" id="template-department" name="department_id" required data-searchable <?= $isEditing?'disabled':'' ?>><?php if($unavailableDepartment): ?><option value="<?= esc($details['department_id'],'attr') ?>" selected>Unavailable department (<?= esc($details['department_id']) ?>)</option><?php endif ?><?php foreach ($references['departments'] as $department): ?><option value="<?= esc($department['id'],'attr') ?>" <?= $details['department_id']===(string)$department['id']?'selected':'' ?>><?= esc($department['name']) ?></option><?php endforeach ?></select><?php if($isEditing): ?><input type="hidden" name="department_id" value="<?= esc($details['department_id'],'attr') ?>"><?php endif ?></div>
@@ -47,7 +49,15 @@ $unavailableDepartment = $details['department_id'] !== '' && !in_array($details[
 <div id="builder-pane-fields" role="tabpanel" aria-labelledby="builder-tab-fields" data-builder-pane="fields" hidden><div class="builder-callout">Add fields, choose their type, and drag the handle to reorder. Use the move buttons for keyboard access. Group related columns with the same group name.</div><div id="visual-builder"></div><div class="builder-toolbar"><button type="button" class="btn btn-outline-secondary" id="builder-add-header">Add header field</button><button type="button" class="btn btn-outline-secondary" id="builder-add-table">Add table</button></div></div>
 <div id="builder-pane-calculations" role="tabpanel" aria-labelledby="builder-tab-calculations" data-builder-pane="calculations" hidden><div class="builder-callout">Choose an aggregate for a table column, or build a restricted arithmetic formula. Calculations run again on the server when a record is submitted.</div><div id="summary-builder"></div><button type="button" class="btn btn-outline-secondary" id="builder-add-summary">Add calculation</button></div>
 <div id="builder-pane-process" role="tabpanel" aria-labelledby="builder-tab-process" data-builder-pane="process" hidden><div class="builder-callout">Monitoring-only forms can leave this section empty. Each table row creates one production event linking its input lots to its output lots. Enter only approved quantity conversions and code rules.</div><div id="process-builder"></div></div>
-<div id="builder-pane-preview" role="tabpanel" aria-labelledby="builder-tab-preview" data-builder-pane="preview" hidden><div class="builder-toolbar"><span class="form-text">Preview uses sample placeholders. Published records use the same field definitions.</span><button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="builder-print">Print preview</button></div><div id="builder-preview" class="preview-document"></div></div>
+<div id="builder-pane-preview" role="tabpanel" aria-labelledby="builder-tab-preview" data-builder-pane="preview" <?= $initialTab === 'preview' ? '' : 'hidden' ?>>
+    <div class="builder-toolbar"><span class="form-text" id="builder-preview-hint">Preview uses sample placeholders. Published records use the same field definitions.</span><button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="builder-print">Print preview</button></div>
+    <div id="builder-preview" class="preview-document"></div>
+    <?php if ($paper): ?>
+        <div id="builder-paper-preview" data-layout="<?= esc($paper['id'], 'attr') ?>" tabindex="0" aria-label="Paper layout preview" hidden>
+            <?= view('ppm/paper_layout', ['paper' => $paper, 'schema' => $initialSchema, 'mode' => 'builder']) ?>
+        </div>
+    <?php endif ?>
+</div>
 <details class="mt-4"><summary class="small text-secondary">Advanced configuration</summary><p class="form-text mt-2">The visual builder manages these definitions. Existing advanced properties are preserved when you edit a field.</p><label class="form-label" for="schema-json">Form definition</label><textarea class="form-control code-editor" rows="10" id="schema-json" name="schema_json"><?= esc($schemaJson) ?></textarea><label class="form-label mt-3" for="process-json">Process definition</label><textarea class="form-control code-editor" rows="8" id="process-json" name="process_json"><?= esc($processJson) ?></textarea><button type="button" id="builder-reload" class="btn btn-sm btn-outline-secondary mt-2">Apply advanced changes</button></details>
 <div class="builder-actions"><p>Save a draft while designing. Publish after verifying the fields, units, process mappings, and release rules. Historical revisions keep their original definitions.</p><div><button class="btn btn-outline-secondary" name="intent" value="draft">Save draft template</button><button class="btn btn-primary" name="intent" value="publish">Publish revision</button></div></div>
 </form></section>

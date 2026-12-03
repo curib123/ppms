@@ -51,24 +51,26 @@ document.addEventListener('DOMContentLoaded',()=>{
     function normalizeValue(value){return typeof value==='boolean'?(value?'1':'0'):String(value??'');}
     function conditionalVisibility(){
         const header={};form.querySelectorAll('[name^="header["][data-field]').forEach(input=>header[input.dataset.field]=valueOf(input));
-        const update=(root,values)=>root.querySelectorAll('[data-field-cell]').forEach(cell=>{
+        const update=(cell,values)=>{
             const f=fields.get(cell.dataset.fieldCell);if(!f?.visible_when)return;
             const c=f.visible_when,equal=normalizeValue(values[c.field])===normalizeValue(c.value),show=c.operator==='eq'?equal:!equal;
             cell.classList.toggle('condition-hidden',!show);cell.setAttribute('aria-hidden',String(!show));
             cell.querySelectorAll('[data-field]').forEach(input=>{input.dataset.conditionHidden=show?'false':'true';if(input.tomselect){if(show)input.tomselect.enable();else input.tomselect.disable();}else input.disabled=!show;});
-        });
-        form.querySelectorAll('.row [data-field-cell]').forEach(cell=>{const f=fields.get(cell.dataset.fieldCell);if(!f?.visible_when)return;const c=f.visible_when,equal=normalizeValue(header[c.field])===normalizeValue(c.value),show=c.operator==='eq'?equal:!equal;cell.classList.toggle('condition-hidden',!show);cell.querySelectorAll('[data-field]').forEach(input=>{input.dataset.conditionHidden=show?'false':'true';input.disabled=!show;});});
-        form.querySelectorAll('[data-record-row]').forEach(row=>{const values={...header};row.querySelectorAll('[data-field]').forEach(input=>values[input.dataset.field]=valueOf(input));update(row,values);});
+        };
+        form.querySelectorAll('[data-header-field]').forEach(cell=>update(cell,header));
+        form.querySelectorAll('[data-record-row]').forEach(row=>{const values={...header};row.querySelectorAll('[data-field]').forEach(input=>values[input.dataset.field]=valueOf(input));row.querySelectorAll('[data-field-cell]').forEach(cell=>update(cell,values));});
     }
     function reindex(){
         let number=0;
         tables.forEach(table=>{
             const body=tableBody(table.key);if(!body)return;
             Array.from(body.rows).forEach((row,index)=>{
-                row.querySelector('.row-no').textContent=String(++number);
+                const rowNumber=row.querySelector('.row-no');
+                if(rowNumber)rowNumber.textContent=String(++number);
                 row.querySelectorAll('[data-field]').forEach(input=>{const prefix=table.key==='main'?'rows':'tables['+table.key+']';input.name=prefix+'['+index+']['+input.dataset.field+']';});
             });
-            body.closest('[data-document-table]').querySelector('[data-row-count]').textContent=body.rows.length+' rows';
+            const rowCount=body.closest('[data-document-table]').querySelector('[data-row-count]');
+            if(rowCount)rowCount.textContent=body.rows.length+' rows';
         });
     }
     function addRow(key,values=null){
@@ -87,7 +89,15 @@ document.addEventListener('DOMContentLoaded',()=>{
     function collect(){
         const payload={id:id(),form_version_id:Number(named('form_version_id').value),version:version(),production_date:named('production_date').value,operation_id:named('operation_id').value,header:{},tables:{}};
         form.querySelectorAll('[name^="header["][data-field]').forEach(input=>payload.header[input.dataset.field]=input.dataset.conditionHidden==='true'?null:valueOf(input));
-        tables.forEach(table=>{payload.tables[table.key]=Array.from(tableBody(table.key)?.rows||[]).map(row=>{const values={};row.querySelectorAll('[data-field]').forEach(input=>values[input.dataset.field]=input.dataset.conditionHidden==='true'?null:valueOf(input));return values;});});
+        tables.forEach(table=>{
+            const body=tableBody(table.key),line=body?.dataset.paperLine;
+            const values=Array.from(body?.rows||[],row=>Object.fromEntries(Array.from(row.querySelectorAll('[data-field]'), input=>[
+                input.dataset.field,input.dataset.conditionHidden==='true'?null:valueOf(input)
+            ])));
+            payload.tables[table.key]=line?values.filter(row=>Object.entries(row).some(([key,value])=>
+                key!==line&&!fields.get(key)?.formula&&normalizeValue(value).trim()!==''
+            )):values;
+        });
         return payload;
     }
     const comparable=values=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>!fields.get(key)?.formula).map(([key,value])=>[key,normalizeValue(value)]));
@@ -128,8 +138,17 @@ document.addEventListener('DOMContentLoaded',()=>{
     function updatePreview(preview){
         if(!preview)return;if(preview.error){notify('Draft saved · '+preview.error,true);return;}
         form.querySelectorAll('[name^="header["][data-calculated]').forEach(input=>setValue(input,preview.header?.[input.dataset.field]));
-        const counters={};(preview.rows||[]).forEach(values=>{const key=values._table||'main',index=counters[key]||0;counters[key]=index+1;const row=tableBody(key)?.rows[index];row?.querySelectorAll('[data-calculated]').forEach(input=>setValue(input,values[input.dataset.field]));});
-        document.querySelectorAll('[data-summary]').forEach(el=>el.textContent=preview.summary?.[el.dataset.summary]??'—');conditionalVisibility();
+        const counters={};(preview.rows||[]).forEach(values=>{
+            const key=values._table||'main',body=tableBody(key),line=body?.dataset.paperLine,index=counters[key]||0;
+            counters[key]=index+1;
+            const row=body?.rows[line?Number(values[line])-1:index];
+            row?.querySelectorAll('[data-calculated]').forEach(input=>setValue(input,values[input.dataset.field]));
+        });
+        document.querySelectorAll('[data-summary]').forEach(el=>{
+            const value=preview.summary?.[el.dataset.summary];
+            el.textContent=schema.paper_layout?normalizeValue(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1'):(value??'—');
+        });
+        conditionalVisibility();
     }
     function updateCsrf(csrf){
         if(!csrf?.name||!csrf?.hash)return false;const prior=tokenInput();if(prior){const old=prior.name;document.querySelectorAll('input[type="hidden"]').forEach(input=>{if(input.name===old){input.name=csrf.name;input.value=csrf.hash;}});}
@@ -261,7 +280,20 @@ document.addEventListener('DOMContentLoaded',()=>{
         pendingRequest=pendingFrom(saved);
         named('production_date').value=data.production_date||'';
         form.querySelectorAll('[name^="header["][data-field]').forEach(input=>setValue(input,data.header?.[input.dataset.field]));
-        tables.forEach(table=>{const body=tableBody(table.key);body.querySelectorAll('select').forEach(s=>s.tomselect?.destroy());body.replaceChildren();const values=data.tables?.[table.key]||(table.key==='main'?data.rows:[])||[];values.forEach(row=>addRow(table.key,row));});
+        tables.forEach(table=>{
+            const body=tableBody(table.key),line=body.dataset.paperLine;
+            const values=data.tables?.[table.key]||(table.key==='main'?data.rows:[])||[];
+            if(line){
+                const byLine=new Map(values.map((row,index)=>[Number(row[line]??index+1),row]));
+                Array.from(body.rows).forEach((row,index)=>row.querySelectorAll('[data-field]').forEach(input=>{
+                    if(input.dataset.field!==line)setValue(input,byLine.get(index+1)?.[input.dataset.field]);
+                }));
+                return;
+            }
+            body.querySelectorAll('select').forEach(s=>s.tomselect?.destroy());body.replaceChildren();
+            values.forEach(row=>addRow(table.key,row));
+        });
+        form.dispatchEvent(new Event('paper-fields-restored'));
         reindex();recovery.classList.add('d-none');markDirty();
     });
     recovery.querySelector('[data-discard-draft]').addEventListener('click',()=>{try{localStorage.removeItem(storageKey);}catch{}saved=null;recovery.classList.add('d-none');});

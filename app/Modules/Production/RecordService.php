@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace App\Modules\Production;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
-use App\Modules\Forms\Schema;
+use App\Modules\Forms\{PaperLayout,Schema};
 use App\Modules\Traceability\Graph;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Quality\QualityService;
@@ -68,15 +68,17 @@ final class RecordService
         }
         // Canonical table order keeps displayed row numbers aligned with provenance and amendments.
         $ordered=[];foreach(array_keys($definitions) as $key)foreach($rows as $row)if(($row['_table']??'main')===$key)$ordered[]=$row;
-        $rows=$ordered;
+        $paper = PaperLayout::load($t['schema']['paper_layout'] ?? null);
+        $rows = $paper ? PaperLayout::placeRows($paper, $definitions, $ordered) : $ordered;
         $header=Schema::defaults($t['schema']['header'],$header,['user_id'=>$user->id]);
         foreach($rows as &$row)$row=Schema::defaults($definitions[$row['_table']??'main']['columns'],$row,['user_id'=>$user->id]);unset($row);
         $preview=$this->preview($t['schema'],$header,$rows,(int)$user->id);
-        return Transaction::run($this->db,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview){
+        $draftSummary = $paper ? Values::json($preview['summary'] ?? new \stdClass()) : '{}';
+        return Transaction::run($this->db,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview,$draftSummary){
             Transaction::graphLock($this->db);
-            return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview){
+            return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview,$draftSummary){
                 $existing=$this->db->query('SELECT * FROM form_records WHERE id=? FOR UPDATE',[$id])->getRowArray();
-                $record=['production_date'=>$date,'header_json'=>Values::json($header),'summary_json'=>'{}'];
+                $record=['production_date'=>$date,'header_json'=>Values::json($header),'summary_json'=>$draftSummary];
                 if($existing){
                     if((int)$existing['user_id']!==(int)$user->id)throw new Forbidden('Cannot edit another user record.');
                     if($existing['status']!=='draft'||(int)$existing['form_version_id']!==$tid||(int)($data['version']??0)!==(int)$existing['version'])throw new Conflict('Record changed, submitted, or template differs.');

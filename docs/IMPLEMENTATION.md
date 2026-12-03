@@ -4,7 +4,7 @@
 
 This repository implements the PPMTS v1.2 web and REST backend. Flutter is excluded. A valid personnel submission becomes official after successful server validation and atomic commit; optional document evaluation, checking and approval are follow-up actions. Independent material inspections, holds and release rules still govern stock use.
 
-The [complete CI run](https://github.com/curib123/ppms/actions/runs/46826054578) for runtime commit `dfa9eea764768a405563bf99a733ad3e9a036761` passed PHP/domain checks, all MySQL suites, encrypted backup/restore and all seven browser acceptance scenarios. The desktop light/dark dashboard, document builder, mobile document entry and native PDF/Excel samples were also inspected. [ACCEPTANCE.md](ACCEPTANCE.md) records the exact evidence and remaining plant configuration decisions. No production deployment or operator sign-off is claimed.
+The [complete CI run](https://github.com/curib123/ppms/actions/runs/47026605993) for runtime commit `4c88bd03a6c10fb71f2fe7043f7c99ad3178c7fc` passed PHP/domain checks, all MySQL suites, encrypted backup/restore and all 19 browser acceptance scenarios. Earlier visual/output checks covered the desktop light/dark dashboard, document builder, mobile document entry and native PDF/Excel samples. [ACCEPTANCE.md](ACCEPTANCE.md) records the exact evidence and remaining plant configuration decisions. No production deployment or operator sign-off is claimed.
 
 ## Runtime and setup
 

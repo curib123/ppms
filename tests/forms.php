@@ -40,4 +40,7 @@ reject(fn()=>Schema::definition(['tables'=>[['key'=>'x','label'=>'X','columns'=>
 $catalog=json_decode(file_get_contents(dirname(__DIR__).'/app/Database/Seeds/source-forms.json'),true,512,JSON_THROW_ON_ERROR);
 verify(count($catalog)===29,'Source catalog must contain 28 production forms and PI-001.');
 foreach($catalog as $key=>$item){$definition=Schema::definition($item['schema']);verify(count(Schema::tables($definition))>0,'Missing source tables: '.$key);}
+$eggYolk = Schema::definition($catalog['egg_yolk']['schema']);
+$temperatureFields = array_column(Schema::columns($eggYolk), 'type', 'key');
+verify(($temperatureFields['ric_temp'] ?? null) === 'decimal' && ($temperatureFields['wic_temp'] ?? null) === 'decimal', 'PPM-003 must capture both chilled storage temperatures.');
 echo "Form schema, decimal formula, conditions, scoped summaries and amendment protections passed.\n";

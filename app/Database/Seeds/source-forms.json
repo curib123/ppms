@@ -1777,6 +1777,13 @@
           "group": "Chilled"
         },
         {
+          "key": "wic_temp",
+          "label": "WIC temperature",
+          "type": "decimal",
+          "required": false,
+          "group": "Chilled"
+        },
+        {
           "key": "frozen",
           "label": "Frozen quantity",
           "type": "decimal",

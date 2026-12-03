@@ -49,7 +49,7 @@ final class Ppm extends BaseController
     public function stockReconcile(){return $this->run(fn($u,$db)=>(new InventoryService($db))->reconcile($u));}
     public function dispatch(){return $this->run(fn($u,$db)=>(new DistributionService($db))->dispatch($u,$this->body()));}
     public function recall(){return $this->run(fn($u,$db)=>(new DistributionService($db))->recall($u,$this->body()));}
-    public function recallDetails($id){return $this->run(fn($u,$db)=>(new DistributionService($db))->details($u,$id));}
+    public function recallDetails($id){return $this->run(fn($u,$db)=>(new DistributionService($db))->details($u,$id,(int)($this->request->getGet('shipment_page')??1)));}
     public function push(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->push($u,$this->body()));}
     public function pull(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->pull($u,$this->request->getGet()));}
     public function registerDevice(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->register($u,$this->body()));}

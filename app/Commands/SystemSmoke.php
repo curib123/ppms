@@ -44,7 +44,7 @@ final class SystemSmoke extends BaseCommand
             $distribution=new DistributionService($db);
             try{$distribution->followup($actor,$case['id'],['version'=>1,'action'=>'closed','notes'=>'Premature closure']);throw new \RuntimeException('Uncontained recall closed.');}catch(Conflict){}
             $held=$distribution->followup($actor,$case['id'],['version'=>1,'action'=>'hold_stock','notes'=>'Mock containment hold.']);
-            $contained=$distribution->followup($actor,$case['id'],['version'=>$held['version'],'action'=>'contained','notes'=>'Customer and warehouse quantities reconciled.']);
+            $contained=$distribution->followup($actor,$case['id'],['version'=>$held['version'],'action'=>'contained','shipments_verified'=>true,'notes'=>'Customer and warehouse quantities reconciled.']);
             $closed=$distribution->followup($actor,$case['id'],['version'=>$contained['version'],'action'=>'closed','notes'=>'Mock recall investigation completed.']);
             $this->check($closed['status']==='closed'&&count($distribution->details($actor,$case['id'])['actions'])===3,'Recall lifecycle failed.');
             CLI::write('Dashboard, filtered references, reviews, cursor/device isolation, conflict resolution and recall follow-up passed.','green');return EXIT_SUCCESS;

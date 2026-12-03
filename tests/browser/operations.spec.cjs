@@ -59,7 +59,7 @@ test('multi-lot dispatch, recall follow-up and visual report mapping use the sha
   let followup=page.locator('form[action$="/actions"]');
   await followup.locator('[name="action"]').selectOption('hold_stock');await followup.locator('[name="notes"]').fill('Warehouse stock isolated during drill.');await followup.getByRole('button',{name:'Save action'}).click();
   await expect(page.locator('[data-containment-summary]')).toContainText('3 affected lots');
-  followup=page.locator('form[action$="/actions"]');await followup.locator('[name="action"]').selectOption('contained');await followup.locator('[name="notes"]').fill('Affected customer and stock identified.');await followup.getByRole('button',{name:'Save action'}).click();
+  followup=page.locator('form[action$="/actions"]');await followup.locator('[name="action"]').selectOption('contained');await followup.locator('[name="shipments_verified"]').check();await followup.locator('[name="notes"]').fill('Affected customer and stock identified.');await followup.getByRole('button',{name:'Save action'}).click();
   followup=page.locator('form[action$="/actions"]');await followup.locator('[name="action"]').selectOption('closed');await followup.locator('[name="notes"]').fill('Drill completed with reconciliation.');await followup.getByRole('button',{name:'Save action'}).click();
   await expect(page.getByText('Closed',{exact:true}).first()).toBeVisible();
   expect((await get('/api/v1/lots/'+raw.id)).quality_status).toBe('held');

@@ -75,6 +75,8 @@ final class RecordService
         return Transaction::run($this->db,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview){
             Transaction::graphLock($this->db);
             return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview){
+                // Template publication/archive is serialized by the same plant lock.
+                if($this->template($user,$tid)['status']!=='published')throw new Conflict('Template revision is no longer published.');
                 $existing=$this->db->query('SELECT * FROM form_records WHERE id=? FOR UPDATE',[$id])->getRowArray();
                 $record=['production_date'=>$date,'header_json'=>Values::json($header),'summary_json'=>'{}'];
                 if($existing){
@@ -106,7 +108,7 @@ final class RecordService
                 $r=$this->get($user,$id);
                 if((int)$r['user_id']!==(int)$user->id)throw new Forbidden('Only the submitting personnel may post this draft.');
                 if($r['status']!=='draft'||(int)$r['version']!==(int)($data['version']??0))throw new Conflict('Draft version no longer current.');
-                $t=$this->template($user,(int)$r['form_version_id']);$schema=$t['schema'];
+                $t=$this->template($user,(int)$r['form_version_id']);if($t['status']!=='published')throw new Conflict('Template revision is no longer published. Create a draft using an active revision.');$schema=$t['schema'];
                 $header=Schema::values($schema['header'],$r['header'],$this->db,['user_id'=>$user->id]);
                 $definitions=array_column(Schema::tables($schema),null,'key');$counts=[];
                 foreach($r['rows'] as $row)$counts[$row['_table']??'main']=($counts[$row['_table']??'main']??0)+1;

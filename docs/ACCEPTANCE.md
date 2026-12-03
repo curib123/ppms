@@ -116,3 +116,7 @@ These capabilities are implemented and verified as recorded above. Flutter and p
 - [ ] Deploy only through an explicitly authorized release process. No production deployment has been performed in this work.
 
 Keep production data and private source documents out of Git and disposable test databases. Passing software tests, merging a branch and approving manufacturing configuration are separate evidence records.
+
+## Release-safeguard correction (pending CI)
+
+The next migration adds persistent recall-lot membership, backfills earlier recorded holds and blocks QA release, dispatch and consumption while any associated recall is unresolved. QA must hold the complete live scope, explicitly attest shipment reconciliation where applicable, and verify unchanged containment before closing. Closing never releases a lot automatically; reopening re-holds the current scope. Archived template drafts remain readable but cannot be posted. Automated coverage was extended; this entry does not claim the new tests have passed.

@@ -6,6 +6,8 @@ The follow-up implements four source-review findings: live recall containment af
 
 The review migration preserves historical actions with a nullable `record_version`; unknown historical approvals no longer satisfy the current-version queue. Review API callers must include the current record version. These corrections do not change immediate official posting or independent material QA gates.
 
+The first follow-up [run 47017909248](https://github.com/curib123/ppms/actions/runs/47017909248), runtime `5315da424c087b30cdf92f11357596c9e08db519`, passed all PHP/MySQL suites, all three new service regressions, encrypted backup/restore and all three autosave regressions. Browser acceptance was 9/10: an existing operations test requested the fixed date December 2 while its ledger movements were posted on December 3. The test now derives its production/monthly and inventory report windows from Asia/Manila time and retains its stock-row and export assertions; the full follow-up rerun is required.
+
 ## Verified software implementation
 
 Runtime commit: [`dfa9eea764768a405563bf99a733ad3e9a036761`](https://github.com/curib123/ppms/commit/dfa9eea764768a405563bf99a733ad3e9a036761).

@@ -11,13 +11,14 @@ $styleBox = static function (array $box) use ($pageWidth, $pageHeight): string {
 $headers = array_column($schema['header'], null, 'key');
 $tables = array_column(Schema::tables($schema), null, 'key');
 $summaries = array_column($schema['summary'], null, 'key');
+$displayMetadata = $metadata ?? [];
+$paperDesigner = !empty($paper['designer']);
 $decimal = static fn ($value): string => preg_replace('/(\.\d*?[1-9])0+$|\.0+$/D', '$1', (string) $value);
 $fieldButton = static function (string $key, string $label, string $section): string {
     return '<button type="button" class="paper-edit-cell" data-paper-edit="' . esc($key, 'attr')
         . '" data-paper-section="' . esc($section, 'attr') . '" aria-label="Edit ' . esc($label, 'attr')
         . '" title="' . esc($label, 'attr') . '"></button>';
 };
-$assetPath = 'assets/paper/' . $paper['id'] . '/';
 ?>
 <div class="paper-pages">
 <?php foreach ($paper['pages'] as $pageIndex => $page):
@@ -25,16 +26,29 @@ $assetPath = 'assets/paper/' . $paper['id'] . '/';
     $fields = array_column($table['columns'], null, 'key');
     $lineField = $page['line_field'];
     $rows = array_column($tableRows[$page['table']] ?? [], null, $lineField);
+    $columnWidth = array_sum(array_column($page['columns'], 'width'));
+    $assetPath = 'assets/paper/' . ($page['artwork_layout'] ?? $paper['id']) . '/';
     $grid = $page['grid'];
     if ($builder) {
         $grid[3] /= $page['rows'];
     }
     $date = $record['production_date'] ?? '';
     [$year, $month, $day] = $date === '' ? ['', '', ''] : explode('-', $date); ?>
-    <section class="paper-sheet" aria-label="<?= esc($page['label'] . ' Word sheet', 'attr') ?>">
+    <section class="paper-sheet" data-paper-page="<?= esc($page['table'], 'attr') ?>" aria-label="<?= esc($page['label'] . ' Word sheet', 'attr') ?>">
         <img class="paper-art" src="<?= base_url($assetPath . $page['artwork']) ?>"
-             width="<?= (int) $pageWidth ?>" height="<?= (int) $pageHeight ?>"
-             alt="<?= esc('Original ' . $paper['document'][0] . ' revision ' . $paper['document'][1] . ', ' . $page['label'] . ' sheet', 'attr') ?>">
+             width="<?= (int) $pageWidth ?>" height="<?= (int) ($page['art_height'] ?? $pageHeight) ?>"
+             <?= isset($page['art_height']) ? 'style="height:' . sprintf('%.6F', 100 * $page['art_height'] / $pageHeight) . '%"' : '' ?>
+             alt="<?= esc($page['label'] . ' paper form', 'attr') ?>">
+        <?php foreach ($paper['metadata'] ?? [] as $key => $item):
+            $value = (string) ($displayMetadata[$key] ?? '');
+            $printed = match ($key) {
+                'effective_on' => $value === '' ? '–' : date('d-M-y', strtotime($value)),
+                'title' => mb_strtoupper($value),
+                default => $value === '' ? '–' : $value,
+            }; ?>
+            <span class="paper-ink <?= $key === 'title' ? 'paper-ink-title' : '' ?>" data-paper-metadata="<?= esc($key, 'attr') ?>"
+                  style="<?= $styleBox($item['box']) ?>" <?= $value === $item['source'] ? 'hidden' : '' ?>><?= esc($printed) ?></span>
+        <?php endforeach ?>
         <?php if (!$builder): ?>
         <div class="paper-slot paper-date" style="<?= $styleBox($page['date']) ?>">
             <span class="paper-date-parts" <?= $readonly ? 'aria-label="Production date ' . esc($date, 'attr') . '"' : 'aria-hidden="true"' ?>>
@@ -49,6 +63,10 @@ $assetPath = 'assets/paper/' . $paper['id'] . '/';
         <?php foreach ($page['header'] ?? [] as $slot):
             $key = $slot['field'];
             $field = $headers[$key]; ?>
+            <?php if (isset($slot['caption_box'])): ?>
+                <span class="paper-ink" data-paper-caption="<?= esc($key, 'attr') ?>"
+                      style="<?= $styleBox($slot['caption_box']) ?>" <?= $field['label'] === $slot['source_label'] ? 'hidden' : '' ?>><?= esc($field['label']) ?></span>
+            <?php endif ?>
             <div class="paper-slot paper-capture <?= !empty($slot['multiline']) ? 'paper-multiline' : '' ?>"
                  style="<?= $styleBox($slot['box']) ?>" data-header-field data-field-cell="<?= esc($key, 'attr') ?>"
                  data-paper-type="<?= esc($field['type'], 'attr') ?>">
@@ -62,6 +80,10 @@ $assetPath = 'assets/paper/' . $paper['id'] . '/';
         <?php endforeach ?>
         <?php foreach ($page['summary'] ?? [] as $slot):
             $key = $slot['field']; ?>
+            <?php if (isset($slot['caption_box'])): ?>
+                <span class="paper-ink" data-paper-caption="<?= esc($key, 'attr') ?>"
+                      style="<?= $styleBox($slot['caption_box']) ?>" <?= $summaries[$key]['label'] === $slot['source_label'] ? 'hidden' : '' ?>><?= esc($summaries[$key]['label']) ?></span>
+            <?php endif ?>
             <div class="paper-slot paper-total" style="<?= $styleBox($slot['box']) ?>">
                 <?php if ($builder): ?>
                     <?= $fieldButton($key, $summaries[$key]['label'], 'calculations') ?>
@@ -70,12 +92,24 @@ $assetPath = 'assets/paper/' . $paper['id'] . '/';
                 <?php endif ?>
             </div>
         <?php endforeach ?>
+        <?php if ($paperDesigner):
+            $drawing = $page['grid_header'];
+            $drawing[3] += $page['grid'][3]; ?>
+            <div class="paper-grid-drawing" style="<?= $styleBox($drawing) ?>;--paper-heading:<?= sprintf('%.6F',100 * $page['grid_header'][3] / $drawing[3]) ?>%;--paper-lines:<?= (int) $page['rows'] ?>"
+                 aria-hidden="true" <?= empty($page['draw_grid']) ? 'hidden' : '' ?>>
+                <?php foreach ($page['columns'] as $column): ?>
+                    <div class="paper-drawn-column" style="width:<?= sprintf('%.6F',100 * $column['width'] / $columnWidth) ?>%">
+                        <span><?= esc($column['label']) ?></span><i></i>
+                    </div>
+                <?php endforeach ?>
+            </div>
+        <?php endif ?>
         <section class="paper-grid" style="<?= $styleBox($grid) ?>" aria-label="<?= esc($page['label'] . ' entries', 'attr') ?>"
                  data-document-table="<?= esc($page['table'], 'attr') ?>" data-max-rows="<?= (int) $page['rows'] ?>">
             <table aria-label="<?= esc($page['label'] . ' entries', 'attr') ?>">
                 <colgroup>
                     <?php foreach ($page['columns'] as $column): ?>
-                        <col style="width:<?= sprintf('%.6F', 100 * $column['width'] / $page['grid'][2]) ?>%">
+                        <col style="width:<?= sprintf('%.6F', 100 * $column['width'] / $columnWidth) ?>%">
                     <?php endforeach ?>
                 </colgroup>
                 <tbody data-table-rows="<?= esc($page['table'], 'attr') ?>" data-paper-line="<?= esc($lineField, 'attr') ?>">

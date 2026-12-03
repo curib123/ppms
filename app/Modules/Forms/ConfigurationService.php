@@ -62,7 +62,7 @@ final class ConfigurationService
         $effective=isset($data['effective_on'])&&$data['effective_on']!==''?Values::date($data['effective_on']):null;
         $series=isset($data['series_number'])&&$data['series_number']!==''?Values::text($data['series_number'],80):null;
         $paper = PaperLayout::load($schema['paper_layout'] ?? null);
-        if ($paper && $paper['document'] !== [$document, $docRevision, $effective, $series]) {
+        if ($paper && empty($paper['designer']) && $paper['document'] !== [$document, $docRevision, $effective, $series]) {
             throw new DomainException('The document number, revision, effectivity, and series must match the printed paper layout.');
         }
         $process=$data['process']??null;

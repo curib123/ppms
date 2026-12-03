@@ -12,6 +12,10 @@ document.addEventListener('DOMContentLoaded',() => {
     const openFields=new Set();
     const references=JSON.parse(el('builder-references')?.textContent||'{}');
     const usesPaper=()=>Boolean(paperPreview&&schema?.paper_layout===paperPreview.dataset.layout);
+    const paperSpec=el('paper-author-spec');
+    const paperDesigner=paperSpec?PPMS.paperDesigner({
+        root:paperPreview,spec:JSON.parse(paperSpec.textContent),write,newField,openField
+    }):null;
     const setOptional=(object,key,value)=>{if(value===''||value===undefined||value===null)delete object[key];else object[key]=value;};
     const tables=()=>[{key:'main',label:'Main production table',columns:schema.columns||[]},...(schema.tables||[])];
     const allFields=()=>[...(schema.header||[]),...tables().flatMap(table=>table.columns||[])];
@@ -26,6 +30,9 @@ document.addEventListener('DOMContentLoaded',() => {
         schemaInput.value=JSON.stringify(schema,null,2);
         processInput.value=process.inputs.length||process.outputs.length?JSON.stringify(process,null,2):'';
         dirty=true;
+    }
+    function newField(label) {
+        return {key:uniqueKey('field'),label,type:'text',required:false};
     }
     function button(label,action,className='btn btn-sm btn-outline-secondary') {
         const node=create('button',label,className);node.type='button';node.addEventListener('click',action);return node;
@@ -183,35 +190,57 @@ document.addEventListener('DOMContentLoaded',() => {
         const preview=el('builder-preview'),paper=usesPaper();
         preview.replaceChildren();preview.hidden=paper;
         if(paperPreview)paperPreview.hidden=!paper;
-        el('builder-preview-hint').textContent=paper?'Select a cell in the first row, a total, or an ending-inventory or remarks box to edit its field.':'Preview uses sample placeholders. Published records use the same field definitions.';
-        if(paper)return;
+        el('builder-visual-tools').hidden=paper;
+        el('builder-preview-hint').textContent=paper
+            ? (paperDesigner?'Drag cells in the first row to reorder columns. Select a cell to edit its heading.':'Select a cell in the first row, a total, or an ending-inventory or remarks box to edit its field.')
+            : 'Add fields on the page. Select a field to edit it, or drag it to change its order.';
+        if(paper){paperDesigner?.render(schema);return;}
+        paperDesigner?.hide();
         preview.append(create('h3',el('template-title').value||'Untitled production form'));
         const metadata=create('p',el('template-document').value+' · Revision '+(el('template-revision').value||'—')+' · Effective '+(el('template-effective').value||'—'),'small text-center');preview.append(metadata);
         const header=create('div',null,'row g-3');
-        schema.header.forEach(field=>{const column=create('div',null,'col-md-'+Math.min(12,Math.max(1,Number(field.span)||4))),box=create('div',null,'preview-field');box.append(create('label',field.label+(field.required?' *':'')),create('span',field.default||'['+(types[field.type]||field.type)+']'));column.append(box);header.append(column);});preview.append(header);
+        schema.header.forEach((field,index)=>{
+            const column=create('div',null,'col-md-'+Math.min(12,Math.max(1,Number(field.span)||4))),box=create('div',null,'preview-field');
+            const edit=button(field.label+(field.required?' *':''),()=>openField(field.key,'fields'),'preview-cell-edit');
+            bindDrag(column,edit,schema.header,index,renderPreview);
+            box.append(edit,create('span',field.default||'['+(types[field.type]||field.type)+']'));
+            column.append(box);header.append(column);
+        });preview.append(header);
         tables().filter(table=>table.columns.length).forEach(definition=>{
-            preview.append(create('h4',definition.label,'h6 mt-4'));const wrapper=create('div',null,'table-responsive'),table=create('table',null,'table table-bordered'),head=create('thead'),tr=create('tr');
+            const title=create('div',null,'visual-table-heading');
+            title.append(create('h4',definition.label,'h6'),button('Add column',()=>{
+                const field=newField('New column');definition.columns.push(field);write();openField(field.key,'fields');
+            },'btn btn-sm btn-outline-secondary visual-only'));
+            preview.append(title);
+            const wrapper=create('div',null,'table-responsive'),table=create('table',null,'table table-bordered'),head=create('thead'),tr=create('tr');
+            const fieldHeading=(field,index)=>{
+                const th=create('th');
+                const edit=button(field.label+(field.required?' *':''),()=>openField(field.key,'fields'),'preview-cell-edit');
+                bindDrag(th,edit,definition.columns,index,renderPreview);
+                th.append(edit);
+                return th;
+            };
             const grouped=definition.columns.some(field=>field.group);
             if(grouped){
                 const groups=create('tr');
                 for(let index=0;index<definition.columns.length;){
                     const field=definition.columns[index];let span=1;
                     while(field.group&&definition.columns[index+span]?.group===field.group)span++;
-                    const heading=create('th',field.group||field.label);
+                    const heading=field.group?create('th',field.group):fieldHeading(field,index);
                     if(field.group)heading.colSpan=span;else heading.rowSpan=2;
                     groups.append(heading);index+=span;
                 }
                 head.append(groups);
             }
-            definition.columns.forEach(field=>{if(grouped&&!field.group)return;const th=create('th',field.label+(field.required?' *':''));th.style.minWidth=(Number(field.width)||120)+'px';tr.append(th);});head.append(tr);table.append(head);
+            definition.columns.forEach((field,index)=>{if(grouped&&!field.group)return;const th=fieldHeading(field,index);th.style.minWidth=(Number(field.width)||120)+'px';tr.append(th);});head.append(tr);table.append(head);
             const body=create('tbody');for(let index=0;index<2;index++){const row=create('tr');definition.columns.forEach(field=>row.append(create('td',field.formula?'Calculated':'—')));body.append(row);}table.append(body);wrapper.append(table);preview.append(wrapper);
         });
-        const totals=create('div',null,'preview-summary');schema.summary.forEach(summary=>{const cell=create('div');cell.append(create('strong',summary.label),create('div',summary.formula||summary.op+'('+(summary.table||'main')+'.'+summary.column+')'));totals.append(cell);});preview.append(totals);
+        const totals=create('div',null,'preview-summary');schema.summary.forEach(summary=>{const cell=create('div');cell.append(button(summary.label,()=>openField(summary.key,'calculations'),'preview-cell-edit'),create('div',summary.formula||summary.op+'('+(summary.table||'main')+'.'+summary.column+')'));totals.append(cell);});preview.append(totals);
     }
     function activate(tab) {
         document.querySelectorAll('[data-builder-tab]').forEach(button=>{const active=button.dataset.builderTab===tab;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;});
         document.querySelectorAll('[data-builder-pane]').forEach(pane=>pane.hidden=pane.dataset.builderPane!==tab);
-        if(definitionLoaded){if(tab==='calculations')renderSummary();if(tab==='process')renderProcess();if(tab==='preview')renderPreview();}
+        if(definitionLoaded){if(tab==='fields')renderFields();if(tab==='calculations')renderSummary();if(tab==='process')renderProcess();if(tab==='preview')renderPreview();}
     }
     function definitions() {
         const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -234,6 +263,7 @@ document.addEventListener('DOMContentLoaded',() => {
         }catch(caught){
             definitionLoaded=false;
             if(paperPreview)paperPreview.hidden=true;
+            paperDesigner?.hide();
             for(const id of ['visual-builder','summary-builder','process-builder','builder-preview'])el(id).replaceChildren();
             error('Unable to load the builder: '+caught.message+' Correct the advanced configuration and apply it again.');
         }
@@ -247,16 +277,29 @@ document.addEventListener('DOMContentLoaded',() => {
     el('builder-add-table').addEventListener('click',()=>{let index=schema.tables.length+1;while(schema.tables.some(table=>table.key==='table_'+index))index++;schema.tables.push({key:'table_'+index,label:'Additional table '+index,columns:[],min_rows:0,max_rows:500});write();renderFields();});
     el('builder-add-summary').addEventListener('click',()=>{schema.summary.push({key:uniqueKey('total'),label:'New total',op:'SUM',table:'main',column:''});write();renderSummary();});
     el('builder-reload').addEventListener('click',read);
-    paperPreview?.addEventListener('click',event=>{
-        const button=event.target.closest('[data-paper-edit]');
-        if(!button||!definitionLoaded)return;
-        const section=button.dataset.paperSection;
+    el('visual-add-header').addEventListener('click',()=>{
+        const field=newField('New header field');schema.header.push(field);write();openField(field.key,'fields');
+    });
+    el('visual-add-table').addEventListener('click',()=>{
+        let index=schema.tables.length+1;while(schema.tables.some(table=>table.key==='table_'+index))index++;
+        const field=newField('New column');
+        schema.tables.push({key:'table_'+index,label:'Additional table '+index,columns:[field],min_rows:0,max_rows:500});
+        write();openField(field.key,'fields');
+    });
+    function openField(key,section) {
+        if(!definitionLoaded)return;
+        if(section==='fields')openFields.add(key);
         activate(section);
-        const field=el('builder-pane-'+section).querySelector('[data-builder-key="'+CSS.escape(button.dataset.paperEdit)+'"]');
+        const field=el('builder-pane-'+section).querySelector('[data-builder-key="'+CSS.escape(key)+'"]');
         if(!field)return;
         if(field instanceof HTMLDetailsElement)field.open=true;
         field.scrollIntoView({block:'center'});
         field.querySelector('input,select')?.focus({preventScroll:true});
+    }
+    paperPreview?.addEventListener('click',event=>{
+        const button=event.target.closest('[data-paper-edit]');
+        if(!button||paperDesigner)return;
+        openField(button.dataset.paperEdit,button.dataset.paperSection);
     });
     el('template-title').addEventListener('input',()=>{const key=el('template-key');if(!key.readOnly&&!key.dataset.manual)key.value=slug(el('template-title').value);});
     el('template-key').addEventListener('input',()=>{el('template-key').dataset.manual='1';});
@@ -280,7 +323,10 @@ document.addEventListener('DOMContentLoaded',() => {
             return;
         }
         renderPreview();const frame=create('iframe');frame.style.cssText='position:fixed;left:-9999px;width:1100px;height:800px';frame.title='Form print preview';document.body.append(frame);
-        const documentCopy=frame.contentDocument;documentCopy.open();documentCopy.write('<!doctype html><html><head><title>Form preview</title><style>body{font:12px Arial,sans-serif;padding:24px;color:#202124}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #aaa;padding:8px;text-align:left}th{background:#eee}.preview-field{padding:10px;border:1px solid #ccc;margin:8px 0}.preview-field label{font-weight:bold;margin-right:20px}.preview-summary{display:flex;gap:20px}.preview-summary>div{padding:12px;border:1px solid #ccc}h4{margin-top:24px}.row{display:flex;flex-wrap:wrap;gap:12px}.row>div{flex:1;min-width:180px}@page{size:A4 landscape;margin:12mm}</style></head><body>'+el('builder-preview').innerHTML+'</body></html>');documentCopy.close();frame.contentWindow.addEventListener('afterprint',()=>frame.remove(),{once:true});frame.contentWindow.focus();frame.contentWindow.print();
+        const printCopy=el('builder-preview').cloneNode(true);
+        printCopy.querySelectorAll('.visual-only').forEach(control=>control.remove());
+        printCopy.querySelectorAll('.preview-cell-edit').forEach(control=>control.replaceWith(create('strong',control.textContent)));
+        const documentCopy=frame.contentDocument;documentCopy.open();documentCopy.write('<!doctype html><html><head><title>Form preview</title><style>body{font:12px Arial,sans-serif;padding:24px;color:#202124}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #aaa;padding:8px;text-align:left}th{background:#eee}.preview-field{padding:10px;border:1px solid #ccc;margin:8px 0}.preview-field strong{font-weight:bold;margin-right:20px}.preview-summary{display:flex;gap:20px}.preview-summary>div{padding:12px;border:1px solid #ccc}h4{margin-top:24px}.row{display:flex;flex-wrap:wrap;gap:12px}.row>div{flex:1;min-width:180px}@page{size:A4 landscape;margin:12mm}</style></head><body>'+printCopy.innerHTML+'</body></html>');documentCopy.close();frame.contentWindow.addEventListener('afterprint',()=>frame.remove(),{once:true});frame.contentWindow.focus();frame.contentWindow.print();
     });
     read();dirty=form.dataset.recovered==='1';
 });

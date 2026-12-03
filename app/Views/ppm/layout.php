@@ -35,7 +35,7 @@ $username = (string)($user->username ?? 'Personnel');
 <script src="<?= base_url('assets/vendor/'.$asset) ?>" defer></script>
 <?php endforeach ?>
 <?php
-$scripts = array_unique(array_merge(['ui.js','ppm.js','builder.js','document.js','report-builder.js','operations.js',$page.'.js'], $page === 'record' ? ['paper-layout.js'] : [], $pageScripts ?? []));
+$scripts = array_unique(array_merge(['ui.js','ppm.js'], $page === 'configuration' ? ['paper-layout-builder.js'] : [], ['builder.js','document.js','report-builder.js','operations.js',$page.'.js'], $page === 'record' ? ['paper-layout.js'] : [], $pageScripts ?? []));
 foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script) && is_file(FCPATH.'assets/'.$script)):
 ?><script src="<?= base_url('assets/'.$script) ?>" defer></script><?php endif; endforeach ?>
 </head><body data-site="<?= esc(rtrim(site_url('/'),'/'),'attr') ?>" data-page="<?= esc($page,'attr') ?>">

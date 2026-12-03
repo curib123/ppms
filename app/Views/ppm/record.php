@@ -2,6 +2,7 @@
 use App\Modules\Forms\{PaperLayout,Schema};
 $schema=$template['schema'];$tables=Schema::tables($schema);
 $paper = PaperLayout::load($schema['paper_layout'] ?? null);
+$paper = $paper ? PaperLayout::resolve($paper, $schema) : null;
 $printedLines = array_column($paper['pages'] ?? [], 'line_field');
 $readonly=$record['status']==='submitted'||(int)$record['user_id']!==(int)$user->id||!$user->can('ppm.submit');
 $inputMappings=[];foreach($template['process']['inputs']??[] as $mapping)$inputMappings[$mapping['lot_field']]=$mapping;
@@ -24,7 +25,7 @@ $globalRow=0;
 <?php endif ?>
 <?php if(!$readonly): ?><form action="<?= site_url('production/save') ?>" method="post" id="record-form" data-user="<?= esc($user->id,'attr') ?>"><?= csrf_field() ?><input type="hidden" name="id" value="<?= esc($record['id'],'attr') ?>"><input type="hidden" name="form_version_id" value="<?= esc($template['id'],'attr') ?>"><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><?php endif ?>
 <?php if ($paper): ?>
-    <?= view('ppm/paper_layout', compact('paper', 'schema', 'tableRows', 'record', 'user', 'header', 'readonly', 'renderField') + ['mode' => 'record']) ?>
+    <?= view('ppm/paper_layout', compact('paper', 'schema', 'tableRows', 'record', 'user', 'header', 'readonly', 'renderField') + ['mode' => 'record', 'metadata' => $template]) ?>
 <?php else: ?>
 <div class="row g-3 mb-4"><div class="col-md-4"><label class="form-label" for="production-date">Production date</label><?php if($readonly): ?><p><?= esc($record['production_date']) ?></p><?php else: ?><input class="form-control" name="production_date" id="production-date" type="date" required value="<?= esc($record['production_date'],'attr') ?>"><?php endif ?></div>
 <?php foreach($schema['header'] as $f): ?><div class="col-md-<?= (int)($f['span']??4) ?>" data-field-cell="<?= esc($f['key'],'attr') ?>" data-header-field><label class="form-label"><?= esc($f['label']) ?><?= !empty($f['required'])?' *':'' ?></label><?= $renderField($f,'header['.$f['key'].']',$header[$f['key']]??'') ?></div><?php endforeach ?></div>

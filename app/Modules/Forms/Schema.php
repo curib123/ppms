@@ -103,8 +103,27 @@ final class Schema
             if (!is_string($schema['paper_layout'])) {
                 throw new DomainException('Invalid paper layout.');
             }
-            PaperLayout::validate(PaperLayout::load($schema['paper_layout']), $result);
             $result['paper_layout'] = $schema['paper_layout'];
+            if (array_key_exists('paper_columns', $schema)) {
+                if (!is_array($schema['paper_columns'])) {
+                    throw new DomainException('Invalid paper column order.');
+                }
+                $result['paper_columns'] = $schema['paper_columns'];
+            }
+            $paper = PaperLayout::resolve(PaperLayout::load($result['paper_layout']), $result);
+            PaperLayout::validate($paper, $result);
+            if (!empty($paper['designer'])) {
+                $pages = array_column($paper['pages'], null, 'table');
+                foreach ($result['tables'] as &$table) {
+                    $page = $pages[$table['key']];
+                    $fields = array_column($table['columns'], null, 'key');
+                    $order = array_unique([$page['line_field'], ...array_column($page['columns'], 'field')]);
+                    $table['columns'] = array_values(array_replace(array_fill_keys($order, null), $fields));
+                }
+                unset($table);
+            }
+        } elseif (array_key_exists('paper_columns', $schema)) {
+            throw new DomainException('Select a paper layout for the paper column order.');
         }
         return $result;
     }

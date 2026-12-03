@@ -24,6 +24,62 @@ final class PaperLayout
         return Values::decode(file_get_contents($file)) + ['id' => $id];
     }
 
+    /** Bind the sheet to the same fields the record service validates. */
+    public static function resolve(array $layout, array $schema): array
+    {
+        if (empty($layout['designer'])) {
+            if (isset($schema['paper_columns'])) {
+                throw new DomainException('This archived paper layout has a fixed column order.');
+            }
+            return $layout;
+        }
+        $orders = $schema['paper_columns'] ?? [];
+        $tables = array_column(Schema::tables($schema), null, 'key');
+        if (!is_array($orders) || array_diff(array_keys($orders), array_column($layout['pages'], 'table'))) {
+            throw new DomainException('Choose a paper sheet for each column order.');
+        }
+        foreach ($layout['pages'] as &$page) {
+            $key = $page['table'];
+            $fields = array_column($tables[$key]['columns'] ?? [], null, 'key');
+            $base = [];
+            $available = [];
+            foreach ($page['columns'] as $column) {
+                $token = $column['field'] . (isset($column['choice']) ? '|' . $column['choice'] : '');
+                $base[] = $token;
+                $label = $fields[$column['field']]['label'] ?? null;
+                $column['label'] = isset($column['choice']) || $label === $column['source_label']
+                    ? $column['caption'] : $label;
+                $available[$token] = $column;
+            }
+            $originalFields = array_column($page['columns'], 'field');
+            foreach ($fields as $field => $definition) {
+                if ($field !== $page['line_field'] && !isset($definition['formula'])
+                    && !in_array($field, $originalFields, true)) {
+                    $available[$field] = ['field' => $field, 'width' => 54, 'label' => $definition['label']];
+                }
+            }
+            $order = $orders[$key] ?? [];
+            if (!is_array($order) || !array_is_list($order) || count($order) > count($available)) {
+                throw new DomainException('Invalid paper column order.');
+            }
+            $columns = [];
+            foreach ($order as $token) {
+                if (!is_string($token) || !isset($available[$token]) || isset($columns[$token])) {
+                    throw new DomainException('Use each paper column once in the ' . $page['label'] . ' grid.');
+                }
+                $columns[$token] = $available[$token];
+            }
+            $columns += $available;
+            $page['draw_grid'] = array_keys($columns) !== $base || array_filter(
+                $columns,
+                static fn (array $column): bool => $column['label'] !== ($column['caption'] ?? null)
+            ) !== [];
+            $page['columns'] = array_values($columns);
+        }
+        unset($page);
+        return $layout;
+    }
+
     public static function validate(array $layout, array $schema): void
     {
         $tables = array_column(Schema::tables($schema), null, 'key');

@@ -10,7 +10,9 @@ async function openDraft(page,pauseBeforeEditing=false) {
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     await page.getByRole('link',{name:'Production',exact:true}).click();
     await page.getByRole('link',{name:'Browser receipt',exact:false}).click();
-    if(pauseBeforeEditing)await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
+    // Pause before editing. The margin covers the entire test deadline, so a slow
+    // runner cannot advance past the target between the two browser calls.
+    if(pauseBeforeEditing)await page.clock.pauseAt(await page.evaluate(()=>Date.now()+60000));
     await page.locator('[name="rows[0][qty]"]').fill('1');
     await page.locator('[name="rows[0][code]"]').fill('AUTOSAVE-'+randomUUID());
 }
@@ -94,7 +96,7 @@ test('autosave restores the exact pending operation after reload before saving n
     await page.locator('[name="header[remarks]"]').fill('Committed before reload');
     await expect(page.locator('#draft-status')).toContainText('Draft kept on this device.');
     expect(committed.version).toBe(1);
-    await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
+    await page.clock.pauseAt(await page.evaluate(()=>Date.now()+60000));
     await page.locator('[name="header[remarks]"]').fill('Newer unsynced value survives reload');
     const local=await storedDraft(page,committed.id);
     expect(local.pending_request).toEqual(attempts[0]);
@@ -174,7 +176,9 @@ test('manual draft save survives a lost committed response and restores without 
     await page.locator('[name="header[remarks]"]').fill('Native save recovered after reload');
     await page.getByRole('button',{name:'Save draft',exact:true}).click();
     await expect(page.getByText('Save response unavailable',{exact:true})).toBeVisible();
-    expect((await storedDraft(page,id)).pending_request).toEqual(attempts[0]);
+    const recovery=await storedDraft(page,id);
+    expect(recovery.pending_request).toBe(true);
+    expect(recovery.data).toEqual(attempts[0]);
     await page.goto(newRecordUrl);
     await expect(page.locator('#draft-recovery')).toBeVisible();
     await page.getByRole('button',{name:'Restore draft',exact:true}).click();
@@ -203,7 +207,7 @@ test('local recovery cannot replace an in-flight or already saved different draf
     await expect(page.locator('#draft-status')).toContainText('Draft kept on this device.');
     await page.reload();
     await expect(page.locator('#draft-recovery')).toBeVisible();
-    await page.clock.pauseAt(await page.evaluate(()=>Date.now()+100));
+    await page.clock.pauseAt(await page.evaluate(()=>Date.now()+60000));
     const secondId=await page.locator('#record-form [name="id"]').inputValue();
     expect(secondId).not.toBe(attempts[0].id);
     await page.locator('[name="rows[0][qty]"]').fill('1');
@@ -226,6 +230,59 @@ test('local recovery cannot replace an in-flight or already saved different draf
     await page.reload();
     await expect(page.locator('#record-form [name="id"]')).toHaveValue(secondId);
     await expect(page.locator('[name="header[remarks]"]')).toHaveValue('Separate draft B');
+});
+
+test('storage failure keeps manual saves in the editor and preserves exact in-memory retries',async({page})=>{
+    page.on('dialog',dialog=>dialog.accept());
+    await page.clock.install();await openDraft(page,true);
+    await page.evaluate(()=>{
+        window.rejectDraftStorage=true;
+        const write=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(key,value){
+            if(window.rejectDraftStorage&&String(key).startsWith('ppms:draft:'))throw new DOMException('Test quota exhausted','QuotaExceededError');
+            return write.call(this,key,value);
+        };
+    });
+    const attempts=[];let committed,releaseFirst;
+    const firstGate=new Promise(resolve=>{releaseFirst=resolve;});
+    await page.route('**/production/save',async route=>{
+        attempts.push(payload(route.request()));
+        if(attempts.length===1){
+            // Native navigation must fall back to AJAX when recovery cannot be stored.
+            expect(route.request().headers()['x-requested-with']).toBe('XMLHttpRequest');
+            const response=await route.fetch();expect(response.ok()).toBeTruthy();committed=await response.json();
+            await firstGate;await route.abort('failed');
+        }else await route.continue();
+    });
+    await page.locator('[name="header[remarks]"]').fill('Commit while local storage is unavailable');
+    await expect(page.locator('#draft-status')).toContainText('Local recovery is unavailable');
+    const draftUrl=page.url();
+    try{
+        await page.getByRole('button',{name:'Save draft',exact:true}).click();
+        await expect.poll(()=>committed?.version).toBe(1);
+        await expect(page.locator('#draft-status')).toContainText('Saving draft');
+        await expect(page.locator('#draft-status')).toContainText('Keep this page open');
+        await expect(page).toHaveURL(draftUrl);
+    }finally{releaseFirst();}
+    await expect(page.locator('#draft-status')).not.toContainText('Saving draft');
+    await expect(page.locator('#draft-status')).toContainText('Local recovery is unavailable');
+    await expect(page.locator('#draft-status')).not.toContainText('Draft kept on this device');
+    await expect(page.locator('#record-form [name="version"]')).toHaveValue('0');
+    await expect(page.locator('[name="header[remarks]"]')).toHaveValue('Commit while local storage is unavailable');
+    await page.evaluate(()=>{window.rejectDraftStorage=false;});
+    await page.locator('[name="header[remarks]"]').fill('Newer edit after storage becomes available');
+    await page.clock.resume();
+    await expect(page.locator('#record-form [name="version"]')).toHaveValue('2');
+    await expect(page.locator('#draft-status')).toContainText('Draft saved');
+    await expect(page.locator('#draft-status')).not.toContainText('Local recovery is unavailable');
+    expect(attempts).toHaveLength(3);expect(attempts[1]).toEqual(attempts[0]);
+    expect(attempts[2].id).toBe(committed.id);expect(attempts[2].version).toBe(1);
+    expect(attempts[2].operation_id).not.toBe(attempts[0].operation_id);
+    expect(attempts[2].header.remarks).toBe('Newer edit after storage becomes available');
+    expect(await storedDraft(page,committed.id)).toBeNull();
+    await page.reload();
+    await expect(page.locator('[name="header[remarks]"]')).toHaveValue('Newer edit after storage becomes available');
+    await expect(page.locator('#record-form [name="version"]')).toHaveValue('2');
 });
 
 test('manual save and official submission refresh a token rotated by another session request',async({page})=>{

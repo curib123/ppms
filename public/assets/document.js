@@ -41,7 +41,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     const localPrefix='ppms:draft:'+form.dataset.user+':'+named('form_version_id').value+':';
     let storageKey=localPrefix+(version()===0?'new':id()),dirty=false,timer=null,saving=null,blocked=false,nativeSubmit=false,officialSubmit=false,leaving=false,pendingRequest=null,needsCsrfRefresh=false;
     const tokenInput=()=>Array.from(form.querySelectorAll('input[type="hidden"]')).find(el=>!['id','version','form_version_id','operation_id','record_json'].includes(el.name));
-    const notify=(message,error=false)=>{status.textContent=message;status.classList.toggle('text-danger',error);};
+    let localRecoveryFailed=false,statusMessage=status.textContent,statusError=false;
+    const renderStatus=()=>{
+        const warning=localRecoveryFailed?'Local recovery is unavailable. Keep this page open until the server confirms your changes.':'';
+        status.textContent=[statusMessage,warning].filter(Boolean).join(' ');status.classList.toggle('text-danger',statusError||localRecoveryFailed);
+    };
+    const notify=(message,error=false)=>{statusMessage=message;statusError=error;renderStatus();};
     const tableBody=key=>Array.from(form.querySelectorAll('[data-table-rows]')).find(e=>e.dataset.tableRows===key);
     function normalizeValue(value){return typeof value==='boolean'?(value?'1':'0'):String(value??'');}
     function conditionalVisibility(){
@@ -90,12 +95,20 @@ document.addEventListener('DOMContentLoaded',()=>{
     function persist(){
         try{
             const saved={saved_at:new Date().toISOString(),data:collect()};
-            if(pendingRequest)saved.pending_request=pendingRequest.payload;
+            if(pendingRequest){
+                const pending=pendingRequest.payload;
+                // With no newer edits, retain the exact operation once. Only the
+                // editor's unused operation ID may differ from the pending payload.
+                if(JSON.stringify({...saved.data,operation_id:pending.operation_id})===JSON.stringify(pending)){
+                    saved.data=pending;saved.pending_request=true;
+                }else saved.pending_request=pending;
+            }
             localStorage.setItem(storageKey,JSON.stringify(saved));
-        }catch{notify('Local draft storage is unavailable. Save to the server before leaving.',true);}
+            localRecoveryFailed=false;renderStatus();return true;
+        }catch{localRecoveryFailed=true;notify('',true);return false;}
     }
     function pendingFrom(saved){
-        const payload=saved?.pending_request;
+        const payload=saved?.pending_request===true?saved.data:saved?.pending_request;
         if(!payload||payload.id!==saved.data?.id||String(payload.form_version_id)!==named('form_version_id').value
             ||!Number.isInteger(payload.version)||payload.version<0||typeof payload.operation_id!=='string'
             ||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(payload.operation_id))return null;
@@ -166,12 +179,16 @@ document.addEventListener('DOMContentLoaded',()=>{
                 // A restored receipt may precede the server version loaded on this page.
                 // Keep that version and save the explicitly restored edits against it.
                 pendingRequest=null;dirty=Number(result.version)<loadedVersion||snapshot(collect())!==request.snapshot;
-                if(!dirty){try{localStorage.removeItem(storageKey);}catch{}notify('Draft saved · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));updatePreview(result.preview);}
+                if(!dirty){localRecoveryFailed=false;try{localStorage.removeItem(storageKey);}catch{}notify('Draft saved · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));updatePreview(result.preview);}
                 else persist();
                 if(storageKey.endsWith(':new')){const old=storageKey;storageKey=localPrefix+id();try{localStorage.removeItem(old);}catch{}if(dirty)persist();history.replaceState(null,'',base+'/production/record/'+encodeURIComponent(id()));}
                 if(dirty&&!blocked)timer=setTimeout(()=>saveAutomatically(),1200);
                 return true;
-            }catch(error){persist();notify((blocked?'Saving paused. Reload the latest server version and compare your local draft. ':'Draft kept on this device. ')+error.message,true);return false;}
+            }catch(error){
+                const stored=persist();
+                const message=blocked?(stored?'Saving paused. Reload the latest server version and compare your local draft. ':'Saving paused. Compare the latest server version in another tab. '):(stored?'Draft kept on this device. ':'Save not confirmed. ');
+                notify(message+error.message,true);return false;
+            }
             finally{saving=null;}
         })();
         return saving;
@@ -185,7 +202,10 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(saving&&!(await saving))return;
         if(blocked||pendingRequest){notify('Wait for the pending save to finish before saving again.',true);return;}
         clearTimeout(timer);
-        const payload=collect();payload.operation_id=uuid();pendingRequest={payload,snapshot:snapshot(payload),attempted:true};persist();
+        const payload=collect();payload.operation_id=uuid();pendingRequest={payload,snapshot:snapshot(payload),attempted:true};
+        // Keep the editor and exact in-memory operation available if recovery
+        // storage cannot protect this navigation against an unknown outcome.
+        if(!persist()){dirty=true;await saveAutomatically();return;}
         const input=document.createElement('input');input.type='hidden';input.name='record_json';input.value=JSON.stringify(payload);form.append(input);
         const csrf=tokenInput();Array.from(form.elements).forEach(element=>{if(element.name&&element!==input&&element!==csrf)element.disabled=true;});
         nativeSubmit=true;leaving=true;form.submit();

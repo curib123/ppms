@@ -1,0 +1,181 @@
+{
+  "document": [
+    "PPM-003",
+    "004",
+    "2021-05-01",
+    null
+  ],
+  "size": [
+    612,
+    792
+  ],
+  "pages": [
+    {
+      "label": "RIC",
+      "artwork": "ric.png",
+      "table": "ric",
+      "rows": 18,
+      "line_field": "ric_line",
+      "date": [
+        65.7,
+        181.2,
+        82.36,
+        15
+      ],
+      "grid": [
+        36,
+        269.15,
+        526.5,
+        324
+      ],
+      "columns": [
+        {
+          "field": "time",
+          "width": 40.5
+        },
+        {
+          "field": "qty",
+          "width": 27
+        },
+        {
+          "field": "code",
+          "width": 112.5
+        },
+        {
+          "field": "storage",
+          "width": 40.5,
+          "choice": "Chilled"
+        },
+        {
+          "field": "ric_temp",
+          "width": 40.5
+        },
+        {
+          "field": "storage",
+          "width": 40.5,
+          "choice": "Frozen"
+        },
+        {
+          "field": "freezer_temp",
+          "width": 45
+        },
+        {
+          "field": "released_by",
+          "width": 54
+        },
+        {
+          "field": "customer",
+          "width": 72
+        },
+        {
+          "field": "document_ref",
+          "width": 54
+        }
+      ],
+      "header": [
+        {
+          "field": "ending_inventory",
+          "box": [
+            447.7,
+            593.7,
+            114.2,
+            34.9
+          ]
+        },
+        {
+          "field": "remarks",
+          "box": [
+            41.5,
+            641.6,
+            515.0,
+            18.4
+          ],
+          "multiline": true
+        }
+      ],
+      "summary": [
+        {
+          "field": "total_chilled",
+          "box": [
+            192.4,
+            593.65,
+            114.6,
+            17
+          ]
+        },
+        {
+          "field": "total_frozen",
+          "box": [
+            192.4,
+            611.65,
+            114.6,
+            17
+          ]
+        }
+      ]
+    },
+    {
+      "label": "WIC",
+      "artwork": "wic.png",
+      "table": "wic",
+      "rows": 26,
+      "line_field": "wic_line",
+      "date": [
+        65.7,
+        181.2,
+        82.36,
+        15
+      ],
+      "grid": [
+        36,
+        269.15,
+        526.5,
+        468
+      ],
+      "columns": [
+        {
+          "field": "wic_time",
+          "width": 40.5
+        },
+        {
+          "field": "wic_qty",
+          "width": 27
+        },
+        {
+          "field": "wic_code",
+          "width": 112.5
+        },
+        {
+          "field": "wic_storage",
+          "width": 40.5,
+          "choice": "Chilled"
+        },
+        {
+          "field": "wic_temp",
+          "width": 40.5
+        },
+        {
+          "field": "wic_storage",
+          "width": 40.5,
+          "choice": "Frozen"
+        },
+        {
+          "field": "wic_freezer_temp",
+          "width": 45
+        },
+        {
+          "field": "wic_released_by",
+          "width": 54
+        },
+        {
+          "field": "wic_customer",
+          "width": 72
+        },
+        {
+          "field": "wic_document_ref",
+          "width": 54
+        }
+      ]
+    }
+  ]
+}

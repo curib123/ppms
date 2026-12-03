@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/vendor/autoload.php';
-use App\Modules\Forms\{Formula,Schema};
+use App\Modules\Forms\{Formula,PaperLayout,Schema};
 function verify(bool $ok,string $message):void{if(!$ok)throw new RuntimeException($message);}
 function reject(callable $work):void{try{$work();throw new RuntimeException('Invalid form input accepted.');}catch(DomainException){}}
 verify((new Formula('(1.25 + 2.75) * 3 / 2'))->calculate([])==='6.000000','Arithmetic precedence failed.');
@@ -43,4 +43,19 @@ foreach($catalog as $key=>$item){$definition=Schema::definition($item['schema'])
 $eggYolk = Schema::definition($catalog['egg_yolk']['schema']);
 $temperatureFields = array_column(Schema::columns($eggYolk), 'type', 'key');
 verify(($temperatureFields['ric_temp'] ?? null) === 'decimal' && ($temperatureFields['wic_temp'] ?? null) === 'decimal', 'PPM-003 must capture both chilled storage temperatures.');
+$paper = PaperLayout::load($eggYolk['paper_layout']);
+$tables = array_column(Schema::tables($eggYolk), null, 'key');
+$ric = ['_table'=>'ric', 'ric_line'=>'18', 'qty'=>'2.50', 'storage'=>'Chilled'];
+$wic = ['_table'=>'wic', 'wic_line'=>'26', 'wic_qty'=>'3.25', 'wic_storage'=>'Frozen'];
+$positioned = PaperLayout::placeRows($paper, $tables, [$ric, ['_table'=>'ric', 'ric_line'=>'3', 'qty'=>''], $wic]);
+verify($positioned === [$ric, $wic], 'Blank paper lines must be skipped without moving recorded lines.');
+$unpositioned = $ric;
+unset($unpositioned['ric_line']);
+verify(PaperLayout::placeRows($paper, $tables, [$ric, $unpositioned])[0]['ric_line'] === '1', 'Assign the first free line to an unpositioned entry.');
+reject(fn () => PaperLayout::placeRows($paper, $tables, [$ric, $ric]));
+reject(fn () => PaperLayout::placeRows($paper, $tables, [array_replace($wic, ['wic_line'=>'27'])]));
+$checkedRows = array_map(static fn ($row) => Schema::values($tables[$row['_table']]['columns'], $row, null) + ['_table'=>$row['_table']], $positioned);
+$eggYolkTotals = Schema::summarize($eggYolk['summary'], $checkedRows);
+verify($eggYolkTotals === ['total_chilled'=>'2.500000', 'total_frozen'=>'3.250000'], 'Paper checkmarks must route the quantities to the right totals.');
+reject(fn () => Schema::definition(array_replace($eggYolk, ['paper_layout'=>'../source-forms'])));
 echo "Form schema, decimal formula, conditions, scoped summaries and amendment protections passed.\n";

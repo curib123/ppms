@@ -1718,22 +1718,11 @@
     "schema": {
       "header": [
         {
-          "key": "shift",
-          "label": "Shift",
-          "type": "text",
-          "required": false
-        },
-        {
-          "key": "ending_chilled",
-          "label": "Ending chilled egg yolk",
+          "key": "ending_inventory",
+          "label": "Eggyolk Ending Inventory (kg)",
           "type": "decimal",
-          "required": false
-        },
-        {
-          "key": "ending_frozen",
-          "label": "Ending frozen egg yolk",
-          "type": "decimal",
-          "required": false
+          "required": false,
+          "unit": "kg"
         },
         {
           "key": "remarks",
@@ -1742,102 +1731,220 @@
           "required": false
         }
       ],
-      "columns": [
+      "columns": [],
+      "tables": [
         {
-          "key": "time",
-          "label": "Time",
-          "type": "time",
-          "required": false
+          "key": "ric",
+          "label": "RIC entries",
+          "min_rows": 0,
+          "max_rows": 18,
+          "columns": [
+            {
+              "key": "ric_line",
+              "label": "Printed RIC line",
+              "type": "number",
+              "required": true
+            },
+            {
+              "key": "time",
+              "label": "Time",
+              "type": "time",
+              "required": false
+            },
+            {
+              "key": "qty",
+              "label": "Qty (kg)",
+              "type": "decimal",
+              "required": true,
+              "unit": "kg"
+            },
+            {
+              "key": "code",
+              "label": "Code",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "storage",
+              "label": "Storage",
+              "type": "select",
+              "required": true,
+              "options": [
+                "Chilled",
+                "Frozen"
+              ]
+            },
+            {
+              "key": "ric_temp",
+              "label": "RIC Temp",
+              "type": "decimal",
+              "required": false
+            },
+            {
+              "key": "freezer_temp",
+              "label": "Chest Freezer Temp",
+              "type": "decimal",
+              "required": false
+            },
+            {
+              "key": "released_by",
+              "label": "Released by",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "customer",
+              "label": "Customer",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "document_ref",
+              "label": "SI/OR/DR/SD no.",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "chilled",
+              "label": "Chilled quantity (kg)",
+              "type": "decimal",
+              "required": false,
+              "formula": "qty",
+              "visible_when": {
+                "field": "storage",
+                "operator": "eq",
+                "value": "Chilled"
+              }
+            },
+            {
+              "key": "frozen",
+              "label": "Frozen quantity (kg)",
+              "type": "decimal",
+              "required": false,
+              "formula": "qty",
+              "visible_when": {
+                "field": "storage",
+                "operator": "eq",
+                "value": "Frozen"
+              }
+            }
+          ]
         },
         {
-          "key": "qty",
-          "label": "Quantity",
-          "type": "decimal",
-          "required": false
-        },
-        {
-          "key": "code",
-          "label": "Code",
-          "type": "text",
-          "required": false,
-          "width": 210
-        },
-        {
-          "key": "chilled",
-          "label": "Chilled quantity",
-          "type": "decimal",
-          "required": false,
-          "group": "Chilled"
-        },
-        {
-          "key": "ric_temp",
-          "label": "RIC temperature",
-          "type": "decimal",
-          "required": false,
-          "group": "Chilled"
-        },
-        {
-          "key": "wic_temp",
-          "label": "WIC temperature",
-          "type": "decimal",
-          "required": false,
-          "group": "Chilled"
-        },
-        {
-          "key": "frozen",
-          "label": "Frozen quantity",
-          "type": "decimal",
-          "required": false,
-          "group": "Frozen"
-        },
-        {
-          "key": "freezer_temp",
-          "label": "Chest freezer temperature",
-          "type": "decimal",
-          "required": false,
-          "group": "Frozen"
-        },
-        {
-          "key": "released_by",
-          "label": "Released by",
-          "type": "text",
-          "required": false,
-          "width": 210
-        },
-        {
-          "key": "customer",
-          "label": "Customer",
-          "type": "text",
-          "required": false
-        },
-        {
-          "key": "document_ref",
-          "label": "SI/OR/DR/SD number",
-          "type": "text",
-          "required": false
+          "key": "wic",
+          "label": "WIC entries",
+          "min_rows": 0,
+          "max_rows": 26,
+          "columns": [
+            {
+              "key": "wic_line",
+              "label": "Printed WIC line",
+              "type": "number",
+              "required": true
+            },
+            {
+              "key": "wic_time",
+              "label": "Time",
+              "type": "time",
+              "required": false
+            },
+            {
+              "key": "wic_qty",
+              "label": "Qty (kg)",
+              "type": "decimal",
+              "required": true,
+              "unit": "kg"
+            },
+            {
+              "key": "wic_code",
+              "label": "Code",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "wic_storage",
+              "label": "Storage",
+              "type": "select",
+              "required": true,
+              "options": [
+                "Chilled",
+                "Frozen"
+              ]
+            },
+            {
+              "key": "wic_temp",
+              "label": "WIC Temp",
+              "type": "decimal",
+              "required": false
+            },
+            {
+              "key": "wic_freezer_temp",
+              "label": "Chest Freezer Temp",
+              "type": "decimal",
+              "required": false
+            },
+            {
+              "key": "wic_released_by",
+              "label": "Released by",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "wic_customer",
+              "label": "Customer",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "wic_document_ref",
+              "label": "SI/OR/DR/SD no.",
+              "type": "text",
+              "required": false
+            },
+            {
+              "key": "wic_chilled",
+              "label": "Chilled quantity (kg)",
+              "type": "decimal",
+              "required": false,
+              "formula": "wic_qty",
+              "visible_when": {
+                "field": "wic_storage",
+                "operator": "eq",
+                "value": "Chilled"
+              }
+            },
+            {
+              "key": "wic_frozen",
+              "label": "Frozen quantity (kg)",
+              "type": "decimal",
+              "required": false,
+              "formula": "wic_qty",
+              "visible_when": {
+                "field": "wic_storage",
+                "operator": "eq",
+                "value": "Frozen"
+              }
+            }
+          ]
         }
       ],
-      "tables": [],
       "summary": [
         {
           "key": "total_chilled",
-          "label": "Total chilled egg yolk released",
-          "column": "chilled",
-          "table": "main",
-          "op": "SUM"
+          "label": "Total Chilled Eggyolk Released (kg)",
+          "formula": "SUM(ric.chilled) + SUM(wic.wic_chilled)"
         },
         {
           "key": "total_frozen",
-          "label": "Total frozen egg yolk released",
-          "column": "frozen",
-          "table": "main",
-          "op": "SUM"
+          "label": "Total Frozen Eggyolk Released (kg)",
+          "formula": "SUM(ric.frozen) + SUM(wic.wic_frozen)"
         }
       ],
+      "paper_layout": "ppm-003-r004",
       "source": {
         "file": "Production Process Monitoring - Eggyolk.docx",
         "sha256": "c97d4b00ba4c47f7011ee84408b8888fbee69f0ccd6e7d9acaa987c8c87365f5",
-        "note": "Imported as a draft. Confirm measurement units, process mappings, production-code and release rules before publication."
+        "note": "Includes both RIC and WIC sheets from the supplied Word document."
       },
       "reference_layout": [
         [

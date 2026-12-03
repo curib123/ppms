@@ -46,32 +46,18 @@ final class DistributionService
         return Transaction::run($this->db,function()use($user,$data,$id,$root,$reason,$stock){
             $revision=Transaction::graphLock($this->db)['graph_revision'];$stock->lot($root);
             return $stock->once($user,$id,['action'=>'recall']+$data,function()use($user,$id,$root,$reason,$revision){
-                $queue=new SplQueue();$queue->enqueue($root);$visited=[$root=>true];
-                while(!$queue->isEmpty()){
-                    $node=$queue->dequeue();
-                    $after=0;
-                    do{
-                        $edges=$this->db->table('lot_trace_edges')->select('id,child_lot_id')->where('parent_lot_id',$node)->where('id >',$after)->orderBy('id')->limit(500)->get()->getResultArray();
-                        foreach($edges as $e){
-                            $after=$e['id'];$child=$e['child_lot_id'];
-                            if(!isset($visited[$child])){
-                                if(count($visited)>=100000)throw new Conflict('Recall exceeds investigation limit; no partial case was saved.');
-                                $visited[$child]=true;$queue->enqueue($child);
-                            }
-                        }
-                    }while(count($edges)===500);
-                }
+                $affected=$this->affectedLots($root);
                 $this->db->table('recall_cases')->insert(['id'=>$id,'root_lot_id'=>$root,'reason'=>$reason,'graph_revision'=>$revision,'created_by'=>$user->id]);
                 $count=0;
-                foreach(array_chunk(array_keys($visited),500) as $ids){
+                foreach(array_chunk($affected,500) as $ids){
                     $lots=$this->db->table('material_lots l')->select('l.id,l.quality_status,b.quantity')->join('inventory_balances b','b.lot_id=l.id')->whereIn('l.id',$ids)->get()->getResultArray();
                     $this->db->table('recall_items')->insertBatch(array_map(static fn($l)=>['recall_id'=>$id,'lot_id'=>$l['id'],'on_hand'=>$l['quantity'],'quality_status'=>$l['quality_status']],$lots));
                     $shipments=$this->db->table('shipment_items')->select('id')->whereIn('lot_id',$ids)->get()->getResultArray();
                     if($shipments)$this->db->table('recall_shipments')->insertBatch(array_map(static fn($s)=>['recall_id'=>$id,'shipment_item_id'=>$s['id']],$shipments));
                     $count+=count($shipments);
                 }
-                Transaction::audit($this->db,(int)$user->id,'recall.snapshot',$id,['affected_lots'=>count($visited),'shipment_lines'=>$count]);
-                return ['id'=>$id,'affected_lots'=>count($visited),'shipment_lines'=>$count,'graph_revision'=>$revision];
+                Transaction::audit($this->db,(int)$user->id,'recall.snapshot',$id,['affected_lots'=>count($affected),'shipment_lines'=>$count]);
+                return ['id'=>$id,'affected_lots'=>count($affected),'shipment_lines'=>$count,'graph_revision'=>$revision];
             });
         });
     }
@@ -82,6 +68,12 @@ final class DistributionService
         $lots=$this->db->table('recall_items r')->select('l.id,l.code,m.name AS material,m.unit,r.on_hand,r.quality_status')->join('material_lots l','l.id=r.lot_id')->join('materials m','m.id=l.material_id')->where('r.recall_id',$id)->orderBy('l.code')->get()->getResultArray();
         $shipments=$this->db->table('recall_shipments r')->select('s.reference,s.shipped_on,c.name AS customer,l.code,m.unit,i.quantity')->join('shipment_items i','i.id=r.shipment_item_id')->join('shipments s','s.id=i.shipment_id')->join('customers c','c.id=s.customer_id')->join('material_lots l','l.id=i.lot_id')->join('materials m','m.id=l.material_id')->where('r.recall_id',$id)->orderBy('s.shipped_on')->get()->getResultArray();
         $actions=$this->db->table('recall_actions')->where('recall_id',$id)->orderBy('id')->get()->getResultArray();
+        $containment=[];
+        foreach($this->db->table('audit_logs')->select('payload')->where(['target'=>$id,'action'=>'recall.hold_stock'])->orderBy('id')->get()->getResultArray() as $audit){
+            $payload=Values::decode($audit['payload']);
+            if(isset($payload['recall_action_id'],$payload['containment']))$containment[(string)$payload['recall_action_id']]=$payload['containment'];
+        }
+        foreach($actions as &$entry)if(isset($containment[(string)$entry['id']]))$entry['containment']=$containment[(string)$entry['id']];unset($entry);
         return ['case'=>$case,'lots'=>$lots,'shipments'=>$shipments,'actions'=>$actions];
     }
     public function followup(object $user,string $id,array $data): array
@@ -90,27 +82,82 @@ final class DistributionService
         if(!in_array($action,['note','hold_stock','contained','closed','reopen'],true))throw new DomainException('Unknown recall action.');
         if($action==='hold_stock')Access::require($user,'ppm.qa');
         return Transaction::run($this->db,function()use($user,$id,$data,$action,$notes){
-            Transaction::graphLock($this->db);$case=$this->db->table('recall_cases')->where('id',$id)->get()->getRowArray();
+            $plant=Transaction::graphLock($this->db);$case=$this->db->table('recall_cases')->where('id',$id)->get()->getRowArray();
             if(!$case)throw new DomainException('Recall case not found.');
             if((int)($data['version']??0)!==(int)$case['version'])throw new Conflict('The recall was updated. Reload it before adding your action.');
             if($case['status']==='closed'&&!in_array($action,['note','reopen'],true))throw new Conflict('Reopen this investigation before changing containment.');
             if($action==='closed'&&$case['status']!=='contained')throw new Conflict('Record containment before closing this recall.');
+            $containment=null;
             if($action==='hold_stock'){
-                $after='';
-                do{
-                    $lots=$this->db->table('recall_items r')->select('l.id,l.quality_status,l.retired_at')->join('material_lots l','l.id=r.lot_id')->where('r.recall_id',$id)->where('l.id >',$after)->orderBy('l.id')->limit(250)->get()->getResultArray();
-                    foreach($lots as $lot){$after=$lot['id'];if($lot['retired_at']!==null||in_array($lot['quality_status'],['held','rejected'],true))continue;
-                        $this->db->table('material_lots')->where('id',$lot['id'])->update(['quality_status'=>'held']);
-                        $this->db->table('quality_checks')->insert(['lot_id'=>$lot['id'],'user_id'=>$user->id,'previous_status'=>$lot['quality_status'],'new_status'=>'held','reason'=>'Recall '.$id.': '.$notes]);
-                    }
-                }while(count($lots)===250);
+                // Keep the investigation snapshot immutable; containment uses the live graph.
+                // The same plant lock prevents new descendants or shipments until this commits.
+                $containment=$this->holdAffectedLots($user,$case,(string)$plant['graph_revision'],$notes);
                 $this->db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');
             }
             $status=match($action){'contained'=>'contained','closed'=>'closed','reopen'=>'open',default=>$case['status']};
             $this->db->table('recall_cases')->where('id',$id)->update(['status'=>$status,'version'=>(int)$case['version']+1]);
             $this->db->table('recall_actions')->insert(['recall_id'=>$id,'user_id'=>$user->id,'action'=>$action,'notes'=>$notes]);
-            Transaction::audit($this->db,(int)$user->id,'recall.'.$action,$id,['notes'=>$notes,'status'=>$status]);
-            return ['id'=>$id,'status'=>$status,'version'=>(int)$case['version']+1];
+            $audit=['notes'=>$notes,'status'=>$status,'recall_action_id'=>(int)$this->db->insertID()];
+            if($containment!==null)$audit['containment']=$containment;
+            Transaction::audit($this->db,(int)$user->id,'recall.'.$action,$id,$audit);
+            return ['id'=>$id,'status'=>$status,'version'=>(int)$case['version']+1]+($containment===null?[]:['containment'=>$containment]);
         });
+    }
+
+    /** Called under the plant lock, for either an original snapshot or a current hold. */
+    private function affectedLots(string $root): array
+    {
+        $queue=new SplQueue();$queue->enqueue($root);$visited=[$root=>true];
+        while(!$queue->isEmpty()){
+            $node=$queue->dequeue();$after=0;
+            do{
+                $edges=$this->db->table('lot_trace_edges')->select('id,child_lot_id')->where('parent_lot_id',$node)->where('id >',$after)->orderBy('id')->limit(500)->get()->getResultArray();
+                foreach($edges as $edge){
+                    $after=$edge['id'];$child=$edge['child_lot_id'];
+                    if(isset($visited[$child]))continue;
+                    if(count($visited)>=100000)throw new Conflict('Recall exceeds investigation limit; no partial investigation or hold was saved.');
+                    $visited[$child]=true;$queue->enqueue($child);
+                }
+            }while(count($edges)===500);
+        }
+        return array_keys($visited);
+    }
+
+    private function holdAffectedLots(object $user,array $case,string $revision,string $notes): array
+    {
+        $affected=$this->affectedLots($case['root_lot_id']);$sampleLimit=200;
+        $evidence=[
+            'snapshot_graph_revision'=>(string)$case['graph_revision'],'graph_revision'=>$revision,
+            'affected_lot_ids'=>$affected,'affected_lot_count'=>count($affected),'held_lot_count'=>0,
+            'additional_lot_count'=>0,'additional_lot_ids'=>[],
+            'shipment_line_count'=>0,'additional_shipment_line_count'=>0,'additional_shipment_item_ids'=>[],
+        ];
+        foreach(array_chunk($affected,250) as $ids){
+            $original=array_column($this->db->table('recall_items')->select('lot_id')->where('recall_id',$case['id'])->whereIn('lot_id',$ids)->get()->getResultArray(),'lot_id');
+            $additional=array_values(array_diff($ids,$original));
+            $evidence['additional_lot_count']+=count($additional);
+            $evidence['additional_lot_ids']=array_merge($evidence['additional_lot_ids'],array_slice($additional,0,$sampleLimit-count($evidence['additional_lot_ids'])));
+
+            $shipments=$this->db->table('shipment_items i')->join('recall_shipments r','r.shipment_item_id=i.id AND r.recall_id='.$this->db->escape($case['id']),'left')->whereIn('i.lot_id',$ids);
+            $counts=(clone $shipments)->select('COUNT(*) AS total,COALESCE(SUM(CASE WHEN r.shipment_item_id IS NULL THEN 1 ELSE 0 END),0) AS additional',false)->get()->getRowArray();
+            $evidence['shipment_line_count']+=(int)$counts['total'];
+            $evidence['additional_shipment_line_count']+=(int)$counts['additional'];
+            $remaining=$sampleLimit-count($evidence['additional_shipment_item_ids']);
+            if($remaining>0){
+                $new=$shipments->select('i.id')->where('r.shipment_item_id',null)->orderBy('i.id')->limit($remaining)->get()->getResultArray();
+                $evidence['additional_shipment_item_ids']=array_merge($evidence['additional_shipment_item_ids'],array_map('intval',array_column($new,'id')));
+            }
+
+            $lots=$this->db->table('material_lots')->select('id,quality_status,retired_at')->where('plant_id',1)->whereIn('id',$ids)->get()->getResultArray();
+            foreach($lots as $lot){
+                if($lot['retired_at']!==null||in_array($lot['quality_status'],['held','rejected'],true))continue;
+                $this->db->table('material_lots')->where('id',$lot['id'])->update(['quality_status'=>'held']);
+                $this->db->table('quality_checks')->insert(['lot_id'=>$lot['id'],'user_id'=>$user->id,'previous_status'=>$lot['quality_status'],'new_status'=>'held','reason'=>'Recall '.$case['id'].': '.$notes]);
+                $evidence['held_lot_count']++;
+            }
+        }
+        $evidence['additional_lots_truncated']=$evidence['additional_lot_count']>count($evidence['additional_lot_ids']);
+        $evidence['additional_shipments_truncated']=$evidence['additional_shipment_line_count']>count($evidence['additional_shipment_item_ids']);
+        return $evidence;
     }
 }

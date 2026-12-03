@@ -23,14 +23,22 @@ final class Ppm extends BaseController
             return $work($user,db_connect());
         }catch(Forbidden|Conflict|DomainException|\JsonException $e){
             $status=$e instanceof Forbidden?403:($e instanceof Conflict?409:422);
-            if($json)return $this->response->setStatusCode($status)->setJSON(['message'=>$e->getMessage()]);
+            if($json)return $this->response->setStatusCode($status)->setJSON(['message'=>$e->getMessage(),'csrf'=>$this->csrfMetadata()]);
             if($post)return redirect()->back()->withInput()->with('error',$e->getMessage());
             return $this->response->setStatusCode($status)->setBody(view('ppm/error',['message'=>$e->getMessage()]));
         }catch(Throwable $e){
             log_message('error','PPMS web failure: {message}',['message'=>$e->getMessage()]);
-            if($json)return $this->response->setStatusCode(500)->setJSON(['message'=>'Unexpected server error.']);
+            if($json)return $this->response->setStatusCode(500)->setJSON(['message'=>'Unexpected server error.','csrf'=>$this->csrfMetadata()]);
             return $this->response->setStatusCode(500)->setBody(view('ppm/error',['message'=>'Unexpected server error.']));
         }
+    }
+    private function csrfMetadata(): array {return ['name'=>csrf_token(),'hash'=>csrf_hash()];}
+    public function draftToken()
+    {
+        return $this->run(function($user){
+            Access::require($user,'ppm.submit');
+            return $this->response->setJSON(['csrf'=>$this->csrfMetadata()]);
+        },true);
     }
     private function page(string $page,array $data=[]){return view('ppm/layout',$data+['page'=>$page,'user'=>auth('session')->user()]);}
     public function dashboard(){return $this->run(fn($u,$db)=>$this->page('dashboard',['metrics'=>(new QueryService($db))->dashboard($u),'analytics'=>(new QueryService($db))->analytics($u)]));}
@@ -67,7 +75,7 @@ final class Ppm extends BaseController
             $raw=$this->request->getPost('record_json');
             $data=is_string($raw)&&$raw!==''?Values::decode($raw):$this->request->getPost();
             $result=(new RecordService($db))->saveDraft($u,$data);
-            if($ajax)return $this->response->setJSON($result+['csrf'=>['name'=>csrf_token(),'hash'=>csrf_hash()]]);
+            if($ajax)return $this->response->setJSON($result+['csrf'=>$this->csrfMetadata()]);
             return redirect()->to(site_url('production/record/'.$result['id']))->with('success','Draft saved.');
         },$ajax,true);
     }

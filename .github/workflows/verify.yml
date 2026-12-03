@@ -63,6 +63,9 @@ jobs:
           php spark ppm:system-smoke
           php spark ppm:concurrency-smoke
           php spark ppm:operational-smoke
+          php spark ppm:recall-regression
+          php spark ppm:review-regression
+          php spark ppm:sync-regression
       - name: Encrypted backup and isolated restore
         env:
           MYSQL_PWD: test-root-password

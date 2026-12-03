@@ -80,8 +80,11 @@ final class SyncService
                 $after=(int)$event['id'];$resource=$this->resource($user,$event);
                 if($resource!==null){
                     $changes[]=['sequence'=>$after,'resource'=>$resource[0],'id'=>$resource[1],'action'=>$event['action'],'changed_at'=>$event['created_at']];
-                    if(in_array($event['action'],['record.submit','record.reverse','recall.hold_stock','shipment.post'],true))$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
                 }
+                // Every authorized reader can refetch plant inventory, even when the
+                // source record, shipment or recall is outside that reader's scope.
+                // Invalidate lots independently without exposing the source details.
+                if(in_array($event['action'],['record.submit','record.reverse','recall.hold_stock','shipment.post'],true))$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
             }
             $this->db->table('registered_devices')->where('id',$device)->update(['last_seen_at'=>gmdate('Y-m-d H:i:s')]);
             return ['changes'=>$changes,'next_cursor'=>$this->cursor($user,$device,$after,$scope),'has_more'=>$hasMore,'server_time'=>gmdate('c'),'mode'=>'invalidate_and_refetch','bootstrap'=>$token?null:['master_data'=>'/api/v1/master-data','templates'=>'/api/v1/templates','records'=>'/api/v1/records','lots'=>'/api/v1/lots']];

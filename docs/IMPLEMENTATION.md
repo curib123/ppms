@@ -61,11 +61,15 @@ Posting validates current stock, release/expiry status, current QA requirements,
 
 Draft updates use optimistic versions. Official non-stock amendments require a reason and current version; stock/genealogy fields and their formula or condition dependencies cannot be edited around the ledger. The server recalculates affected derived values. Reversal is a compensating transaction for eligible intact output stock, with downstream consumption, shipment, reservations and incompatible movements checked first. Reversed output lot identities are retired; original events, genealogy and audit history remain visible. Cases that cannot be safely reversed require an authorized investigation.
 
+Optional review actions also require the viewed record's current `version`. The server rejects stale reviews and stores `record_version` with each action. The pending queue follows the latest reviewed/approved/correction-requested decision on that version; notes and intermediate evaluations/checks do not clear a correction request. An amendment returns the record to the pending queue. Historical reviews without a recorded version remain visible as history but do not approve current content. Apply migrations with `php spark migrate --all` before deploying this contract change; existing API review clients must send `version`.
+
 ## Quality, administration, distribution and traceability
 
 - **Quality:** publish immutable, effective specification revisions with numeric limits or accepted choices; inspections bind to their exact specification revision. Failed checks hold material. Corrective actions move through assigned, resolved and independently verified stages; open actions block release/consumption. Verifying an action does not automatically release a lot. Manufacturing limits and shelf-life policies must be configured from authorized sources.
 - **Administration:** create and maintain users, department assignments and controlled role groups; deactivate accounts and archive master data through version-checked operations. Historical references are retained, active selectors exclude archived items, and protection prevents removal of the last administrator. Dedicated permissions distinguish evaluation, checking and approval.
 - **Inventory and distribution:** location balances, immutable movements, transfers, reservations, wastage, authorized adjustments, multi-line shipments and reconciliation. Recall investigations preserve descendant/customer snapshots, case history and explicit hold/follow-up actions. The application does not send customer communications automatically.
+
+A recall hold traverses the current descendant graph under the plant lock and holds all eligible affected lots, including lots created since the original investigation. The original lot/shipment snapshot stays unchanged. Each hold records its graph revision, affected membership, changed-lot count, and exact additional-lot/shipment counts; additional ID samples are limited to 200, while the complete affected-lot set retains the existing 100,000-lot traversal limit. The recall screen identifies scope added since the snapshot so QA can investigate newly affected distribution before recording containment.
 - **Genealogy:** iterative breadth-first traversal with a visited set, bounded node/edge pages, forward/backward traces and Kahn cycle auditing. Default pages contain 100 nodes, with a 500-node maximum. Opaque trace cursors bind to user and graph revision, expire and may only be advanced once; restart after invalidation.
 
 ## Reporting and exports
@@ -109,6 +113,8 @@ A draft payload includes `id` (optional on first save), `operation_id`, `form_ve
 
 Use the actual published template's IDs, fields and required values, and a fresh UUID `operation_id` for a mutation. Submission supplies the current draft `version` and a fresh operation ID. Repeating the same operation ID with identical content returns the original result; different content is rejected. Draft saving and official submission are separate requests. Optional review is not a prerequisite.
 
+All review POST routes, including approve/reject aliases, require `version`, `position` and `remarks`, plus the applicable action. Read the current record before reviewing it; a stale review returns HTTP 409 without appending history.
+
 Device synchronization is a **permission-scoped invalidation/refetch feed**, not a full offline application:
 
 1. Register a UUID device with `POST sync/devices`. Revocation disables synchronization for that device and removes its cursors. Independent REST tokens remain separate; revoke those tokens or suspend the account when all API access must end.
@@ -117,7 +123,11 @@ Device synchronization is a **permission-scoped invalidation/refetch feed**, not
 4. `POST sync/push` accepts `device_id` and at most 50 ordered `save_draft`/`submit` operations, each with its UUID operation ID and payload. Each operation is atomic; processing stops at the first rejection. Preserve dependency order in a client queue.
 5. Conflict acknowledgment records a reason; it does not overwrite official data. Device/conflict management is available in the web interface and API.
 
+Inventory refresh notifications are independent of visibility of the triggering production record, shipment or recall. A user authorized to read plant lots receives a generic `lots/*` refresh for those stock/quality changes, while restricted source identifiers and details remain hidden.
+
 Browser local draft recovery is implemented separately. No Flutter client, mobile SQLite database or background mobile outbox is provided. Run `php spark ppm:maintenance` periodically to remove expired trace and sync cursors.
+
+Web autosave returns refreshed CSRF metadata on handled errors as well as successful saves. A definite validation rejection releases its old pending payload so corrected input can use a new operation. An unknown network/server outcome retains the exact operation and payload for idempotent reconciliation before newer edits are saved. The authenticated `GET /production/draft-token` endpoint refreshes the editor's current token without changing production data; automatic retries and native Save/Submit use it when needed. Local edits remain recoverable while a request is unresolved.
 
 ## Verification commands
 
@@ -133,7 +143,10 @@ Run smoke commands only with `PPMS_INTEGRATION_TEST=1` against a disposable migr
 | `php spark ppm:system-smoke` | Device lifecycle, scoped synchronization/conflicts and administration behavior. |
 | `php spark ppm:concurrency-smoke` | Concurrent stock consumption without overspending. |
 | `php spark ppm:operational-smoke` | Report date boundaries, stock reconciliation, material-safe yield, QA/review history, scope and XLSX/PDF signatures. |
-| `npm run test:browser` | Chromium workflows, visual builder/document entry, navigation, dark/light mode, QA/admin, permissions and report interactions. |
+| `php spark ppm:recall-regression` | Interleaved descendants/shipments, live holds, immutable investigation snapshots, bounded evidence, rollback and rejected use of held stock. |
+| `php spark ppm:review-regression` | Current-version review decisions, correction reopening, amendments/stale pages, legacy history, roles and independent posting/QA. |
+| `php spark ppm:sync-regression` | Real personnel/warehouse roles, shipment and other-department stock changes, recall holds, private event filtering and cursor advancement. |
+| `npm run test:browser` | Chromium workflows, visual builder/document entry, navigation, dark/light mode, QA/admin, permissions, reports, rejected autosave recovery, lost committed responses and stale-token Save/Submit. |
 
 Install Chromium with `npx playwright install chromium`. Follow [.github/workflows/verify.yml](../.github/workflows/verify.yml) for disposable test users, `ppm:browser-fixture`, the browser password environment variable and the automated backup/restore check. Never use CI credentials or fixture commands in a real plant database. See [ACCEPTANCE.md](ACCEPTANCE.md) for measured outcomes; test existence alone does not mean a test has passed.
 

@@ -39,7 +39,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const version=()=>Number(named('version').value);
     const base=(document.body.dataset.site||'').replace(/\/$/,'');
     const localPrefix='ppms:draft:'+form.dataset.user+':'+named('form_version_id').value+':';
-    let storageKey=localPrefix+(version()===0?'new':id()),dirty=false,timer=null,saving=null,blocked=false,nativeSubmit=false,officialSubmit=false,leaving=false,pendingRequest=null;
+    let storageKey=localPrefix+(version()===0?'new':id()),dirty=false,timer=null,saving=null,blocked=false,nativeSubmit=false,officialSubmit=false,leaving=false,pendingRequest=null,needsCsrfRefresh=false;
     const tokenInput=()=>Array.from(form.querySelectorAll('input[type="hidden"]')).find(el=>!['id','version','form_version_id','operation_id','record_json'].includes(el.name));
     const notify=(message,error=false)=>{status.textContent=message;status.classList.toggle('text-danger',error);};
     const tableBody=key=>Array.from(form.querySelectorAll('[data-table-rows]')).find(e=>e.dataset.tableRows===key);
@@ -106,7 +106,17 @@ document.addEventListener('DOMContentLoaded',()=>{
         document.querySelectorAll('[data-summary]').forEach(el=>el.textContent=preview.summary?.[el.dataset.summary]??'—');conditionalVisibility();
     }
     function updateCsrf(csrf){
-        if(!csrf?.name||!csrf?.hash)return;const prior=tokenInput();if(prior){const old=prior.name;document.querySelectorAll('input[type="hidden"]').forEach(input=>{if(input.name===old){input.name=csrf.name;input.value=csrf.hash;}});}
+        if(!csrf?.name||!csrf?.hash)return false;const prior=tokenInput();if(prior){const old=prior.name;document.querySelectorAll('input[type="hidden"]').forEach(input=>{if(input.name===old){input.name=csrf.name;input.value=csrf.hash;}});}
+        return !!prior;
+    }
+    async function refreshCsrf(){
+        const response=await fetch(base+'/production/draft-token',{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
+        const body=await response.json().catch(()=>null);
+        if(response.redirected||!response.ok||!updateCsrf(body?.csrf)){
+            if(response.redirected||[401,403].includes(response.status))blocked=true;
+            throw new Error(blocked?'Your session or access changed. Sign in again before saving.':'Could not refresh the save token. Retry when the connection is available.');
+        }
+        needsCsrfRefresh=false;
     }
     function saveAutomatically(){
         if(saving)return saving;if(blocked||!dirty)return Promise.resolve(!blocked);
@@ -116,10 +126,26 @@ document.addEventListener('DOMContentLoaded',()=>{
         const request=pendingRequest;notify('Saving draft…');
         saving=(async()=>{
             try{
-                const data=new URLSearchParams({record_json:JSON.stringify(request.payload)}),csrf=tokenInput();if(csrf)data.set(csrf.name,csrf.value);
-                const response=await fetch(form.action,{method:'POST',credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:data});
-                const body=await response.json();updateCsrf(body.csrf);const result=body.data||body;
-                if(!response.ok||!result.id||!result.version){if(response.status===409||response.status===401||response.status===403)blocked=true;throw new Error(body.message||body.error||result.message||'The server could not save this draft.');}
+                // An unknown outcome may already have committed and rotated the token.
+                // Retry its exact operation before saving any newer input.
+                if(needsCsrfRefresh||request.attempted)await refreshCsrf();
+                request.attempted=true;let response,body;
+                for(let attempt=0;attempt<2;attempt++){
+                    const data=new URLSearchParams({record_json:JSON.stringify(request.payload)}),csrf=tokenInput();if(csrf)data.set(csrf.name,csrf.value);
+                    needsCsrfRefresh=true;
+                    response=await fetch(form.action,{method:'POST',credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:data});
+                    body=await response.json().catch(()=>null);needsCsrfRefresh=!updateCsrf(body?.csrf);
+                    // Another tab can rotate the session token. Refresh once, retaining
+                    // the same operation ID, without bypassing authorization checks.
+                    if(response.status===403&&attempt===0){await refreshCsrf();continue;}
+                    break;
+                }
+                const result=body?.data||body;
+                if(response.redirected||!response.ok||!result?.id||!result?.version){
+                    if([400,413,422].includes(response.status))pendingRequest=null;
+                    if(response.redirected||[401,403,409].includes(response.status))blocked=true;
+                    throw new Error(body?.message||body?.error||'The server could not save this draft.');
+                }
                 named('version').value=String(result.version);named('operation_id').value=uuid();submitForm.elements.namedItem('version').value=String(result.version);submitForm.querySelector('button').disabled=false;
                 pendingRequest=null;dirty=snapshot(collect())!==request.snapshot;
                 if(!dirty){try{localStorage.removeItem(storageKey);}catch{}notify('Draft saved · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));updatePreview(result.preview);}
@@ -137,6 +163,10 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(saving&&!(await saving))return;
         if(blocked){notify('Resolve the server conflict before saving this draft.',true);return;}
         if(pendingRequest&&!(await saveAutomatically()))return;
+        try{await refreshCsrf();}catch(error){persist();notify(error.message,true);return;}
+        if(saving&&!(await saving))return;
+        if(blocked||pendingRequest){notify('Wait for the pending save to finish before saving again.',true);return;}
+        clearTimeout(timer);
         persist();const payload=collect();payload.operation_id=uuid();const input=document.createElement('input');input.type='hidden';input.name='record_json';input.value=JSON.stringify(payload);form.append(input);
         const csrf=tokenInput();Array.from(form.elements).forEach(element=>{if(element.name&&element!==input&&element!==csrf)element.disabled=true;});
         nativeSubmit=true;leaving=true;form.submit();
@@ -148,6 +178,9 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(dirty){notify('Finish editing and wait for the draft to save before submitting.',true);return;}
         if(blocked||version()<1){notify('Save this draft before submitting.',true);return;}
         if(!confirm('Submit this saved record as official production data?'))return;
+        try{await refreshCsrf();}catch(error){persist();notify(error.message,true);return;}
+        if(saving||dirty||blocked){notify('Finish editing and wait for the draft to save before submitting.',true);return;}
+        clearTimeout(timer);
         submitForm.elements.namedItem('version').value=String(version());officialSubmit=true;leaving=true;
         // The original submit event is still being dispatched on the synchronous path.
         // requestSubmit() re-enters that dispatch and can be ignored by the browser.

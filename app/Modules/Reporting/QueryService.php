@@ -139,9 +139,13 @@ final class QueryService
     public function reviews(object $user,array $params): array
     {
         Access::require($user,'ppm.review');
-        $q=$this->records($user)->select("(SELECT a.action FROM review_actions a WHERE a.record_id=r.id ORDER BY a.id DESC LIMIT 1) AS review_status",false)->where('r.status','submitted')->where('r.reversed_at',null)->where('v.review_enabled',1);
+        // Only a decision on the current record version can complete its optional
+        // review. Notes and intermediate checks do not clear a correction request.
+        $decision="(SELECT a.action FROM review_actions a WHERE a.record_id=r.id AND a.record_version=r.version AND a.action IN ('reviewed','approved','correction_requested') ORDER BY a.id DESC LIMIT 1)";
+        $progress="(SELECT a.action FROM review_actions a WHERE a.record_id=r.id AND a.record_version=r.version AND a.action IN ('evaluated','checked') ORDER BY a.id DESC LIMIT 1)";
+        $q=$this->records($user)->select("COALESCE($decision,$progress) AS review_status",false)->where('r.status','submitted')->where('r.reversed_at',null)->where('v.review_enabled',1);
         $total=(clone $q)->countAllResults();
-        if(($params['status']??'pending')==='pending')$q->where("NOT EXISTS (SELECT 1 FROM review_actions a WHERE a.record_id=r.id AND a.action IN ('reviewed','approved'))",null,false);
+        if(($params['status']??'pending')==='pending')$q->where("COALESCE($decision,'') NOT IN ('reviewed','approved')",null,false);
         $search=mb_substr((string)($params['search']['value']??''),0,100);
         if($search!=='')$q->groupStart()->like('t.title',$search)->orLike('t.document_number',$search)->orLike('r.production_date',$search)->groupEnd();
         $filtered=(clone $q)->countAllResults();

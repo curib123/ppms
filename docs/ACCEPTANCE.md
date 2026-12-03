@@ -1,5 +1,11 @@
 # PPMS v1.2 acceptance and verification log
 
+## December 3 audit corrections
+
+The follow-up implements four source-review findings: live recall containment after interleaved production, version-bound review decisions and reopened queues, authorized inventory invalidations across restricted source events, and autosave recovery after rejected or uncertain requests. The workflow now requires `ppm:recall-regression`, `ppm:review-regression`, `ppm:sync-regression` and three additional browser scenarios. Verification of these additions is pending the follow-up CI run; the earlier results below describe the baseline delivery.
+
+The review migration preserves historical actions with a nullable `record_version`; unknown historical approvals no longer satisfy the current-version queue. Review API callers must include the current record version. These corrections do not change immediate official posting or independent material QA gates.
+
 ## Verified software implementation
 
 Runtime commit: [`dfa9eea764768a405563bf99a733ad3e9a036761`](https://github.com/curib123/ppms/commit/dfa9eea764768a405563bf99a733ad3e9a036761).

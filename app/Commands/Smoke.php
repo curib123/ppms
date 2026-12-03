@@ -64,7 +64,7 @@ final class Smoke extends BaseCommand
             $bLot=$lotId($prefix.'B');$cLot=$lotId($prefix.'C');
             $this->check(bccomp($balance($root),'5',6)===0,'Balance not reconciled.');
             $this->check($db->table('review_actions')->where('record_id',$b['id'])->countAllResults()===0,'Unexpected required review.');
-            $quality->review($actor,$b['id'],['action'=>'checked','position'=>'Test supervisor','remarks'=>'Optional follow-up']);
+            $quality->review($actor,$b['id'],['version'=>$b['version'],'action'=>'checked','position'=>'Test supervisor','remarks'=>'Optional follow-up']);
             $this->check($records->get($actor,$b['id'])['status']==='submitted','Review mutated submission status.');
             $c=$submit($create($finish,[['source'=>$bLot,'qty'=>'1','code'=>$prefix.'D']]));
             $dLot=$lotId($prefix.'D');

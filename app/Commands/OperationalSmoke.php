@@ -58,10 +58,10 @@ final class OperationalSmoke extends BaseCommand
                     'outputs'=>[['material_id'=>$kg,'quantity_field'=>'out','code_field'=>'code','release_policy'=>'released'],['material_id'=>$pcs,'quantity_field'=>'pieces','release_policy'=>'released']]]]);
             $production=$records->saveDraft($admin,['id'=>Values::uuid(),'operation_id'=>Values::uuid(),'form_version_id'=>$transform,'production_date'=>'2026-12-02','header'=>[],
                 'rows'=>[['lot'=>$source['id'],'qty'=>'3','out'=>'2','pieces'=>'1','code'=>$prefix.'_output']]]);
-            $records->submit($admin,$production['id'],['version'=>$production['version'],'operation_id'=>Values::uuid()]);
+            $production=$records->submit($admin,$production['id'],['version'=>$production['version'],'operation_id'=>Values::uuid()]);
             $event=$db->table('production_events')->where('record_id',$production['id'])->get()->getRowArray();
             $db->table('stock_ledger')->where('event_id',$event['id'])->update(['created_at'=>'2026-12-02 01:00:00']);
-            (new FollowupService($db))->review($admin,$production['id'],['action'=>'reviewed','position'=>'Report acceptance reviewer','remarks'=>'Review activity date boundary verified.']);
+            (new FollowupService($db))->review($admin,$production['id'],['version'=>$production['version'],'action'=>'reviewed','position'=>'Report acceptance reviewer','remarks'=>'Review activity date boundary verified.']);
             $db->table('review_actions')->where('record_id',$production['id'])->update(['created_at'=>'2026-12-01 16:00:00']);
 
             $service=new OperationalReportService($db);$range=OperationalReportService::dateRange('2026-12-02','2026-12-02');

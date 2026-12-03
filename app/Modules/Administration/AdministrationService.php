@@ -60,6 +60,9 @@ final class AdministrationService
             $willAdmin=$clean['enabled'] && in_array('admin',$clean['groups'],true);
             if ((int)$actor->id===$id && !$willAdmin) throw new Conflict('Keep your own administrator access. Ask another administrator to change your role or disable this account.');
             if ($account->inGroup('admin') && !$willAdmin && $this->otherActiveAdministrators($id)===0) throw new Conflict('At least one active administrator must remain.');
+            // A legacy bcrypt credential can also match a shorter supplied prefix.
+            // A requested reset must change the effective secret before any mutation.
+            if ($clean['password']!=='' && service('passwords')->verify($clean['password'],(string)$account->password_hash)) throw new DomainException('The new password matches the current password. Choose a different password, or leave it blank to keep the current password.');
             $oldGroups=$account->getGroups();
             $oldDepartments=array_map('intval',array_column($this->db->table('department_members')->where('user_id',$id)->get()->getResultArray(),'department_id'));
             $account->username=$clean['username']; $account->email=$clean['email'];
@@ -85,8 +88,7 @@ final class AdministrationService
         if (!preg_match('/^[A-Za-z0-9_.-]{3,30}$/D',$username)) throw new DomainException('Use 3–30 letters, numbers, dots, dashes or underscores for the username.');
         $email=Values::text($data['email']??null,254);
         if (!filter_var($email,FILTER_VALIDATE_EMAIL)) throw new DomainException('Enter a valid email address.');
-        $password=$data['password']??'';
-        if (!is_string($password) || (($creating || $password!=='') && (strlen($password)<12 || strlen($password)>256))) throw new DomainException('Passwords must contain 12–256 characters.');
+        $password=PasswordPolicy::validate($data['password']??'',!$creating);
         $groups=$data['groups']??[];
         if (!is_array($groups) || !array_is_list($groups) || !$groups || count($groups)>count(config('AuthGroups')->groups)) throw new DomainException('Select at least one role.');
         foreach ($groups as $group) if (!is_string($group) || !isset(config('AuthGroups')->groups[$group])) throw new DomainException('Unknown role.');

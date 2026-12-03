@@ -87,7 +87,20 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     const comparable=values=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>!fields.get(key)?.formula).map(([key,value])=>[key,normalizeValue(value)]));
     const snapshot=payload=>JSON.stringify({production_date:payload.production_date,header:comparable(payload.header),tables:Object.fromEntries(Object.entries(payload.tables||{}).map(([key,rows])=>[key,rows.map(comparable)]))});
-    function persist(){try{localStorage.setItem(storageKey,JSON.stringify({saved_at:new Date().toISOString(),data:collect()}));}catch{notify('Local draft storage is unavailable. Save to the server before leaving.',true);}}
+    function persist(){
+        try{
+            const saved={saved_at:new Date().toISOString(),data:collect()};
+            if(pendingRequest)saved.pending_request=pendingRequest.payload;
+            localStorage.setItem(storageKey,JSON.stringify(saved));
+        }catch{notify('Local draft storage is unavailable. Save to the server before leaving.',true);}
+    }
+    function pendingFrom(saved){
+        const payload=saved?.pending_request;
+        if(!payload||payload.id!==saved.data?.id||String(payload.form_version_id)!==named('form_version_id').value
+            ||!Number.isInteger(payload.version)||payload.version<0||typeof payload.operation_id!=='string'
+            ||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(payload.operation_id))return null;
+        try{return {payload,snapshot:snapshot(payload),attempted:true};}catch{return null;}
+    }
     function markDirty(){if(leaving)return;dirty=true;conditionalVisibility();persist();clearTimeout(timer);if(!blocked){notify('Draft changed · saving shortly');timer=setTimeout(()=>saveAutomatically(),3000);}}
     form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
     form.addEventListener('click',event=>{
@@ -123,7 +136,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         clearTimeout(timer);const current=collect();
         if(!current.production_date){notify('Choose a production date to save the draft.',true);return Promise.resolve(false);}
         if(!pendingRequest){current.operation_id=uuid();pendingRequest={payload:current,snapshot:snapshot(current)};}
-        const request=pendingRequest;notify('Saving draft…');
+        // Retain the exact operation before sending it, including a tab/browser crash.
+        const request=pendingRequest;persist();notify('Saving draft…');
         saving=(async()=>{
             try{
                 // An unknown outcome may already have committed and rotated the token.
@@ -146,8 +160,12 @@ document.addEventListener('DOMContentLoaded',()=>{
                     if(response.redirected||[401,403,409].includes(response.status))blocked=true;
                     throw new Error(body?.message||body?.error||'The server could not save this draft.');
                 }
-                named('version').value=String(result.version);named('operation_id').value=uuid();submitForm.elements.namedItem('version').value=String(result.version);submitForm.querySelector('button').disabled=false;
-                pendingRequest=null;dirty=snapshot(collect())!==request.snapshot;
+                if(result.id!==request.payload.id||id()!==request.payload.id){blocked=true;throw new Error('The save response belongs to another draft. Reload before continuing.');}
+                const loadedVersion=version();
+                named('version').value=String(Math.max(loadedVersion,Number(result.version)));named('operation_id').value=uuid();submitForm.elements.namedItem('version').value=String(version());submitForm.querySelector('button').disabled=false;
+                // A restored receipt may precede the server version loaded on this page.
+                // Keep that version and save the explicitly restored edits against it.
+                pendingRequest=null;dirty=Number(result.version)<loadedVersion||snapshot(collect())!==request.snapshot;
                 if(!dirty){try{localStorage.removeItem(storageKey);}catch{}notify('Draft saved · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));updatePreview(result.preview);}
                 else persist();
                 if(storageKey.endsWith(':new')){const old=storageKey;storageKey=localPrefix+id();try{localStorage.removeItem(old);}catch{}if(dirty)persist();history.replaceState(null,'',base+'/production/record/'+encodeURIComponent(id()));}
@@ -167,7 +185,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(saving&&!(await saving))return;
         if(blocked||pendingRequest){notify('Wait for the pending save to finish before saving again.',true);return;}
         clearTimeout(timer);
-        persist();const payload=collect();payload.operation_id=uuid();const input=document.createElement('input');input.type='hidden';input.name='record_json';input.value=JSON.stringify(payload);form.append(input);
+        const payload=collect();payload.operation_id=uuid();pendingRequest={payload,snapshot:snapshot(payload),attempted:true};persist();
+        const input=document.createElement('input');input.type='hidden';input.name='record_json';input.value=JSON.stringify(payload);form.append(input);
         const csrf=tokenInput();Array.from(form.elements).forEach(element=>{if(element.name&&element!==input&&element!==csrf)element.disabled=true;});
         nativeSubmit=true;leaving=true;form.submit();
     });
@@ -187,10 +206,18 @@ document.addEventListener('DOMContentLoaded',()=>{
         HTMLFormElement.prototype.submit.call(submitForm);
     });
     let saved=null;
-    try{saved=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{}
+    try{
+        saved=JSON.parse(localStorage.getItem(storageKey)||'null');
+        // A native first save redirects before this page can move the new-draft key.
+        if(!saved&&version()>0){
+            const oldKey=localPrefix+'new',prior=JSON.parse(localStorage.getItem(oldKey)||'null');
+            if(prior?.data?.id===id()){saved=prior;localStorage.setItem(storageKey,JSON.stringify(prior));localStorage.removeItem(oldKey);}
+        }
+    }catch{}
     let staleLocal=false;
-    if(saved?.data&&String(saved.data.form_version_id)===named('form_version_id').value){
-        if(snapshot(saved.data)===snapshot(collect())){try{localStorage.removeItem(storageKey);}catch{}saved=null;}
+    if(saved?.data&&String(saved.data.form_version_id)===named('form_version_id').value&&(version()===0||saved.data.id===id())){
+        const pending=pendingFrom(saved),confirmed=version()>0&&(!pending||pending.payload.version<version());
+        if((!pending||confirmed)&&snapshot(saved.data)===snapshot(collect())){try{localStorage.removeItem(storageKey);}catch{}saved=null;}
         else{
             staleLocal=Number(saved.data.version)<version();recovery.classList.remove('d-none');
             recovery.querySelector('span').textContent=(staleLocal?'The server has a newer draft. Compare your unsynced changes before restoring. ':'A local draft is available. ')+new Date(saved.saved_at).toLocaleString();
@@ -206,9 +233,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     recovery.querySelector('[data-restore-draft]').addEventListener('click',()=>{
         if(!saved?.data)return;
+        if(saving){notify('Wait for the current save to finish before restoring a local draft.',true);return;}
+        if(version()>0&&saved.data.id!==id()){notify('This page now contains another saved draft. Open the original draft before restoring its local values.',true);return;}
         if(staleLocal&&!confirm('Replace the current entry form with your local values? Review the differences first. The next save will still check for newer server changes.'))return;
         const data=saved.data;
         if(version()===0){named('id').value=data.id;named('version').value=String(data.version||0);submitForm.action=base+'/production/submit/'+encodeURIComponent(data.id);}
+        pendingRequest=pendingFrom(saved);
         named('production_date').value=data.production_date||'';
         form.querySelectorAll('[name^="header["][data-field]').forEach(input=>setValue(input,data.header?.[input.dataset.field]));
         tables.forEach(table=>{const body=tableBody(table.key);body.querySelectorAll('select').forEach(s=>s.tomselect?.destroy());body.replaceChildren();const values=data.tables?.[table.key]||(table.key==='main'?data.rows:[])||[];values.forEach(row=>addRow(table.key,row));});

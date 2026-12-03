@@ -1,5 +1,13 @@
 # PPMS v1.2 acceptance and verification log
 
+## December 3 re-audit corrections
+
+The second correction pass addresses complete amendment history after normalization, password byte limits and effective-password reset checks, report source-response ordering, draft recovery across reloads, preservation of rejected builder input, and personnel reference invalidations. It adds `ppm:amendment-regression` and `ppm:password-regression`, extends `ppm:sync-regression`, and expands browser acceptance from 10 to 18 scenarios.
+
+The browser additions exercise lost automatic/native draft responses across reload, older operation receipts, cross-record recovery guards, real template/report validation errors with retained edits, safely displayed malformed configuration, out-of-order report source responses and consistent multi-source aggregation. Verification of this follow-up is pending; prior runs below remain the evidence for the earlier revisions.
+
+These changes add no database migration. New credentials follow the configured hasher's byte limit (72 UTF-8 bytes with the shipped bcrypt configuration); a replacement equivalent to the existing password is rejected before any account mutation. Existing login verification remains compatible. Immediate official posting, optional document review, material QA and manufacturing acceptance requirements remain independent.
+
 ## December 3 audit corrections
 
 The follow-up implements four source-review findings: live recall containment after interleaved production, version-bound review decisions and reopened queues, authorized inventory invalidations across restricted source events, and autosave recovery after rejected or uncertain requests.

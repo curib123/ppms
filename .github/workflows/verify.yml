@@ -65,6 +65,8 @@ jobs:
           php spark ppm:operational-smoke
           php spark ppm:recall-regression
           php spark ppm:review-regression
+          php spark ppm:amendment-regression
+          php spark ppm:password-regression
           php spark ppm:sync-regression
       - name: Encrypted backup and isolated restore
         env:

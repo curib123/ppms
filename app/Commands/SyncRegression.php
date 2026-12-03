@@ -15,7 +15,7 @@ final class SyncRegression extends BaseCommand
 {
     protected $group='PPMS';
     protected $name='ppm:sync-regression';
-    protected $description='Verify inventory synchronization across restricted production, shipment and recall events.';
+    protected $description='Verify inventory and personnel synchronization without exposing restricted event details.';
 
     private function check(bool $ok,string $message): void
     {
@@ -35,10 +35,24 @@ final class SyncRegression extends BaseCommand
 
     private function inventoryRefresh(array $changes,string $message): void
     {
-        $this->check(count($changes)===1,$message.': expected one inventory invalidation.');
+        $this->refresh($changes,'lots',$message);
+    }
+
+    private function refresh(array $changes,string $resource,string $message): void
+    {
+        $this->check(count($changes)===1,$message.': expected one resource invalidation.');
         $change=$changes[0];
-        $this->check($change['resource']==='lots' && $change['id']==='*' && $change['action']==='refresh',$message.': restricted event details leaked.');
+        $this->check($change['resource']===$resource && $change['id']==='*' && $change['action']==='refresh',$message.': restricted event details leaked.');
         $this->check(array_keys($change)===['sequence','resource','id','action','changed_at'] && $change['sequence']>0,$message.': unexpected invalidation payload.');
+    }
+
+    private function provision(string $email,string $username,string $password): void
+    {
+        $environment=getenv();$environment['PPMS_USER_PASSWORD']=$password;$pipes=[];
+        $process=proc_open([PHP_BINARY,ROOTPATH.'spark','ppm:user',$email,$username,'auditor'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,ROOTPATH,$environment);
+        if(!is_resource($process))throw new \RuntimeException('Could not start the personnel provisioning regression.');
+        fclose($pipes[0]);$output=stream_get_contents($pipes[1]).stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
+        $this->check(proc_close($process)===EXIT_SUCCESS,'Personnel provisioning failed: '.$output);
     }
 
     private function lot(QueryService $queries,object $user,string $id): array
@@ -121,7 +135,34 @@ final class SyncRegression extends BaseCommand
             $this->inventoryRefresh($this->changes($sync,$personnel,$personnelDevice,$personnelCursor),'Recall hold to personnel');
             $this->check($this->lot($queries,$warehouse,$root)['quality_status']==='held' && $this->lot($queries,$warehouse,$child)['quality_status']==='held','Warehouse inventory refetch missed recall holds.');
             $this->check($this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor)===[] && $this->changes($sync,$personnel,$personnelDevice,$personnelCursor)===[],'Recall cursors did not advance.');
-            CLI::write('Restricted-role synchronization passed: shipment quantities, other-department production, recall holds, cursor advancement and private event filtering.','green');
+
+            // Another account changes the personnel reference list without changing
+            // either observer's own permissions or cursor scope.
+            $referenceData=['username'=>$prefix.'_reference','email'=>$prefix.'_reference@example.test','password'=>$password,'groups'=>['auditor'],'department_ids'=>[],'enabled'=>true];
+            $created=$administration->createUser($admin,$referenceData);$referenceId=(int)$created['id'];$referenceVersion=$created['version'];
+            $assertReference=function(bool $present,?string $name,string $context)use($sync,$personnel,$personnelDevice,&$personnelCursor,$warehouse,$warehouseDevice,&$warehouseCursor,$queries,&$referenceId){
+                $this->refresh($this->changes($sync,$personnel,$personnelDevice,$personnelCursor),'master-data',$context.' to personnel');
+                $this->refresh($this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor),'master-data',$context.' to warehouse');
+                $references=array_column($queries->references($personnel)['personnel'],'name','id');
+                $this->check(array_key_exists($referenceId,$references)===$present && (!$present || $references[$referenceId]===$name),$context.': personnel refetch is stale.');
+                $this->check($this->changes($sync,$personnel,$personnelDevice,$personnelCursor)===[] && $this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor)===[],$context.': cursor did not advance.');
+            };
+            $assertReference(true,$referenceData['username'],'Account creation');
+            foreach([
+                ['username'=>$prefix.'_renamed','enabled'=>true,'label'=>'Account rename'],
+                ['username'=>$prefix.'_renamed','enabled'=>false,'label'=>'Account suspension'],
+                ['username'=>$prefix.'_renamed','enabled'=>true,'label'=>'Account re-enabling'],
+            ] as $change){
+                $referenceData['username']=$change['username'];$referenceData['enabled']=$change['enabled'];
+                $updated=$administration->updateUser($admin,$referenceId,array_replace($referenceData,['password'=>'','version'=>$referenceVersion,'reason'=>'Private administrative reason omitted from synchronization.']));
+                $referenceVersion=$updated['version'];
+                $assertReference($change['enabled'],$change['enabled']?$change['username']:null,$change['label']);
+            }
+            $cliName=$prefix.'_cli_reference';$cliEmail=$cliName.'@example.test';
+            $this->provision($cliEmail,$cliName,$password);
+            $referenceId=(int)$users->findByCredentials(['email'=>$cliEmail])->id;
+            $assertReference(true,$cliName,'CLI account provisioning');
+            CLI::write('Restricted-role synchronization passed: inventory changes, personnel create/rename/suspend/re-enable/provision, cursor advancement and private event filtering.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){
             CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;

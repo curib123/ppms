@@ -57,5 +57,15 @@ reject(fn () => PaperLayout::placeRows($paper, $tables, [array_replace($wic, ['w
 $checkedRows = array_map(static fn ($row) => Schema::values($tables[$row['_table']]['columns'], $row, null) + ['_table'=>$row['_table']], $positioned);
 $eggYolkTotals = Schema::summarize($eggYolk['summary'], $checkedRows);
 verify($eggYolkTotals === ['total_chilled'=>'2.500000', 'total_frozen'=>'3.250000'], 'Paper checkmarks must route the quantities to the right totals.');
+$customEggYolk = $eggYolk;
+$customEggYolk['tables'][0]['columns'][] = ['key'=>'batch_note', 'label'=>'Batch note', 'type'=>'text'];
+$customEggYolk['paper_columns'] = ['ric'=>['batch_note', 'qty', 'time']];
+$customEggYolk = Schema::definition($customEggYolk);
+$customPaper = PaperLayout::resolve($paper, $customEggYolk);
+verify(array_slice(array_column($customPaper['pages'][0]['columns'], 'field'), 0, 3) === ['batch_note', 'qty', 'time'], 'New columns must appear in the selected paper order.');
+verify(array_slice(array_column($customEggYolk['tables'][0]['columns'], 'key'), 0, 4) === ['ric_line', 'batch_note', 'qty', 'time'], 'PPMS must use the same underlying field order.');
+verify($customPaper['pages'][0]['draw_grid'] && !$customPaper['pages'][1]['draw_grid'], 'Only the edited sheet should redraw its grid.');
+verify(PaperLayout::placeRows($customPaper, array_column($customEggYolk['tables'], null, 'key'), [['_table'=>'ric','ric_line'=>'5','batch_note'=>'Measured']])[0]['batch_note'] === 'Measured', 'An added field must participate in personnel entry.');
+reject(fn () => Schema::definition(array_replace($customEggYolk, ['paper_columns'=>['ric'=>['qty','qty']]])));
 reject(fn () => Schema::definition(array_replace($eggYolk, ['paper_layout'=>'../source-forms'])));
 echo "Form schema, decimal formula, conditions, scoped summaries and amendment protections passed.\n";

@@ -1940,7 +1940,7 @@
           "formula": "SUM(ric.frozen) + SUM(wic.wic_frozen)"
         }
       ],
-      "paper_layout": "ppm-003-r004",
+      "paper_layout": "ppm-003-paper",
       "source": {
         "file": "Production Process Monitoring - Eggyolk.docx",
         "sha256": "c97d4b00ba4c47f7011ee84408b8888fbee69f0ccd6e7d9acaa987c8c87365f5",

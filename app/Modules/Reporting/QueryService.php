@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace App\Modules\Reporting;
-use App\Modules\Core\{Access,Values};
+use App\Modules\Core\{Access,Values,Conflict};
 use DomainException;
 
 final class QueryService
@@ -20,7 +20,7 @@ final class QueryService
         if(!$user->can('ppm.configure'))$q->groupStart()->where('r.status','submitted')->orWhere('r.user_id',$user->id)->groupEnd();
         return $q;
     }
-    public function templates(object $user,bool $all=false): array
+    private function templateQuery(object $user,bool $all=false)
     {
         Access::require($user,'ppm.read');
         $q=$this->db->table('form_versions v')->select('v.id,v.revision,v.status,v.review_enabled,t.title,t.template_key,t.document_number,t.department_id,d.name AS department')
@@ -30,7 +30,27 @@ final class QueryService
             $q->where(['v.status'=>'published','t.active'=>1])
                 ->where('v.revision = (SELECT MAX(v2.revision) FROM form_versions v2 WHERE v2.template_id=v.template_id AND v2.status="published")',null,false);
         }
-        return $q->orderBy('t.document_number')->orderBy('v.revision','DESC')->limit(1000)->get()->getResultArray();
+        return $q->orderBy('t.document_number')->orderBy('v.revision','DESC')->orderBy('v.id');
+    }
+    public function templates(object $user,bool $all=false,bool $strict=false): array
+    {
+        $rows=$this->templateQuery($user,$all)->limit(1001)->get()->getResultArray();
+        if($strict&&count($rows)>1000)throw new Conflict('Template list exceeds the unpaged limit. Supply page and limit.');
+        return array_slice($rows,0,1000);
+    }
+    public function templatePage(object $user,array $params): array
+    {
+        return $this->page($this->templateQuery($user),$params);
+    }
+    /** Explicit bounded pagination with a stable sort and completeness metadata. */
+    private function page($q,array $params): array
+    {
+        $limit=filter_var($params['limit']??100,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>500]]);
+        $page=filter_var($params['page']??1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>1000000]]);
+        if($limit===false||$page===false)throw new DomainException('Invalid page or limit (1–500).');
+        $total=(int)(clone $q)->countAllResults();
+        $start=($page-1)*$limit;
+        return ['items'=>$start<$total?$q->limit($limit,$start)->get()->getResultArray():[],'page'=>$page,'limit'=>$limit,'total'=>$total,'has_more'=>$start+$limit<$total];
     }
     public function lots(object $user)
     {
@@ -40,9 +60,10 @@ final class QueryService
     }
     public function grid(object $user,string $kind,array $p): array
     {
-        $q=match($kind){'records'=>$this->records($user),'lots'=>$this->lots($user),default=>throw new DomainException('Unknown grid.')};
-        $columns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','b.quantity','m.unit','l.quality_status','l.expires_on'];
-        $textColumns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','l.supplier_code','l.quality_status','l.id'];
+        $q=match($kind){'records'=>$this->records($user),'reports'=>$this->reportQuery($user,$p['from']??'',$p['to']??''),'lots'=>$this->lots($user),default=>throw new DomainException('Unknown grid.')};
+        $recordGrid=$kind!=='lots';
+        $columns=match($kind){'records'=>['t.document_number','t.title','r.production_date','r.status','r.id'],'reports'=>['t.document_number','t.title','r.production_date','v.revision','r.id'],default=>['l.code','m.name','b.quantity','m.unit','l.quality_status','l.expires_on']};
+        $textColumns=$recordGrid?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','l.supplier_code','l.quality_status','l.id'];
         $total=(clone $q)->countAllResults();
         if($kind==='records'){
             if(!empty($p['department_id']))$q->where('t.department_id',(int)$p['department_id']);
@@ -51,7 +72,7 @@ final class QueryService
                 elseif(in_array($p['status'],['draft','submitted'],true))$q->where('r.status',$p['status'])->where('r.reversed_at',null);
             }
             foreach(['from'=>'>=','to'=>'<='] as $key=>$op)if(!empty($p[$key]))$q->where('r.production_date '.$op,Values::date($p[$key]));
-        }else{
+        }elseif($kind==='lots'){
             if(!empty($p['quality_status'])&&in_array($p['quality_status'],['pending','released','held','rejected'],true))$q->where('l.quality_status',$p['quality_status']);
             if(!empty($p['material_id']))$q->where('l.material_id',(int)$p['material_id']);
             if(!empty($p['available_only']))$q->where('b.quantity >',0)->where('l.retired_at',null);
@@ -64,7 +85,7 @@ final class QueryService
         $sort=(int)($p['order'][0]['column']??0);
         $dir=($p['order'][0]['dir']??'asc')==='desc'?'DESC':'ASC';
         $start=max(0,(int)($p['start']??0));$length=min(100,max(1,(int)($p['length']??25)));
-        $data=$q->orderBy($columns[$sort]??$columns[0],$dir)->orderBy($kind==='records'?'r.id':'l.id')->limit($length,$start)->get()->getResultArray();
+        $data=$q->orderBy($columns[$sort]??$columns[0],$dir)->orderBy($recordGrid?'r.id':'l.id')->limit($length,$start)->get()->getResultArray();
         return ['draw'=>max(0,(int)($p['draw']??0)),'recordsTotal'=>$total,'recordsFiltered'=>$filtered,'data'=>$data];
     }
     public function dashboard(object $user): array
@@ -76,13 +97,21 @@ final class QueryService
         $held=(clone $lots)->whereIn('l.quality_status',['pending','held','rejected'])->countAllResults();
         return ['submitted'=>$submitted,'drafts'=>$drafts,'lots'=>$lotCount,'quality_pending'=>$held];
     }
-    public function reports(object $user,string $from,string $to): array
+    private function reportQuery(object $user,mixed $from,mixed $to)
     {
         $from=Values::date($from);$to=Values::date($to);
         if($from>$to)throw new DomainException('Invalid date range.');
         $q=$this->records($user);
         $q->where(['r.status'=>'submitted','r.reversed_at'=>null,'r.production_date >='=>$from,'r.production_date <='=>$to]);
-        return $q->orderBy('r.production_date')->orderBy('r.id')->limit(10001)->get()->getResultArray();
+        return $q;
+    }
+    public function reports(object $user,string $from,string $to): array
+    {
+        return $this->reportQuery($user,$from,$to)->orderBy('r.production_date')->orderBy('r.id')->limit(10001)->get()->getResultArray();
+    }
+    public function reportPage(object $user,array $params): array
+    {
+        return $this->page($this->reportQuery($user,$params['from']??'',$params['to']??'')->orderBy('r.production_date')->orderBy('r.id'),$params);
     }
     public function analytics(object $user): array
     {
@@ -109,7 +138,7 @@ final class QueryService
         if($type==='lots'){
             $q=$this->lots($user);$idColumn='l.id';$searchCols=['l.code','l.supplier_code','m.name'];
             if(!empty($params['material_id']))$q->where('l.material_id',(int)$params['material_id']);
-            if(!empty($params['usable']))$q->where('l.quality_status','released')->where('l.retired_at',null)->where('b.quantity >',0)->groupStart()->where('l.expires_on',null)->orWhere('l.expires_on >=',(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'))->groupEnd();
+            if(!empty($params['usable']))$q->where('l.quality_status','released')->where('l.retired_at',null)->where('b.quantity >',0)->where("NOT EXISTS (SELECT 1 FROM recall_lot_holds h JOIN recall_cases c ON c.id=h.recall_id WHERE h.lot_id=l.id AND c.status <> 'closed')",null,false)->groupStart()->where('l.expires_on',null)->orWhere('l.expires_on >=',(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'))->groupEnd();
             $q->orderBy('l.expires_on IS NULL','ASC',false)->orderBy('l.expires_on')->orderBy('l.created_at')->orderBy('l.id');
         }elseif($type==='personnel'){
             $q=$this->db->table('users')->select('id,username AS name')->where('active',1)->where('deleted_at',null)->groupStart()->where('status',null)->orWhere('status !=','banned')->groupEnd();$idColumn='id';$searchCols=['username'];$q->orderBy('username');
@@ -124,17 +153,30 @@ final class QueryService
         $rows=$q->limit(26,($page-1)*25)->get()->getResultArray();$more=count($rows)>25;
         return ['options'=>array_map(static fn($r)=>['value'=>(string)$r['id'],'label'=>$type==='lots'?$r['code'].' · '.$r['material'].' · '.$r['quantity'].' '.$r['unit'].' · '.$r['quality_status']:($r['name'].(isset($r['code'])?' · '.$r['code']:'').(isset($r['unit'])?' · '.$r['unit']:''))],array_slice($rows,0,25)),'has_more'=>$more];
     }
-    public function references(object $user): array
+    private function referenceQuery(object $user,string $collection)
     {
         Access::require($user,'ppm.read');
+        if($collection==='personnel')return $this->db->table('users')->select('id,username AS name')->where('active',1)->where('deleted_at',null)->groupStart()->where('status',null)->orWhere('status !=','banned')->groupEnd()->orderBy('username')->orderBy('id');
+        if(!in_array($collection,['departments','materials','suppliers','equipment','storage_locations','customers'],true))throw new DomainException('Unknown reference collection.');
+        $q=$this->db->table($collection)->where('active',1);
+        if($collection==='departments'&&!Access::allDepartments($user))$q->whereIn('id',$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
+        return $q->orderBy('name')->orderBy('id');
+    }
+    public function references(object $user,bool $strict=false): array
+    {
         $data=[];
-        foreach(['departments','materials','suppliers','equipment','storage_locations','customers'] as $t){
-            $q=$this->db->table($t)->where('active',1);
-            if($t==='departments'&&!Access::allDepartments($user))$q->whereIn('id',$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
-            $data[$t]=$q->orderBy('name')->limit(1000)->get()->getResultArray();
+        foreach(['departments','materials','suppliers','equipment','storage_locations','customers','personnel'] as $t){
+            $rows=$this->referenceQuery($user,$t)->limit(1001)->get()->getResultArray();
+            if($strict&&count($rows)>1000)throw new Conflict('Reference collection '.$t.' exceeds the unpaged limit. Fetch each collection using collection, page and limit.');
+            $data[$t]=array_slice($rows,0,1000);
         }
-        $data['personnel']=$this->db->table('users')->select('id,username AS name')->where('active',1)->where('deleted_at',null)->groupStart()->where('status',null)->orWhere('status !=','banned')->groupEnd()->orderBy('username')->limit(1000)->get()->getResultArray();
         return $data;
+    }
+    public function referencePage(object $user,array $params): array
+    {
+        $collection=$params['collection']??null;
+        if(!is_string($collection))throw new DomainException('Specify a reference collection.');
+        return $this->page($this->referenceQuery($user,$collection),$params);
     }
     public function reviews(object $user,array $params): array
     {

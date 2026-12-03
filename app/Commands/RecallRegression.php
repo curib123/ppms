@@ -68,6 +68,7 @@ final class RecallRegression extends BaseCommand
             $unrelated=$produce($receipt,['qty'=>'3','code'=>$prefix.'_unrelated']);
             $case=$distribution->recall($actor,['operation_id'=>Values::uuid(),'lot_id'=>$root,'reason'=>'Interleaved production regression']);
             $this->check($case['affected_lots']===1&&$case['shipment_lines']===0,'Original recall fixture is not isolated.');
+            $this->rejects(fn()=>$distribution->followup($actor,$case['id'],['version'=>1,'action'=>'contained','shipments_verified'=>true,'notes'=>'No hold yet']),Conflict::class,'Containment accepted without a hold.');
             $snapshot=function()use($db,$case):array{
                 return [
                     'items'=>$db->table('recall_items')->where('recall_id',$case['id'])->orderBy('lot_id')->get()->getResultArray(),
@@ -119,6 +120,11 @@ final class RecallRegression extends BaseCommand
             $this->check(count($details['lots'])===1&&count($details['shipments'])===0,'Recall details no longer preserve the original snapshot.');
             $this->check(Values::fingerprint($details['actions'][0]['containment']??[])===Values::fingerprint($evidence),'Hold action does not expose its committed containment evidence.');
 
+            $quality=new \App\Modules\Production\FollowupService($db);
+            $this->rejects(fn()=>$quality->quality($actor,$child,['status'=>'released','reason'=>'Attempt to bypass recall']),Conflict::class,'A routine QA release bypassed a recall hold.');
+            $this->check($db->table('recall_lot_holds')->where('recall_id',$case['id'])->countAllResults()===3,'Persistent recall membership is incomplete.');
+            $this->rejects(fn()=>$distribution->followup($actor,$case['id'],['version'=>$held['version'],'action'=>'contained','notes'=>'Unverified shipment scope']),Conflict::class,'Containment accepted unverified shipments.');
+            $this->check($details['additionalShipmentTotal']===206&&count($details['additionalShipments'])===100,'Expanded shipment evidence is incomplete or unpaginated.');
             $version=$caseState()['version'];$actionCount=$actions();$holdCount=$holds();$heldRevision=$revision();
             $this->rejects(fn()=>$distribution->followup($actor,$case['id'],['version'=>1,'action'=>'hold_stock','notes'=>'Stale hold must not apply.']),Conflict::class,'A stale recall version was accepted.');
             $this->check($caseState()['version']===$version&&$actions()===$actionCount&&$holds()===$holdCount&&$revision()===$heldRevision,'A stale hold changed the recall.');
@@ -137,6 +143,21 @@ final class RecallRegression extends BaseCommand
             $this->check($records->get($actor,$draft['id'])['status']==='draft'&&!$db->table('material_lots')->where('code',$prefix.'_blocked_output')->countAllResults(),'Rejected production retained an output or submitted the record.');
             $this->check((new InventoryService($db))->reconcile($actor)['reconciled'],'Recall regression left an unreconciled stock ledger.');
 
+            $second=$distribution->recall($actor,['operation_id'=>Values::uuid(),'lot_id'=>$child,'reason'=>'Overlapping recall']);
+            $secondHold=$distribution->followup($actor,$second['id'],['version'=>1,'action'=>'hold_stock','notes'=>'Independent restriction']);
+            $contained=$distribution->followup($actor,$case['id'],['version'=>(int)$version,'action'=>'contained','shipments_verified'=>true,'notes'=>'All affected shipment lines reconciled']);
+            $closed=$distribution->followup($actor,$case['id'],['version'=>$contained['version'],'action'=>'closed','notes'=>'Authorized closure']);
+            $this->check($closed['status']==='closed','Verified recall failed to close.');
+            $this->rejects(fn()=>$quality->quality($actor,$child,['status'=>'released','reason'=>'Other hold still active']),Conflict::class,'Closing one recall cleared a second recall restriction.');
+            $quality->quality($actor,$root,['status'=>'released','reason'=>'Independent QA release after authorized closure']);
+            $reopened=$distribution->followup($actor,$case['id'],['version'=>$closed['version'],'action'=>'reopen','notes'=>'New evidence requires re-hold']);
+            $this->check($reopened['status']==='open','Reopening did not reset containment.');
+            $this->rejects(fn()=>$quality->quality($actor,$root,['status'=>'released','reason'=>'Reopened investigation']),Conflict::class,'Reopened recall allowed release.');
+
+            $obsolete=$records->saveDraft($actor,['form_version_id'=>$receipt,'production_date'=>$today,'header'=>[],'rows'=>[['qty'=>'1','code'=>$prefix.'_archived']]]);
+            $config->archive($actor,$receipt);
+            $this->rejects(fn()=>$records->submit($actor,$obsolete['id'],['version'=>$obsolete['version'],'operation_id'=>Values::uuid()]),Conflict::class,'Archived template draft was posted.');
+            $this->check($records->get($actor,$obsolete['id'])['status']==='draft'&&!$db->table('material_lots')->where('code',$prefix.'_archived')->countAllResults(),'Archived draft was modified or posted.');
             CLI::write('Live recall containment passed: interleaved descendants and shipments, bounded evidence, immutable snapshot, blocked dispatch/consumption, stale version and atomic rollback.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){

@@ -5,6 +5,13 @@ on:
     branches: [master, 'build/**']
   pull_request:
     branches: [master]
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: Browser engine for the isolated verification run
+        type: choice
+        options: [chromium, firefox, webkit]
+        default: chromium
 
 concurrency:
   group: ppms-verify-${{ github.head_ref || github.ref_name }}
@@ -85,7 +92,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
           node tools/vendor-assets.mjs
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps "${{ inputs.browser || 'chromium' }}"
       - name: Prepare browser acceptance fixtures
         env:
           PPMS_INTEGRATION_TEST: '1'
@@ -97,6 +104,7 @@ jobs:
       - name: Browser acceptance
         env:
           PPMS_BROWSER_PASSWORD: 'PPMS-CI-only-test-2026!987'
+          PPMS_BROWSER_ENGINE: ${{ inputs.browser || 'chromium' }}
         run: npm run test:browser
       - name: Upload browser diagnostics
         if: always()
@@ -109,3 +117,18 @@ jobs:
             writable/qa/
             composer.lock
           if-no-files-found: ignore
+
+  dependency-security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+      - name: Audit locked PHP dependencies
+        run: composer audit --locked --no-interaction
+      - name: Audit locked JavaScript dependencies
+        if: always()
+        run: npm audit --audit-level=high

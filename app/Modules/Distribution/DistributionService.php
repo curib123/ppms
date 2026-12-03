@@ -61,7 +61,7 @@ final class DistributionService
             });
         });
     }
-    public function details(object $user,string $id): array
+    public function details(object $user,string $id,int $shipmentPage=1): array
     {
         Access::require($user,'ppm.recall');$id=Values::uuid($id);
         $case=$this->db->table('recall_cases')->where('id',$id)->get()->getRowArray()??throw new DomainException('Recall case not found.');
@@ -69,36 +69,51 @@ final class DistributionService
         $shipments=$this->db->table('recall_shipments r')->select('s.reference,s.shipped_on,c.name AS customer,l.code,m.unit,i.quantity')->join('shipment_items i','i.id=r.shipment_item_id')->join('shipments s','s.id=i.shipment_id')->join('customers c','c.id=s.customer_id')->join('material_lots l','l.id=i.lot_id')->join('materials m','m.id=l.material_id')->where('r.recall_id',$id)->orderBy('s.shipped_on')->get()->getResultArray();
         $actions=$this->db->table('recall_actions')->where('recall_id',$id)->orderBy('id')->get()->getResultArray();
         $containment=[];
-        foreach($this->db->table('audit_logs')->select('payload')->where(['target'=>$id,'action'=>'recall.hold_stock'])->orderBy('id')->get()->getResultArray() as $audit){
+        foreach($this->db->table('audit_logs')->select('payload')->where('target',$id)->whereIn('action',['recall.hold_stock','recall.reopen'])->orderBy('id')->get()->getResultArray() as $audit){
             $payload=Values::decode($audit['payload']);
             if(isset($payload['recall_action_id'],$payload['containment']))$containment[(string)$payload['recall_action_id']]=$payload['containment'];
         }
         foreach($actions as &$entry)if(isset($containment[(string)$entry['id']]))$entry['containment']=$containment[(string)$entry['id']];unset($entry);
-        return ['case'=>$case,'lots'=>$lots,'shipments'=>$shipments,'actions'=>$actions];
+        // Extra shipment lines discovered by the live hold are not part of the immutable snapshot.
+        $extra=$this->db->table('shipment_items i')->join('recall_lot_holds h','h.lot_id=i.lot_id')->join('shipments s','s.id=i.shipment_id')->join('customers c','c.id=s.customer_id')->join('material_lots l','l.id=i.lot_id')->join('materials m','m.id=l.material_id')
+            ->join('recall_shipments r','r.shipment_item_id=i.id AND r.recall_id='.$this->db->escape($id),'left')->where('h.recall_id',$id)->where('r.shipment_item_id',null);
+        $extraTotal=(clone $extra)->countAllResults();$shipmentPage=max(1,min(max(1,(int)ceil($extraTotal/100)),$shipmentPage));
+        $extraRows=$extra->select('i.id,s.reference,s.shipped_on,c.name AS customer,l.code,m.unit,i.quantity')->orderBy('i.id')->limit(100,($shipmentPage-1)*100)->get()->getResultArray();
+        return ['case'=>$case,'lots'=>$lots,'shipments'=>$shipments,'actions'=>$actions,'additionalShipments'=>$extraRows,'additionalShipmentTotal'=>$extraTotal,'shipmentPage'=>$shipmentPage];
     }
     public function followup(object $user,string $id,array $data): array
     {
         Access::require($user,'ppm.recall');$id=Values::uuid($id);$action=$data['action']??'';$notes=Values::text($data['notes']??null,2000);
         if(!in_array($action,['note','hold_stock','contained','closed','reopen'],true))throw new DomainException('Unknown recall action.');
-        if($action==='hold_stock')Access::require($user,'ppm.qa');
+        if(in_array($action,['hold_stock','contained','closed','reopen'],true))Access::require($user,'ppm.qa');
         return Transaction::run($this->db,function()use($user,$id,$data,$action,$notes){
             $plant=Transaction::graphLock($this->db);$case=$this->db->table('recall_cases')->where('id',$id)->get()->getRowArray();
             if(!$case)throw new DomainException('Recall case not found.');
             if((int)($data['version']??0)!==(int)$case['version'])throw new Conflict('The recall was updated. Reload it before adding your action.');
             if($case['status']==='closed'&&!in_array($action,['note','reopen'],true))throw new Conflict('Reopen this investigation before changing containment.');
             if($action==='closed'&&$case['status']!=='contained')throw new Conflict('Record containment before closing this recall.');
-            $containment=null;
-            if($action==='hold_stock'){
+            if($action==='reopen'&&$case['status']!=='closed')throw new Conflict('Only closed investigations can be reopened.');
+            $containment=null;$verification=null;
+            if(in_array($action,['hold_stock','reopen'],true)){
                 // Keep the investigation snapshot immutable; containment uses the live graph.
                 // The same plant lock prevents new descendants or shipments until this commits.
                 $containment=$this->holdAffectedLots($user,$case,(string)$plant['graph_revision'],$notes);
                 $this->db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');
             }
-            $status=match($action){'contained'=>'contained','closed'=>'closed','reopen'=>'open',default=>$case['status']};
+            if(in_array($action,['contained','closed'],true)){
+                $verification=$this->verifyContainment($case);
+                if($action==='contained'&&$verification['shipment_line_count']>0&&!in_array($data['shipments_verified']??null,[true,1,'1'],true))throw new Conflict('Confirm that every affected shipment line has been reconciled and document the evidence in notes.');
+                if($action==='closed'){
+                    $previous=$this->db->table('audit_logs')->select('payload')->where(['target'=>$id,'action'=>'recall.contained'])->orderBy('id','DESC')->get(1)->getRowArray();
+                    if(!$previous||!isset(Values::decode($previous['payload'])['verification'])||!hash_equals(Values::fingerprint(Values::decode($previous['payload'])['verification']),Values::fingerprint($verification)))throw new Conflict('Containment evidence is missing or outdated. Record current containment before closing.');
+                }
+            }
+            $status=match($action){'contained'=>'contained','closed'=>'closed','reopen','hold_stock'=>'open',default=>$case['status']};
             $this->db->table('recall_cases')->where('id',$id)->update(['status'=>$status,'version'=>(int)$case['version']+1]);
             $this->db->table('recall_actions')->insert(['recall_id'=>$id,'user_id'=>$user->id,'action'=>$action,'notes'=>$notes]);
             $audit=['notes'=>$notes,'status'=>$status,'recall_action_id'=>(int)$this->db->insertID()];
             if($containment!==null)$audit['containment']=$containment;
+            if($verification!==null)$audit['verification']=$verification;
             Transaction::audit($this->db,(int)$user->id,'recall.'.$action,$id,$audit);
             return ['id'=>$id,'status'=>$status,'version'=>(int)$case['version']+1]+($containment===null?[]:['containment'=>$containment]);
         });
@@ -121,6 +136,26 @@ final class DistributionService
             }while(count($edges)===500);
         }
         return array_keys($visited);
+    }
+
+    /** Verify the complete live scope rather than trusting a status transition. */
+    private function verifyContainment(array $case): array
+    {
+        $last=$this->db->table('audit_logs')->select('payload')->where('target',$case['id'])->whereIn('action',['recall.hold_stock','recall.reopen'])->orderBy('id','DESC')->get(1)->getRowArray();
+        $evidence=$last?Values::decode($last['payload'])['containment']??null:null;
+        if(!$evidence)throw new Conflict('Hold affected material lots before recording containment.');
+        $affected=$this->affectedLots($case['root_lot_id']);sort($affected,SORT_STRING);
+        $held=$evidence['affected_lot_ids'];sort($held,SORT_STRING);
+        if($affected!==$held)throw new Conflict('The affected lot scope changed. Hold stock again.');
+        $shipmentCount=0;
+        foreach(array_chunk($affected,250) as $ids){
+            $members=$this->db->table('recall_lot_holds')->where('recall_id',$case['id'])->whereIn('lot_id',$ids)->countAllResults();
+            if($members!==count($ids))throw new Conflict('Recall hold membership is incomplete. Hold stock again.');
+            if($this->db->table('material_lots')->whereIn('id',$ids)->where('retired_at',null)->whereNotIn('quality_status',['held','rejected'])->countAllResults())throw new Conflict('Affected stock is not fully quarantined. Hold stock again.');
+            $shipmentCount+=$this->db->table('shipment_items')->whereIn('lot_id',$ids)->countAllResults();
+        }
+        if($shipmentCount!==(int)$evidence['shipment_line_count'])throw new Conflict('Affected shipment scope changed. Hold stock again and reconcile shipment evidence.');
+        return ['lot_scope_hash'=>Values::fingerprint($affected),'affected_lot_count'=>count($affected),'shipment_line_count'=>$shipmentCount];
     }
 
     private function holdAffectedLots(object $user,array $case,string $revision,string $notes): array
@@ -149,6 +184,9 @@ final class DistributionService
             }
 
             $lots=$this->db->table('material_lots')->select('id,quality_status,retired_at')->where('plant_id',1)->whereIn('id',$ids)->get()->getResultArray();
+            $existing=array_column($this->db->table('recall_lot_holds')->select('lot_id')->where('recall_id',$case['id'])->whereIn('lot_id',$ids)->get()->getResultArray(),'lot_id');
+            $missing=array_values(array_diff($ids,$existing));
+            if($missing)$this->db->table('recall_lot_holds')->insertBatch(array_map(static fn($lotId)=>['recall_id'=>$case['id'],'lot_id'=>$lotId],$missing));
             foreach($lots as $lot){
                 if($lot['retired_at']!==null||in_array($lot['quality_status'],['held','rejected'],true))continue;
                 $this->db->table('material_lots')->where('id',$lot['id'])->update(['quality_status'=>'held']);

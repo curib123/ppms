@@ -33,6 +33,8 @@ final class QualityService
         if (!$lot) throw new DomainException('Lot not found.');
         if ($lot['retired_at']!==null || ($lot['expires_on']!==null && $lot['expires_on']<self::today())) throw new Conflict('Retired or expired material cannot be released.');
         if ($this->db->table('corrective_actions')->where('lot_id',$lotId)->where('status !=','verified')->countAllResults()) throw new Conflict('Verify all corrective actions for this lot before release.');
+        // A passing inspection or ordinary release must never bypass an unresolved recall.
+        if($this->db->table('recall_lot_holds h')->join('recall_cases c','c.id=h.recall_id')->where('h.lot_id',$lotId)->where('c.status !=','closed')->countAllResults())throw new Conflict('Material is restricted by an unresolved recall investigation.');
         $spec=$this->currentSpecification((int)$lot['material_id']);
         if (!$spec) return;
         $inspection=$this->db->table('quality_inspections')->where(['lot_id'=>$lotId,'specification_id'=>$spec['id']])->orderBy('sequence_id','DESC')->get(1)->getRowArray();

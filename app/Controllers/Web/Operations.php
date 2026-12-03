@@ -57,7 +57,7 @@ final class Operations extends BaseController
         $r=(new DistributionService($db))->recall($u,$this->request->getPost());
         return redirect()->to(site_url('distribution/recall/'.$r['id']))->with('success','Recall investigation snapshot created. Review affected stock and customers.');
     },true);}
-    public function recallDetails($id){return $this->run(fn($u,$db)=>$this->page($u,'recall',(new DistributionService($db))->details($u,$id)));}
+    public function recallDetails($id){return $this->run(fn($u,$db)=>$this->page($u,'recall',(new DistributionService($db))->details($u,$id,(int)($this->request->getGet('shipment_page')??1))));}
     public function recallAction($id){return $this->run(function($u,$db)use($id){
         (new DistributionService($db))->followup($u,$id,$this->request->getPost());
         return redirect()->to(site_url('distribution/recall/'.$id))->with('success','Recall action recorded.');

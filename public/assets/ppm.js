@@ -53,7 +53,17 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
         if ($('templates-grid')) PPMS.table('#templates-grid',{pageLength:25,order:[[0,'asc']]});
-        if ($('report-grid')) PPMS.table('#report-grid',{pageLength:25,order:[[2,'desc']]});
+        if ($('report-grid')) {
+            const report=$('report-grid');
+            PPMS.table(report,{processing:true,serverSide:true,pageLength:25,order:[[2,'desc']],
+                ajax:url('grid/reports')+'?'+new URLSearchParams({from:report.dataset.from,to:report.dataset.to}),
+                columns:[{data:'document_number',render:safe},{data:'title',render:safe},{data:'production_date',render:safe},{data:'revision',render:safe},
+                    {data:'id',orderable:false,searchable:false,render:(id,type)=>{
+                        if(type!=='display')return id;
+                        const a=create('a','View','btn btn-sm btn-outline-secondary');a.href=url('production/record/'+encodeURIComponent(id));return a.outerHTML;
+                    }}]
+            });
+        }
         document.querySelectorAll('.simple-grid').forEach(table=>PPMS.table(table,{pageLength:25}));
         if($('audit-grid'))PPMS.table('#audit-grid',{processing:true,serverSide:true,ordering:false,ajax:url('audit/grid'),columns:['id','user_id','action','target','payload','created_at'].map(data=>({data,render:safe}))});
     } else if ($('records-grid') || $('lots-grid')) {

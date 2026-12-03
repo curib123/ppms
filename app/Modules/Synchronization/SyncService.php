@@ -84,7 +84,7 @@ final class SyncService
                 // Every authorized reader can refetch plant inventory, even when the
                 // source record, shipment or recall is outside that reader's scope.
                 // Invalidate lots independently without exposing the source details.
-                if(in_array($event['action'],['record.submit','record.reverse','recall.hold_stock','shipment.post'],true))$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
+                if(in_array($event['action'],['record.submit','record.reverse','recall.hold_stock','recall.reopen','shipment.post'],true))$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
                 // Personnel are part of shared reference data. Account payloads,
                 // identities and reasons remain private to account administration.
                 if(in_array($event['action'],['account.create','account.update','account.provision'],true))$changes[]=['sequence'=>$after,'resource'=>'master-data','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];

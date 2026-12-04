@@ -67,6 +67,16 @@ $authored = ['columns'=>[['key'=>'qty', 'label'=>'Custom quantity', 'type'=>'dec
 verify(EggFormPresentation::apply('egg_whites', $authored) === $authored
     && EggFormPresentation::apply('unrelated_form', $catalog['egg_yolk']['schema']) === $catalog['egg_yolk']['schema'],
     'Egg Preparation display defaults must respect authored labels, groups, units, and unrelated forms.');
+$eggPreparation = array_column(Schema::tables(Schema::definition($catalog['egg_preparation']['schema'])), 'columns', 'key');
+$eggWhiteFields = array_column($eggPreparation['eggwhites'], null, 'key');
+$eggYolkFields = array_column($eggPreparation['eggyolks'], null, 'key');
+verify($eggWhiteFields['production_code']['label'] === 'Pail production code'
+    && $eggWhiteFields['pitcher_code']['label'] === 'Pitcher production code',
+    'PPM-001 must capture the pail and pitcher production codes separately.');
+verify(Schema::values($eggPreparation['eggwhites'], ['white_damaged'=>'0.25'], null)['white_damaged'] === '0.25'
+    && Schema::values($eggPreparation['eggyolks'], ['yolk_damaged'=>'0.50'], null)['yolk_damaged'] === '0.50'
+    && $eggWhiteFields['white_damaged']['unit'] === 'kg' && $eggYolkFields['yolk_damaged']['unit'] === 'kg',
+    'PPM-001 waste weights must accept fractions of a kilogram.');
 $eggYolk = Schema::definition($catalog['egg_yolk']['schema']);
 $temperatureFields = array_column(Schema::columns($eggYolk), 'type', 'key');
 verify(($temperatureFields['ric_temp'] ?? null) === 'decimal' && ($temperatureFields['wic_temp'] ?? null) === 'decimal', 'PPM-003 must capture both chilled storage temperatures.');

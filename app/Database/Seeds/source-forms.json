@@ -109,14 +109,21 @@
               "required": false
             },
             {
+              "key": "production_code",
+              "label": "Pail production code",
+              "type": "text",
+              "required": false,
+              "width": 210
+            },
+            {
               "key": "pitcher",
               "label": "Pitcher number",
               "type": "text",
               "required": false
             },
             {
-              "key": "production_code",
-              "label": "Production code",
+              "key": "pitcher_code",
+              "label": "Pitcher production code",
               "type": "text",
               "required": false,
               "width": 210
@@ -143,8 +150,9 @@
             {
               "key": "white_damaged",
               "label": "Damaged / wastage",
-              "type": "number",
-              "required": false
+              "type": "decimal",
+              "required": false,
+              "unit": "kg"
             },
             {
               "key": "white_operating_time",
@@ -217,8 +225,9 @@
             {
               "key": "yolk_damaged",
               "label": "Damaged / wastage",
-              "type": "number",
-              "required": false
+              "type": "decimal",
+              "required": false,
+              "unit": "kg"
             },
             {
               "key": "yolk_personnel",

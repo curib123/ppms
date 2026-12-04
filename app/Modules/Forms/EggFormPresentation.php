@@ -29,7 +29,7 @@ final class EggFormPresentation
             'Egg count' => ['delivered', 'accepted', 'damaged', 'cracked'],
             'Delivery & timing' => ['egg_delivery', 'started', 'ended', 'yolk_delivery', 'yolk_started', 'yolk_ended'],
             'Production output' => ['egg_broke', 'eggwhite_qty', 'yolk_eggs_broken', 'eggyolk_qty'],
-            'Container & batch' => ['pail', 'pitcher', 'production_code'],
+            'Container & batch' => ['pail', 'production_code', 'pitcher', 'pitcher_code'],
             'Cold storage' => ['wic_transfer', 'wic_temp', 'yolk_transfer', 'yolk_temp'],
             'Operating summary' => ['white_operating_time', 'white_personnel_count', 'yolk_operating_time', 'yolk_personnel_count'],
         ],

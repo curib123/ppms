@@ -32,6 +32,9 @@ $username = (string)($user->username ?? 'Personnel');
 <link rel="stylesheet" href="<?= base_url('assets/form-setup.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/template-worksheet.css') ?>">
 <?php endif ?>
+<?php if ($page === 'record'): ?>
+<link rel="stylesheet" href="<?= base_url('assets/record-worksheet.css') ?>">
+<?php endif ?>
 <?php foreach (['jquery.min.js','bootstrap.bundle.min.js','dataTables.min.js','dataTables.bootstrap5.min.js','tom-select.complete.min.js','chart.umd.js','cytoscape.min.js'] as $asset): ?>
 <script src="<?= base_url('assets/vendor/'.$asset) ?>" defer></script>
 <?php endforeach ?>

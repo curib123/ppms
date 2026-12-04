@@ -1,0 +1,600 @@
+/* The worksheet keeps its own light palette in either workspace theme. */
+.record-sheet {
+    --worksheet-heading: #182132;
+    --worksheet-subtle: #f7f8fa;
+    --worksheet-rule: #e3e7ed;
+    --worksheet-muted: #596477;
+    --worksheet-focus: #b42332;
+    --worksheet-group-height: 2.25rem;
+    color: var(--worksheet-heading);
+    max-width: 1520px;
+    margin-inline: auto;
+    padding: clamp(1.25rem, 3vw, 2.5rem);
+    border: 1px solid var(--worksheet-rule);
+    border-radius: 14px;
+    box-shadow: 0 8px 32px #1923340b;
+}
+
+.record-sheet-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    grid-template-areas: "status metadata" "title metadata";
+    align-items: start;
+    gap: .25rem 1.75rem;
+    padding-bottom: 1.15rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--worksheet-rule);
+}
+
+.record-sheet .record-sheet-title {
+    grid-area: title;
+    margin: .15rem 0 0;
+    color: var(--worksheet-heading);
+    font-size: clamp(1.45rem, 2.35vw, 2rem);
+    font-weight: 725;
+    line-height: 1.2;
+    letter-spacing: -.025em;
+    overflow-wrap: anywhere;
+}
+
+.record-sheet-eyebrow {
+    grid-area: status;
+    margin: 0;
+    color: var(--worksheet-focus);
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+}
+
+.record-sheet-meta {
+    grid-area: metadata;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6rem 1.45rem;
+    align-self: center;
+    justify-self: end;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+body[data-page="record"] .record-page-heading {
+    align-items: center;
+    margin-bottom: .75rem;
+}
+
+.record-sheet-meta dt {
+    margin: 0 0 .12rem;
+    color: var(--worksheet-muted);
+    font-size: .72rem;
+    font-weight: 550;
+}
+
+.record-sheet-meta dd {
+    margin: 0;
+    color: var(--worksheet-heading);
+    font-size: .84rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.record-sheet .record-section {
+    min-width: 0;
+    margin-block: 1.4rem;
+    border: 1px solid var(--worksheet-rule);
+    border-radius: 10px;
+}
+
+.record-sheet .record-section-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .35rem .75rem;
+    padding: .78rem 1rem;
+}
+
+.record-sheet .record-section-heading :is(h2, h3) {
+    color: var(--worksheet-heading);
+    font-size: .95rem;
+    font-weight: 700;
+    line-height: 1.35;
+    margin: 0;
+}
+
+.record-sheet .record-section-heading :is(p, [data-row-count]) {
+    margin: 0;
+    color: var(--worksheet-muted);
+    font-size: .77rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.record-sheet .record-fields {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: .95rem 1rem;
+    margin: 0;
+    padding: .25rem 1rem 1rem;
+}
+
+.record-sheet .record-detail-field {
+    grid-column: span var(--record-field-span, 4);
+    min-width: 0;
+    margin: 0;
+}
+
+.record-sheet .record-detail-field-wide {
+    grid-column: 1 / -1;
+}
+
+.record-sheet .record-detail-field .form-label {
+    display: block;
+    margin: 0 0 .3rem;
+    color: var(--worksheet-muted);
+    font-size: .75rem;
+    font-weight: 650;
+}
+
+.record-sheet .record-detail-field .record-value {
+    display: block;
+    min-height: 1.45rem;
+    color: var(--worksheet-heading);
+    font-weight: 550;
+}
+
+.record-sheet .record-detail-field :is(.form-control, .form-select, .ts-control) {
+    min-height: 2.4rem;
+}
+
+.record-sheet .record-detail-field textarea {
+    min-height: 4.25rem;
+    resize: vertical;
+}
+
+.record-sheet .record-grid-help {
+    background: var(--worksheet-subtle);
+    color: var(--worksheet-muted);
+    border-color: var(--worksheet-rule);
+    padding: .55rem .85rem;
+}
+
+.record-sheet .record-grid-help > summary {
+    color: var(--worksheet-heading);
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.record-sheet .record-grid-help[open] > summary {
+    margin-bottom: .55rem;
+}
+
+.record-sheet .record-grid-help > p {
+    max-width: 52rem;
+    margin: .35rem 0;
+}
+
+.record-sheet .record-section-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    margin: 0 0 .85rem;
+}
+
+.record-sheet .record-section-links a {
+    padding: .3rem .58rem;
+    border: 1px solid var(--worksheet-rule);
+    border-radius: 6px;
+    background: var(--worksheet-subtle);
+    color: var(--worksheet-heading);
+    font-size: .75rem;
+    font-weight: 600;
+}
+
+.record-sheet .record-section-links a:is(:hover, :focus-visible) {
+    border-color: var(--worksheet-focus);
+    color: var(--worksheet-focus);
+    text-decoration: none;
+}
+
+.record-sheet .record-table-section {
+    scroll-margin-block-start: 8px;
+}
+
+.record-sheet .record-grid-status:not(:empty) {
+    margin: .2rem 1rem .65rem;
+    color: var(--worksheet-muted);
+}
+
+.record-sheet .production-table {
+    margin: 0;
+    border-block: 1px solid var(--worksheet-rule);
+}
+
+.record-sheet .production-table > .table {
+    --bs-table-border-color: var(--worksheet-rule);
+    margin-bottom: 0;
+}
+
+.record-sheet .production-table:focus-visible {
+    outline: 2px solid var(--worksheet-focus);
+    outline-offset: -2px;
+}
+
+.record-sheet .production-table col {
+    width: var(--record-column-width, 10rem);
+}
+
+.record-sheet .production-table col:is(.record-row-number, .record-row-action) {
+    width: 3rem;
+}
+
+.record-sheet .production-table :is(th, td) {
+    border-color: var(--worksheet-rule);
+}
+
+.record-sheet .production-table th {
+    padding: .53rem .63rem;
+    background: var(--worksheet-subtle) !important;
+    color: var(--worksheet-heading);
+    font-size: .75rem;
+    font-weight: 650;
+    text-align: start;
+    vertical-align: middle;
+}
+
+.record-sheet .production-table th[scope="colgroup"] {
+    height: var(--worksheet-group-height);
+    background: #edf1f6 !important;
+    color: var(--worksheet-muted);
+    white-space: nowrap;
+}
+
+.record-sheet .production-table .column-groups + tr th {
+    top: var(--worksheet-group-height);
+}
+
+.record-sheet .production-table thead tr:first-child th:first-child,
+.record-sheet .production-table .record-row-action {
+    text-align: center;
+}
+
+.record-sheet .record-column-unit {
+    color: var(--worksheet-muted);
+    font-size: .67rem;
+    font-weight: 500;
+}
+
+.record-sheet .production-table .record-column-unit {
+    display: block;
+}
+
+.record-sheet .record-detail-field .record-column-unit {
+    margin-inline-start: .22rem;
+}
+
+.record-sheet .production-table td {
+    padding: .35rem .45rem;
+    vertical-align: middle;
+}
+
+.record-sheet .production-table :is(.row-no, .record-row-action) {
+    min-width: 2.5rem;
+    color: var(--worksheet-muted);
+    font-size: .75rem;
+    text-align: center;
+}
+
+.record-sheet td:is(.row-no, [data-field-type="number"], [data-field-type="decimal"]) {
+    font-variant-numeric: tabular-nums;
+}
+
+.record-sheet [data-field-type="number"] :is(input, .record-value, .record-print-value),
+.record-sheet [data-field-type="decimal"] :is(input, .record-value, .record-print-value) {
+    text-align: end;
+}
+
+.record-sheet .production-table .record-value {
+    display: block;
+    min-height: 1.15em;
+    padding-inline: .1rem;
+    font-size: .8rem;
+}
+
+.record-sheet .production-table :is(.form-control, .form-select, .ts-control) {
+    min-height: 2rem;
+    border-color: #dbe1ea;
+    color: var(--worksheet-heading);
+}
+
+.record-sheet .production-table .form-control[readonly] {
+    background-color: var(--worksheet-subtle);
+    border-style: dashed;
+    color: var(--worksheet-muted);
+}
+
+.record-sheet .production-table .form-control[readonly]::placeholder {
+    color: var(--worksheet-muted);
+    opacity: 1;
+}
+
+.record-sheet :is(.form-control, .form-select):focus,
+.record-sheet .ts-wrapper.focus .ts-control {
+    border-color: var(--worksheet-focus);
+    box-shadow: 0 0 0 .16rem #b4233223;
+}
+
+.record-sheet .record-section > .record-row-action {
+    padding: .62rem 1rem;
+}
+
+.record-sheet .record-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: .65rem;
+    margin: 0;
+    padding: .2rem 1rem 1rem;
+}
+
+.record-sheet .summary-cell {
+    padding: .72rem .85rem;
+    border-color: var(--worksheet-rule);
+    border-radius: 8px;
+    background: var(--worksheet-subtle);
+}
+
+.record-sheet .summary-cell > span {
+    color: var(--worksheet-muted);
+    font-weight: 550;
+}
+
+.record-sheet .summary-cell > strong {
+    color: var(--worksheet-heading);
+    font-size: 1rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.record-sheet .record-sheet-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .55rem .85rem;
+    padding-top: 1.15rem;
+    margin-top: 1.45rem;
+    border-top: 1px solid var(--worksheet-rule);
+}
+
+.record-sheet .record-source {
+    padding-top: .6rem;
+    margin-top: .8rem;
+    color: var(--worksheet-muted);
+    font-size: .72rem;
+}
+
+.record-sheet .record-print-value {
+    display: none;
+}
+
+@media screen {
+    /* Keep lookup controls' hidden native selects within the worksheet scroller. */
+    .record-sheet .production-table {
+        position: relative;
+    }
+
+    #document-wrapper:not(.document-fullscreen) .record-sheet {
+        min-width: 0;
+    }
+
+    #document-wrapper.document-fullscreen .document-toolbar .btn-outline-secondary {
+        --bs-btn-bg: #2d2e37;
+        --bs-btn-hover-color: #fff;
+        --bs-btn-active-bg: #42444e;
+        --bs-btn-active-color: #fff;
+    }
+
+    #document-wrapper:not(.simple-entry) [data-entry-grid] .production-table {
+        border-inline: 0;
+        border-radius: 0;
+    }
+
+    #document-wrapper.simple-entry .record-sheet .production-table {
+        padding: .2rem .7rem;
+        border-bottom: 0;
+    }
+
+    #document-wrapper.simple-entry .record-sheet .production-table tr {
+        margin: .55rem 0;
+        padding: .5rem;
+        border-color: var(--worksheet-rule);
+        background: var(--worksheet-subtle);
+    }
+
+    #document-wrapper.simple-entry .record-sheet .production-table td {
+        padding: .38rem .45rem;
+    }
+
+    #document-wrapper.simple-entry .record-sheet .production-table :is(.row-no, .record-row-action) {
+        text-align: start;
+    }
+}
+
+@media screen and (max-width: 767px) {
+    #document-wrapper:not(.document-fullscreen) .record-sheet {
+        padding: 1rem;
+    }
+
+    .record-sheet-heading {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "status" "title" "metadata";
+        padding-bottom: .95rem;
+        margin-bottom: 1rem;
+    }
+
+    .record-sheet-meta {
+        justify-self: start;
+        margin-top: .45rem;
+    }
+
+    .record-sheet .record-section {
+        margin-block: 1rem;
+    }
+
+    .record-sheet .record-section-heading {
+        padding: .65rem .75rem;
+    }
+
+    .record-sheet :is(.record-fields, .record-totals) {
+        padding-inline: .75rem;
+    }
+
+    .record-sheet .record-fields {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    }
+
+    .record-sheet .record-detail-field {
+        grid-column: auto;
+    }
+
+    .record-sheet .record-detail-field-wide {
+        grid-column: 1 / -1;
+    }
+
+    /* Readable text also prevents focus zoom on WebKit's mobile keyboard. */
+    .record-sheet :is(.form-control, .form-select, .ts-control) {
+        font-size: 1rem;
+    }
+}
+
+@page ppms-record {
+    size: A4 landscape;
+    margin: 10mm;
+}
+
+@media print {
+    body[data-page="record"] #main > :not(#document-wrapper),
+    body[data-page="record"] .skip-link,
+    .record-sheet :is(.record-row-action, .record-sheet-actions, .record-grid-help, .record-grid-status, .record-print-empty, [data-row-count]) {
+        display: none !important;
+    }
+
+    #document-wrapper,
+    #document-scroll {
+        display: block !important;
+        position: static !important;
+        transform: none !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+    }
+
+    #document.record-sheet {
+        page: ppms-record;
+        min-width: 0;
+        max-width: none;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        color: #0f151f;
+        zoom: 1 !important;
+        font-size: 9pt;
+    }
+
+    .record-sheet-heading {
+        margin-bottom: .9rem;
+        break-inside: avoid;
+    }
+
+    .record-sheet .record-sheet-title {
+        font-size: 17pt;
+    }
+
+    .record-sheet .record-section {
+        margin-block: .65rem;
+        border: 0;
+    }
+
+    .record-sheet .record-section-heading {
+        padding: .35rem 0;
+        break-after: avoid;
+    }
+
+    .record-sheet :is(.record-fields, .record-totals) {
+        padding: .25rem 0;
+        break-inside: avoid;
+    }
+
+    .record-sheet .production-table,
+    #document-wrapper.simple-entry .record-sheet .production-table {
+        max-height: none;
+        margin: 0;
+        overflow: visible;
+        border: 0;
+    }
+
+    #document.record-sheet .production-table table {
+        display: table;
+        width: 100%;
+        min-width: 0;
+        table-layout: fixed;
+        font-size: 8pt;
+    }
+
+    #document.record-sheet .production-table thead {
+        display: table-header-group;
+    }
+
+    #document.record-sheet .production-table tbody {
+        display: table-row-group;
+    }
+
+    #document.record-sheet .production-table tr {
+        display: table-row;
+        break-inside: avoid;
+    }
+
+    #document.record-sheet .production-table :is(th, td) {
+        display: table-cell;
+        min-width: 0 !important;
+        width: auto;
+        height: auto;
+        padding: .28rem .3rem;
+        font-size: 8pt;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    #document.record-sheet .production-table col {
+        width: auto !important;
+    }
+
+    #document.record-sheet .production-table col.record-row-number {
+        width: 2rem !important;
+    }
+
+    #document.record-sheet .production-table td::before,
+    #document.record-sheet .production-table .row-no::before {
+        content: none;
+    }
+
+    .record-sheet .production-table .record-value,
+    .record-sheet .record-print-value {
+        padding: 0;
+        font-size: inherit;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .record-sheet.has-print-values :is(.form-control, .form-select, .ts-wrapper) {
+        display: none !important;
+    }
+
+    .record-sheet.has-print-values .record-print-value {
+        display: block;
+    }
+}

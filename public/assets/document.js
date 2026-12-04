@@ -128,7 +128,9 @@ document.addEventListener('DOMContentLoaded',()=>{
         if (opening || isFullscreen()) return;
         opening = true;
         try {
-            if (typeof wrapper.requestFullscreen === 'function') {
+            // Mobile browsers may leave native fullscreen when opening the keyboard.
+            const touchEditing = form && (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches);
+            if (!touchEditing && typeof wrapper.requestFullscreen === 'function') {
                 await wrapper.requestFullscreen();
                 if (document.fullscreenElement === wrapper) {
                     setFullscreen(true);
@@ -203,8 +205,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         scroll.addEventListener(type, event => stopPointerPan(event.pointerId));
     }
     scroll.addEventListener('wheel', event => {
-        if (!isFullscreen() || !event.ctrlKey || event.altKey || event.metaKey || isInteractive(event.target)
-            || isInteractive(document.activeElement)) return;
+        if (!isFullscreen() || !event.ctrlKey || event.altKey || event.metaKey || isInteractive(event.target)) return;
         event.preventDefault();
         zoomTo(zoom - event.deltaY * .002, {x:event.clientX, y:event.clientY});
     }, {passive:false});
@@ -219,9 +220,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     scroll.addEventListener('touchstart', event => {
         pinch = null;
-        if (!isFullscreen() || event.touches.length !== 2 || isInteractive(document.activeElement)) return;
+        if (!isFullscreen() || event.touches.length !== 2) return;
         const touches = Array.from(event.touches);
-        if (touches.some(touch => !scroll.contains(touch.target) || isInteractive(touch.target))) return;
+        const focused = document.activeElement;
+        // At high zoom a focused text field can fill the available viewport.
+        const textEditor = focused?.matches('textarea[data-field]:not([readonly]), input[type="text"][data-field]:not([readonly])') ? focused : null;
+        if (touches.some(({target}) => !scroll.contains(target) || (isInteractive(target) && target !== textEditor))) return;
         const point = touchGeometry(touches);
         if (point.distance === 0 || !event.cancelable) return;
         pinch = {point, zoom, distance:point.distance};
@@ -236,7 +240,41 @@ document.addEventListener('DOMContentLoaded',()=>{
     }, {passive:false});
     for (const type of ['touchend', 'touchcancel']) scroll.addEventListener(type, () => { pinch = null; });
 
-    document.getElementById('print-document')?.addEventListener('click',()=>window.print());
+    function clearPrintValues() {
+        canvas.classList.remove('has-print-values');
+        canvas.querySelectorAll('.record-print-value').forEach(value => value.remove());
+        canvas.querySelectorAll('.record-print-empty').forEach(row => row.classList.remove('record-print-empty'));
+    }
+
+    function preparePrintValues() {
+        if (!form) return;
+        clearPrintValues();
+        const displayedControls = form.querySelectorAll('#production-date, [data-field]:not([type="hidden"])');
+        for (const control of displayedControls) {
+            if (control.disabled || control.dataset.conditionHidden === 'true') continue;
+            const cell = control.closest('[data-field-cell], .record-detail-field');
+            if (!cell) continue;
+            const value = document.createElement('span');
+            value.className = 'record-print-value';
+            value.textContent = control.tagName === 'SELECT' && control.value
+                ? control.selectedOptions[0]?.textContent ?? control.value
+                : control.value;
+            cell.append(value);
+        }
+        for (const body of form.querySelectorAll('tbody[data-legacy-line]')) {
+            const rows = Array.from(body.rows);
+            const emptyRows = rows.filter(row => !Array.from(
+                row.querySelectorAll('[data-field]:not([type="hidden"]):not([data-calculated])')
+            ).some(control => !control.disabled && control.dataset.conditionHidden !== 'true' && control.value.trim()));
+            if (emptyRows.length === rows.length) emptyRows.shift();
+            emptyRows.forEach(row => row.classList.add('record-print-empty'));
+        }
+        canvas.classList.add('has-print-values');
+    }
+
+    window.addEventListener('beforeprint', preparePrintValues);
+    window.addEventListener('afterprint', clearPrintValues);
+    document.getElementById('print-document')?.addEventListener('click', () => window.print());
     document.getElementById('entry-mode')?.addEventListener('click',event=>{
         const active=wrapper.classList.toggle('simple-entry');event.currentTarget.textContent=active?'Spreadsheet view':'Simplified entry';event.currentTarget.setAttribute('aria-pressed',String(active));
     });
@@ -279,7 +317,7 @@ document.addEventListener('DOMContentLoaded',()=>{
                 row.querySelectorAll('[data-field]').forEach(input=>{const prefix=table.key==='main'?'rows':'tables['+table.key+']';input.name=prefix+'['+index+']['+input.dataset.field+']';});
             });
             const rowCount=body.closest('[data-document-table]').querySelector('[data-row-count]');
-            if(rowCount)rowCount.textContent=body.rows.length+' rows';
+            if (rowCount) rowCount.textContent = body.rows.length + (body.rows.length === 1 ? ' row' : ' rows');
         });
     }
     const rowTemplate=body=>body.closest('[data-document-table]').querySelector('template[data-row-template]').content.firstElementChild;

@@ -31,7 +31,8 @@ final class BrowserFixture extends BaseCommand
             $service->publish($actor,['template_key'=>'browser_receipt','document_number'=>'TEST-BROWSER-1','title'=>'Browser receipt','department_id'=>$dept,'schema'=>['header'=>$header,'columns'=>[$qty,$code],'summary'=>$summary],'process'=>['outputs'=>[['material_id'=>$raw,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]]]);
             $service->publish($actor,['template_key'=>'browser_transform','document_number'=>'TEST-BROWSER-2','title'=>'Browser transformation','department_id'=>$dept,'schema'=>['header'=>$header,'columns'=>[$lot,$qty,$code],'summary'=>$summary],'process'=>['inputs'=>[['material_id'=>$raw,'lot_field'=>'source','quantity_field'=>'qty']],'outputs'=>[['material_id'=>$finished,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]],'review_enabled'=>true]);
             $service->publish($actor,['template_key'=>'browser_restricted','document_number'=>'TEST-BROWSER-3','title'=>'Browser restricted department','department_id'=>$other,'schema'=>['columns'=>[$qty]]]);
-            $legacy = Values::decode(file_get_contents(APPPATH . 'Database/Seeds/source-forms.json'))['egg_yolk']['schema'];
+            $catalog = Values::decode(file_get_contents(APPPATH . 'Database/Seeds/source-forms.json'));
+            $legacy = $catalog['egg_yolk']['schema'];
             $service->publish($actor, [
                 'template_key' => 'browser_legacy_eggyolk',
                 'document_number' => 'TEST-BROWSER-4',
@@ -39,6 +40,15 @@ final class BrowserFixture extends BaseCommand
                 'department_id' => $dept,
                 'schema' => $legacy,
             ]);
+            foreach ($catalog as $key => $form) {
+                if ($form['department'] !== 'egg') {
+                    continue;
+                }
+                $service->publish($actor, [
+                    'template_key' => $key,
+                    'department_id' => $dept,
+                ] + $form);
+            }
             CLI::write('Browser fixtures created.','green');return EXIT_SUCCESS;
         }catch(\Throwable $e){CLI::error($e->getMessage());CLI::error($e->getTraceAsString());return EXIT_ERROR;}
     }

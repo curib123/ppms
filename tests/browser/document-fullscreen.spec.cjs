@@ -87,6 +87,17 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
     await expect(remarks).toHaveValue('Shift notes');
     await page.keyboard.press('ArrowLeft');
     expect(await remarks.evaluate(input => input.selectionStart)).toBe('Shift note'.length);
+    const zoomBeforeWheel = await zoomPercentage(page);
+    const wheelArea = await viewport.boundingBox();
+    await page.mouse.move(wheelArea.x + 16, wheelArea.y + 8);
+    await page.keyboard.down('Control');
+    try {
+        await page.mouse.wheel(0, 120);
+    } finally {
+        await page.keyboard.up('Control');
+    }
+    await expect.poll(() => zoomPercentage(page)).toBeLessThan(zoomBeforeWheel);
+    await expect(remarks).toBeFocused();
 
     const quantity = index => page.locator(`[name="rows[${index}][qty]"]`);
     const outputCode = index => page.locator(`[name="rows[${index}][code]"]`);
@@ -117,17 +128,23 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
 test.describe('touch worksheet', () => {
     test.use({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
 
-    test('expanded fallback supports touch pan and pinch, then lets a tapped field accept text', async ({page,browserName}) => {
+    test('touch fullscreen stays expanded and accepts pinch zoom while a field is open', async ({page,browserName}) => {
         test.skip(browserName !== 'chromium', 'Uses Chromium touch gesture emulation.');
         await page.addInitScript(() => {
+            window.nativeFullscreenRequests = 0;
+            const nativeFullscreen = Element.prototype.requestFullscreen;
             Object.defineProperty(Element.prototype, 'requestFullscreen', {
                 configurable: true,
-                value: () => Promise.reject(new Error('Native fullscreen unavailable')),
+                value: function (...args) {
+                    window.nativeFullscreenRequests++;
+                    return nativeFullscreen.apply(this, args);
+                },
             });
         });
         await openWorksheet(page);
         await enterFullscreen(page);
         await expect(page.locator('#document-wrapper')).toHaveClass(/\bdocument-expanded\b/);
+        expect(await page.evaluate(() => window.nativeFullscreenRequests)).toBe(0);
         const viewport = page.locator('#document-scroll');
         const client = await page.context().newCDPSession(page);
         const box = await viewport.boundingBox();
@@ -155,10 +172,13 @@ test.describe('touch worksheet', () => {
         const reducedHeight = 410;
         await page.evaluate(height => {
             Object.defineProperty(window.visualViewport, 'height', {configurable:true, value:height});
+            Object.defineProperty(window.visualViewport, 'offsetTop', {configurable:true, value:36});
             window.visualViewport.dispatchEvent(new Event('resize'));
         }, reducedHeight);
         await expect.poll(() => page.locator('#document-wrapper').evaluate(element => element.getBoundingClientRect().height))
             .toBeCloseTo(reducedHeight, 0);
+        await expect(page.locator('#document-wrapper')).toHaveClass(/\bdocument-expanded\b/);
+        await expect(page.locator('#fullscreen')).toHaveAttribute('aria-expanded', 'true');
         await expect(remarks).toBeFocused();
         expect(await page.locator('#exit-fullscreen').evaluate(button => {
             const {top, bottom} = button.getBoundingClientRect();
@@ -172,6 +192,29 @@ test.describe('touch worksheet', () => {
         await expect.poll(() => zoomPercentage(page)).toBeLessThan(beforeZoom);
         await page.locator('#zoom-in').tap();
         await expect(page.locator('#zoom-level')).toHaveText(beforeZoom + '%');
+        await expect(remarks).toBeFocused();
+        await expect(remarks).toHaveValue('Touch entry');
+        const keyboardGesture = await remarks.evaluate(async field => {
+            // Let the viewport finish positioning the editor after the zoom button tap.
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const fieldRect = field.getBoundingClientRect();
+            const viewportRect = field.closest('#document-scroll').getBoundingClientRect();
+            const left = Math.max(fieldRect.left, viewportRect.left);
+            const right = Math.min(fieldRect.right, viewportRect.right);
+            return {
+                middle: (left + right) / 2,
+                y: (Math.max(fieldRect.top, viewportRect.top) + Math.min(fieldRect.bottom, viewportRect.bottom)) / 2,
+                radius: Math.min(60, (right - left) / 4),
+            };
+        });
+        const {middle: keyboardMiddle, y: keyboardY, radius} = keyboardGesture;
+        expect(radius).toBeGreaterThan(30);
+        const points = scale => [[keyboardMiddle - radius * scale, keyboardY], [keyboardMiddle + radius * scale, keyboardY]];
+        await touch('touchStart', points(1));
+        await touch('touchMove', points(.75));
+        await touch('touchMove', points(.45));
+        await touch('touchEnd', []);
+        await expect.poll(() => zoomPercentage(page)).toBeLessThan(beforeZoom);
         await expect(remarks).toBeFocused();
         await expect(remarks).toHaveValue('Touch entry');
         await expect.poll(() => remarks.evaluate(field => {

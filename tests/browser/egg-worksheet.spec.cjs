@@ -1,0 +1,135 @@
+const {test, expect} = require('@playwright/test');
+const {randomUUID} = require('node:crypto');
+
+const password = process.env.PPMS_BROWSER_PASSWORD;
+const forms = [
+    {
+        code: 'PPM-001',
+        title: 'Egg preparation',
+        tables: [
+            ['whole_eggs', 'Whole egg receiving', 'accepted', 'Egg count'],
+            ['eggwhites', 'Egg white production', 'wic_temp', 'Cold storage'],
+            ['eggyolks', 'Egg yolk production', 'eggyolk_qty', 'Production output'],
+            ['breakers', 'Egg breaking crew', 'breaker'],
+        ],
+        totals: ['total_accepted', 'total_whites', 'total_yolks'],
+    },
+    {
+        code: 'PPM-002',
+        title: 'Egg whites',
+        tables: [['main', 'Egg white releases', 'pail_code', 'Pail']],
+        totals: ['total_released'],
+    },
+    {
+        code: 'PPM-003',
+        title: 'Egg yolk',
+        tables: [
+            ['ric', 'RIC releases', 'ric_temp', 'Storage conditions'],
+            ['wic', 'WIC releases', 'wic_temp', 'Storage conditions'],
+        ],
+        totals: ['total_chilled', 'total_frozen'],
+    },
+    {
+        code: 'PPM-020',
+        title: 'Frozen egg yolk',
+        tables: [['main', 'Frozen egg yolk batches', 'output_packs', 'Packaging']],
+        totals: [],
+    },
+];
+
+async function loginOperator(page) {
+    if (!password) throw new Error('Configure PPMS_BROWSER_PASSWORD for the disposable browser-test users.');
+    await page.goto('/login');
+    await page.locator('#email').fill('operator@example.test');
+    await page.locator('#password').fill(password);
+    await page.getByRole('button', {name:'Sign in', exact:true}).click();
+    await expect(page).not.toHaveURL(/\/login(?:[/?#]|$)/);
+    await page.goto('/production');
+    await expect(page.getByRole('heading', {name:'Production records', exact:true})).toBeVisible();
+}
+
+async function openWorksheet(page, code) {
+    await page.getByRole('link', {name:new RegExp(code)}).click();
+    await expect(page.locator('#document.record-sheet')).toBeVisible();
+}
+
+for (const {code, title, tables, totals} of forms) {
+    test(`${code} worksheet organizes entry without overflowing the mobile page`, async ({page}) => {
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.setViewportSize({width:390,height:844});
+        await loginOperator(page);
+        await openWorksheet(page, code);
+
+        const sheet = page.locator('#document');
+        await expect(sheet.locator('.record-sheet-title')).toHaveText(new RegExp(`^${title}$`, 'i'));
+        await expect(sheet.locator('.record-sheet-meta')).toContainText(code);
+        await expect(sheet.locator('#production-date')).toBeVisible();
+        await expect(sheet.locator('.paper-sheet, .paper-art, [data-paper-page]')).toHaveCount(0);
+        await expect(sheet.locator('[data-document-table]')).toHaveCount(tables.length);
+        for (const [key, heading, field, group] of tables) {
+            const section = sheet.locator(`[data-document-table="${key}"]`);
+            await expect(section.getByRole('heading', {name:heading, exact:true})).toBeVisible();
+            await expect(section.locator(`[data-field-cell="${field}"] [data-field="${field}"]`).first()).toBeVisible();
+            if (group) {
+                await expect(section.locator('th[scope="colgroup"]').filter({hasText: group})).toBeVisible();
+            }
+        }
+        await expect(sheet.locator('[data-summary]')).toHaveCount(totals.length);
+        for (const key of totals) {
+            await expect(sheet.locator(`[data-summary="${key}"]`)).toBeVisible();
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+        expect(errors).toEqual([]);
+    });
+}
+
+test('PPM-002 saves egg white releases and produces a printable official worksheet', async ({page, browserName}) => {
+    await page.setViewportSize({width:1320,height:900});
+    await loginOperator(page);
+    await openWorksheet(page, 'PPM-002');
+    const sheet = page.locator('#document');
+    const qty = sheet.locator('[name="rows[0][qty]"]');
+    const pailCode = sheet.locator('[name="rows[0][pail_code]"]');
+    const code = 'EGG-' + randomUUID().slice(0,8);
+    await qty.fill('2.75');
+    await pailCode.fill(code);
+    await expect(page.locator('#draft-status')).toContainText('Draft saved');
+    await page.reload();
+    expect(Number(await qty.inputValue())).toBe(2.75);
+    await expect(pailCode).toHaveValue(code);
+
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await page.emulateMedia({media:'print'});
+    await expect(sheet.locator('.record-print-value').filter({hasText:code})).toBeVisible();
+    await expect(qty).toBeHidden();
+    await page.emulateMedia({media:'screen'});
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(qty).toBeVisible();
+
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', {name:'Submit saved record', exact:true}).click();
+    await expect(page.getByText('Submitted. Production data is official.', {exact:true})).toBeVisible();
+    await expect(sheet.locator('[data-summary="total_released"]')).toBeVisible();
+    expect(Number(await sheet.locator('[data-summary="total_released"]').textContent())).toBe(2.75);
+
+    await page.emulateMedia({media:'print'});
+    await expect(sheet.locator('.record-sheet-title')).toHaveText(/^Egg whites$/i);
+    await expect(sheet.getByText(code, {exact:true})).toBeVisible();
+    await expect(sheet.locator('th[scope="colgroup"]').filter({hasText:'Pail'})).toBeVisible();
+    await expect(page.locator('#print-document')).toBeHidden();
+    await expect(page.locator('.document-toolbar')).toBeHidden();
+    await expect(sheet.locator('thead')).toHaveCSS('display', 'table-header-group');
+    const widths = await sheet.locator('col:not(.record-row-number)').evaluateAll(columns =>
+        columns.map(column => column.getBoundingClientRect().width));
+    expect(Math.min(...widths)).toBeGreaterThan(Math.max(...widths) * .8);
+    if (browserName === 'chromium') {
+        const pdf = await page.pdf({preferCSSPageSize:true});
+        expect(pdf.toString('ascii', 0, 4)).toBe('%PDF');
+        const mediaBoxes = [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
+        expect(mediaBoxes.length).toBeGreaterThan(0);
+        for (const [, width, height] of mediaBoxes) {
+            expect(Number(width)).toBeGreaterThan(Number(height));
+        }
+    }
+});

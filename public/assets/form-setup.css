@@ -2,6 +2,19 @@
     min-width: 0;
 }
 
+[data-page="configuration"] .page-heading p,
+#template-builder .builder-section-heading,
+#template-builder .field-title,
+#template-builder .process-card > h3,
+#builder-preview {
+    overflow-wrap: anywhere;
+}
+
+#template-builder .builder-section-heading > div,
+#template-builder .field-title {
+    min-inline-size: 0;
+}
+
 .template-steps {
     align-items: center;
     margin-top: 0;
@@ -82,6 +95,10 @@
 .template-preview-heading h3 {
     margin: 0;
     font-size: 1rem;
+}
+
+#builder-preview .preview-summary > div {
+    min-width: min(100%, 10rem);
 }
 
 .template-actions > div {

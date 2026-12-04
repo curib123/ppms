@@ -1,17 +1,21 @@
 const {randomUUID}=require('node:crypto');
 const {test,expect}=require('@playwright/test');
 
-test('a new worksheet accepts Excel headings and publishes their field definitions',async({page})=>{
+async function loginAdmin(page) {
     const password=process.env.PPMS_BROWSER_PASSWORD;
     if(!password)throw new Error('PPMS_BROWSER_PASSWORD must be configured for the disposable test accounts.');
-    const errors=[];
-    page.on('pageerror',error=>errors.push(error.message));
-    page.on('dialog',dialog=>dialog.accept());
     await page.goto('/login');
     await page.locator('#email').fill('admin@example.test');
     await page.locator('#password').fill(password);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Production dashboard'})).toBeVisible();
+}
+
+test('a new worksheet accepts Excel headings and publishes their field definitions',async({page})=>{
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    page.on('dialog',dialog=>dialog.accept());
+    await loginAdmin(page);
 
     await page.goto('/configuration?create=1');
     const suffix=randomUUID().slice(0,8);
@@ -68,4 +72,41 @@ test('a new worksheet accepts Excel headings and publishes their field definitio
     await expect(page.getByRole('columnheader',{name:'Net weight *',exact:true})).toBeVisible();
     await expect(page.locator('[name="rows[0][field_4]"]')).toHaveAttribute('data-required','true');
     expect(errors).toEqual([]);
+});
+
+test('long labels fit narrow builder panes and wide tables fit the print copy', async ({page})=>{
+    await page.setViewportSize({width:320,height:640});
+    await loginAdmin(page);
+    await page.goto('/configuration?create=1');
+    await page.getByText('Advanced configuration',{exact:true}).click();
+    const label = 'W'.repeat(118);
+    const columns = Array.from({length:12}, (_, index)=>({key:'field_'+index,label,type:'decimal',width:700}));
+    await page.locator('#schema-json').fill(JSON.stringify({
+        header:[{key:'some_header', label, type:'text'}],
+        columns,
+        tables:[{key:'additional', label, columns:[{key:'another', label:'Column', type:'text'}]}],
+        summary:[{key:'sum', label, op:'SUM', table:'main', column:'field_0'}]
+    }));
+    await page.getByRole('button',{name:'Apply advanced changes',exact:true}).click();
+    await page.getByText('Advanced configuration',{exact:true}).click();
+    for (const name of ['Field settings','Calculations','Review & publish']) {
+        await page.getByRole('tab',{name,exact:true}).click();
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+    }
+    expect(await page.locator('#builder-preview .table-responsive').first().evaluate(element=>
+        element.scrollWidth > element.clientWidth)).toBe(true);
+
+    await page.evaluate(()=>{
+        const frameWindow = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');
+        Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{...frameWindow,get() {
+            const view = frameWindow.get.call(this);
+            if (view && this.title === 'Form print preview') view.print = ()=>{ this.dataset.printReady = '1'; };
+            return view;
+        }});
+    });
+    await page.getByRole('button',{name:'Print preview',exact:true}).click();
+    const frame = page.locator('iframe[title="Form print preview"]');
+    await expect(frame).toHaveAttribute('data-print-ready','1');
+    expect(await frame.evaluate(element=>
+        element.contentDocument.documentElement.scrollWidth <= element.clientWidth + 1)).toBe(true);
 });

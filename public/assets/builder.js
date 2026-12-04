@@ -612,7 +612,20 @@ document.addEventListener('DOMContentLoaded',() => {
         document.body.append(frame);
         const documentCopy = frame.contentDocument;
         documentCopy.open();
-        documentCopy.write('<!doctype html><html><head><title>Form preview</title><style>body{font:12px Arial,sans-serif;padding:24px;color:#202124}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #aaa;padding:8px;text-align:left}th{background:#eee}.preview-field{padding:10px;border:1px solid #ccc;margin:8px 0}.preview-summary{display:flex;gap:12px;flex-wrap:wrap}.preview-summary>div{padding:12px;border:1px solid #ccc}h4{margin-top:24px}.row{display:flex;flex-wrap:wrap;gap:12px}.row>div{flex:1;min-width:180px}@page{size:A4 landscape;margin:12mm}</style></head><body>' + el('builder-preview').innerHTML + '</body></html>');
+        documentCopy.write(`<!doctype html><html><head><title>Form preview</title>
+            <style>
+                @page { size: A4 landscape; margin: 12mm; }
+                body { font: 12px Arial, sans-serif; margin: 0; color: #202124; overflow-wrap: anywhere; }
+                h3 { text-align: center; font-size: 18px; }
+                h4 { margin-top: 24px; }
+                table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 16px 0; }
+                th, td { min-width: 0 !important; border: 1px solid #aaa; padding: 4px; text-align: left; }
+                th { background: #eee; }
+                .preview-field { padding: 10px; border: 1px solid #ccc; margin: 8px 0; }
+                .preview-summary, .row { display: flex; flex-wrap: wrap; gap: 12px; }
+                .preview-summary > div { padding: 12px; border: 1px solid #ccc; }
+                .row > div { flex: 1 1 180px; min-width: 0; }
+            </style></head><body>${el('builder-preview').innerHTML}</body></html>`);
         documentCopy.close();
         frame.contentWindow.addEventListener('afterprint', () => frame.remove(), {once:true});
         frame.contentWindow.focus();

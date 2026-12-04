@@ -385,6 +385,7 @@ textarea.form-control {line-height:1.65}
         max-height:none;
         overflow:visible;
     }
+    .document-wrapper.document-fullscreen .production-table th {position:static}
     .document-wrapper.document-fullscreen .document {
         width:max-content;
         min-width:var(--fullscreen-sheet-min-width, 640px);

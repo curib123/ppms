@@ -170,7 +170,23 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
     const outputCode = index => page.locator(`[name="rows[${index}][code]"]`);
     await quantity(0).fill('3');
     await quantity(0).press('Tab');
-    await expect(outputCode(0)).toBeFocused();
+    const firstCode = outputCode(0);
+    await expect(firstCode).toBeFocused();
+    await firstCode.hover();
+    const beforeCellZoom = await zoomPercentage(page);
+    await page.mouse.wheel(0, -90);
+    await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(beforeCellZoom);
+    const enlargedCellZoom = await zoomPercentage(page);
+    await firstCode.hover();
+    // Browsers express a trackpad pinch as a Control-modified wheel event.
+    await page.keyboard.down('Control');
+    try {
+        await page.mouse.wheel(0, 90);
+    } finally {
+        await page.keyboard.up('Control');
+    }
+    await expect.poll(() => zoomPercentage(page)).toBeLessThan(enlargedCellZoom);
+    await expect(firstCode).toBeFocused();
     const code = 'FULL-' + randomUUID();
     await page.keyboard.type(code);
     await outputCode(0).press('Enter');
@@ -195,7 +211,11 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
 test('fullscreen fits a wide production table inside its worksheet', async ({page}) => {
     await page.setViewportSize({width:1280,height:880});
     await openWorksheet(page, /PPM-002/);
+    const headerCells = page.locator('.production-table thead th');
+    await expect(headerCells.first()).toHaveCSS('position', 'sticky');
     await enterFullscreen(page);
+    await expect.poll(() => headerCells.evaluateAll(cells => [...new Set(cells.map(cell => getComputedStyle(cell).position))]))
+        .toEqual(['static']);
     const viewport = page.locator('#document-scroll');
     await expect.poll(() => worksheetBounds(viewport)).toMatchObject({
         tableInsideSheet:true,
@@ -235,12 +255,12 @@ test.describe('touch worksheet', () => {
         await touch('touchStart', [[x + 90, y]]);
         await touch('touchMove', [[x + 45, y]]);
         await touch('touchMove', [[x - 35, y]]);
-        await touch('touchEnd', []);
         await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
         await expect.poll(() => worksheetBounds(viewport)).toMatchObject({tableInsideSheet:true, pageOverflow:0});
 
-        await touch('touchStart', points(65, y));
-        await touch('touchMove', points(25, y));
+        // Add the second finger after native panning has already started.
+        await touch('touchStart', [[x - 35, y], [x + 65, y]]);
+        await touch('touchMove', [[x - 5, y], [x + 35, y]]);
         await touch('touchEnd', []);
         await expect.poll(() => zoomPercentage(page)).toBeLessThan(fit);
         await page.locator('#zoom-fit').tap();
@@ -306,10 +326,13 @@ test.describe('touch worksheet', () => {
         const beforeZoom = await zoomPercentage(page);
         await page.locator('#zoom-out').tap();
         await expect.poll(() => zoomPercentage(page)).toBeLessThan(beforeZoom);
+        await expect(remarks).toBeFocused();
         await page.locator('#zoom-in').tap();
         await expect(page.locator('#zoom-level')).toHaveText(beforeZoom + '%');
         await expect(remarks).toBeFocused();
-        await expect(remarks).toHaveValue('Touch entry');
+        await page.keyboard.type(' continued');
+        const editedRemarks = 'Touch entry continued';
+        await expect(remarks).toHaveValue(editedRemarks);
         const keyboardGesture = await remarks.evaluate(async field => {
             // Let the viewport finish positioning the editor after the zoom button tap.
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -332,7 +355,7 @@ test.describe('touch worksheet', () => {
         await touch('touchEnd', []);
         await expect.poll(() => zoomPercentage(page)).toBeLessThan(beforeZoom);
         await expect(remarks).toBeFocused();
-        await expect(remarks).toHaveValue('Touch entry');
+        await expect(remarks).toHaveValue(editedRemarks);
         await expect.poll(() => remarks.evaluate(field => {
             const rectangle = field.getBoundingClientRect();
             const viewport = field.closest('#document-scroll').getBoundingClientRect();
@@ -343,6 +366,6 @@ test.describe('touch worksheet', () => {
         await expect(page.locator('#fullscreen')).toBeFocused();
         await expect(page.locator('#draft-status')).toContainText('Draft saved');
         await page.reload();
-        await expect(remarks).toHaveValue('Touch entry');
+        await expect(remarks).toHaveValue(editedRemarks);
     });
 });

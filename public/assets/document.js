@@ -266,7 +266,11 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     scroll.addEventListener('wheel', event => {
         if (!isFullscreen() || !event.deltaY || event.altKey || event.metaKey || event.shiftKey
-            || isInteractive(event.target) || !event.cancelable) return;
+            || !event.cancelable) return;
+        const target = event.target;
+        if (!event.ctrlKey && target instanceof Element && (target.closest('.ts-dropdown')
+            || (target instanceof HTMLTextAreaElement && target === document.activeElement
+                && target.scrollHeight > target.clientHeight))) return;
         event.preventDefault();
         const units = event.deltaMode === 1 ? 16 : (event.deltaMode === 2 ? scroll.clientHeight : 1);
         zoomTo(zoom * Math.exp(-event.deltaY * units * .002), {x:event.clientX, y:event.clientY});
@@ -302,9 +306,9 @@ document.addEventListener('DOMContentLoaded',()=>{
         if (event.cancelable) event.preventDefault();
     }, {passive:false});
     scroll.addEventListener('touchmove', event => {
-        if (!pinch || event.touches.length !== 2 || !event.cancelable) return;
+        if (!pinch || event.touches.length !== 2) return;
         const point = touchGeometry(Array.from(event.touches));
-        event.preventDefault();
+        if (event.cancelable) event.preventDefault();
         zoomTo(pinch.zoom * point.distance / pinch.distance, pinch.point, point);
         pinch.point = point;
     }, {passive:false});

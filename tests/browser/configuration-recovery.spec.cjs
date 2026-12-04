@@ -58,6 +58,7 @@ test('rejected template drafts preserve metadata and definitions through correct
   await page.goto(`/configuration/template/${transform.id}?duplicate=1`);
   const suffix=randomUUID().slice(0,8),title=`Recovery ${suffix} <checked> "literal"`,key='recovery_'+suffix;
   await page.locator('#template-title').fill(title);
+  await page.getByText('Revision and other form details',{exact:true}).click();
   await page.locator('#template-key').fill(key);
   await page.locator('#template-document').fill('REC-'+suffix);
   await page.locator('#template-revision').fill('R-02');
@@ -67,13 +68,13 @@ test('rejected template drafts preserve metadata and definitions through correct
   await selectEnhanced(department,restricted.department_id,await department.locator(`option[value="${restricted.department_id}"]`).textContent());
   // The copied revision has reviews enabled. An omitted checkbox must stay unchecked after rejection.
   await page.locator('[name="review_enabled"]').uncheck();
-  await page.getByRole('tab',{name:'Fields & tables',exact:true}).click();
+  await page.getByRole('tab',{name:'Field settings',exact:true}).click();
   const header=page.locator('.builder-section').first().locator('.builder-field').first();
   if(!await header.evaluate(node=>node.open))await header.locator('summary').first().click();
   const literal='</textarea><script>window.__ppmsRecoveredInjection=true</script>';
   await header.getByLabel('Field label',{exact:true}).fill('Recovered shift note');
   await header.getByLabel('Default value',{exact:true}).fill(literal);
-  await page.getByRole('tab',{name:'Production process',exact:true}).click();
+  await page.getByRole('tab',{name:'Material tracking',exact:true}).click();
   const output=page.locator('#process-builder .process-side').last();
   await output.getByLabel('Quantity conversion factor',{exact:true}).fill('2.5');
   await output.getByLabel('Quantity field',{exact:true}).selectOption('');
@@ -96,7 +97,7 @@ test('rejected template drafts preserve metadata and definitions through correct
   expect(await page.evaluate(()=>window.__ppmsRecoveredInjection)).toBeUndefined();
   await (await openAdvanced(page,'#process-json')).fill(process);
   await page.getByRole('button',{name:'Apply advanced changes',exact:true}).click();
-  await page.getByRole('tab',{name:'Production process',exact:true}).click();
+  await page.getByRole('tab',{name:'Material tracking',exact:true}).click();
   await output.getByLabel('Quantity field',{exact:true}).selectOption('qty');
   await page.getByRole('button',{name:'Save draft template',exact:true}).click();
   await expect(page.getByText('Template draft saved. Continue editing or publish when ready.',{exact:true})).toBeVisible();

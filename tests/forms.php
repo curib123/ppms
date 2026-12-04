@@ -44,15 +44,6 @@ $eggYolk = Schema::definition($catalog['egg_yolk']['schema']);
 $temperatureFields = array_column(Schema::columns($eggYolk), 'type', 'key');
 verify(($temperatureFields['ric_temp'] ?? null) === 'decimal' && ($temperatureFields['wic_temp'] ?? null) === 'decimal', 'PPM-003 must capture both chilled storage temperatures.');
 $paper = PaperLayout::load($eggYolk['paper_layout']);
-$legacyPaper = PaperLayout::load('ppm-003-r004');
-verify($legacyPaper['pages'][0]['artwork_layout'] === $paper['id']
-    && $legacyPaper['pages'][0]['art_height'] === $paper['pages'][0]['art_height'],
-    'The archived RIC sheet must also use the signature-free artwork at its original scale.');
-verify(PaperLayout::referenceText("Checked by:\n\n___________________\nJr. Supervisor") === ''
-    && PaperLayout::referenceText('Accomplished by (w/signature)') === '',
-    'Paper references must omit sign-off text.');
-verify(PaperLayout::referenceText('Released by') === 'Released by',
-    'Operational personnel headings must still be shown.');
 $tables = array_column(Schema::tables($eggYolk), null, 'key');
 $ric = ['_table'=>'ric', 'ric_line'=>'18', 'qty'=>'2.50', 'storage'=>'Chilled'];
 $wic = ['_table'=>'wic', 'wic_line'=>'26', 'wic_qty'=>'3.25', 'wic_storage'=>'Frozen'];
@@ -75,6 +66,20 @@ verify(array_slice(array_column($customPaper['pages'][0]['columns'], 'field'), 0
 verify(array_slice(array_column($customEggYolk['tables'][0]['columns'], 'key'), 0, 4) === ['ric_line', 'batch_note', 'qty', 'time'], 'PPMS must use the same underlying field order.');
 verify($customPaper['pages'][0]['draw_grid'] && !$customPaper['pages'][1]['draw_grid'], 'Only the edited sheet should redraw its grid.');
 verify(PaperLayout::placeRows($customPaper, array_column($customEggYolk['tables'], null, 'key'), [['_table'=>'ric','ric_line'=>'5','batch_note'=>'Measured']])[0]['batch_note'] === 'Measured', 'An added field must participate in personnel entry.');
+$worksheet = PaperLayout::worksheetSchema($customEggYolk, null);
+verify(!isset($worksheet['paper_layout'], $worksheet['paper_columns']) && $worksheet['summary'] === $eggYolk['summary'],
+    'The worksheet revision must discard paper settings and retain the calculations.');
+verify(array_slice(array_column($worksheet['tables'][0]['columns'], 'key'), 0, 3) === ['batch_note', 'qty', 'time']
+    && !in_array('wic_line', array_column($worksheet['tables'][1]['columns'], 'key'), true),
+    'The worksheet revision must retain field order and omit unused legacy line fields.');
+$mappedWorksheet = PaperLayout::worksheetSchema($eggYolk, ['outputs'=>[['table'=>'ric', 'quantity_field'=>'ric_line']]]);
+verify($mappedWorksheet['tables'][0]['columns'][0]['key'] === 'ric_line',
+    'A legacy line used by material tracking must remain available to the mapping.');
+$withLineSummary = $eggYolk;
+$withLineSummary['summary'][] = ['key'=>'last_line', 'label'=>'Last line', 'op'=>'MAX', 'table'=>'ric', 'column'=>'ric_line'];
+$withLineSummary = PaperLayout::worksheetSchema($withLineSummary, null);
+verify($withLineSummary['tables'][0]['columns'][0]['key'] === 'ric_line' && !isset($withLineSummary['paper_layout']),
+    'A legacy line used in a calculation must survive the worksheet conversion.');
 reject(fn () => Schema::definition(array_replace($customEggYolk, ['paper_columns'=>['ric'=>['qty','qty']]])));
 reject(fn () => Schema::definition(array_replace($eggYolk, ['paper_layout'=>'../source-forms'])));
 echo "Form schema, decimal formula, conditions, scoped summaries and amendment protections passed.\n";

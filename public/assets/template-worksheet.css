@@ -1,0 +1,127 @@
+.template-worksheet-section {
+    margin-bottom: 1rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--panel);
+}
+
+.template-worksheet-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .75rem 1rem;
+}
+
+.template-worksheet-heading h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.template-worksheet-heading .form-label {
+    margin-bottom: .25rem;
+}
+
+.template-worksheet-table-name {
+    flex: 1 1 12rem;
+    max-width: 26rem;
+}
+
+.template-worksheet-scroll {
+    overflow-x: auto;
+}
+
+.template-worksheet-scroll:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.template-worksheet {
+    width: 100%;
+    min-width: 34rem;
+    border-collapse: collapse;
+    font-size: .875rem;
+}
+
+.template-worksheet :is(th, td) {
+    padding: .4rem .55rem;
+    border-block: 1px solid var(--line);
+    border-inline-end: 1px solid var(--line);
+    vertical-align: middle;
+}
+
+.template-worksheet :is(th, td):last-child {
+    border-inline-end: 0;
+}
+
+.template-worksheet th {
+    background: var(--panel-soft);
+    color: var(--muted);
+    font-weight: 600;
+    text-align: left;
+}
+
+.template-worksheet th:first-child {
+    width: 2.5rem;
+    text-align: center;
+}
+
+.template-worksheet :is(th, td):nth-child(4) {
+    width: 5rem;
+    text-align: center;
+}
+
+.template-worksheet td:nth-child(2) {
+    min-width: 10rem;
+}
+
+.template-worksheet td:nth-child(3) {
+    min-width: 9rem;
+    width: 26%;
+}
+
+.template-worksheet :is(.form-control, .form-select) {
+    border-color: transparent;
+}
+
+.template-worksheet :is(.form-control, .form-select):is(:hover, :focus) {
+    border-color: var(--line-strong);
+}
+
+.template-worksheet .form-check-input {
+    margin: 0;
+}
+
+.template-worksheet .template-worksheet-empty {
+    padding: .75rem 1rem;
+    color: var(--muted);
+}
+
+.template-worksheet-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+}
+
+.template-worksheet-actions .btn {
+    min-width: 2rem;
+}
+
+.template-worksheet-paste {
+    padding: .65rem 1rem .75rem;
+    font-size: .875rem;
+}
+
+.template-worksheet-paste summary {
+    color: var(--accent);
+    cursor: pointer;
+}
+
+.template-worksheet-paste .form-label {
+    margin-block: .65rem .25rem;
+}
+
+.template-worksheet-paste textarea {
+    max-width: 40rem;
+}

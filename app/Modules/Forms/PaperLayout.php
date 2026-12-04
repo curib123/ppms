@@ -9,12 +9,36 @@ use DomainException;
 /** The artwork and named field positions are versioned together. */
 final class PaperLayout
 {
-    /** Display source headings without the old paper sign-off boxes. */
-    public static function referenceText(string $text): string
+    /** Prepare an editable worksheet for a new revision of a legacy form. */
+    public static function worksheetSchema(array $schema, ?array $process): array
     {
-        $signoff = '/^\s*(?:(?:prepared|received|evaluated|checked|verified|validated|confirmed|noted|approved|reviewed(?:\s+(?:and\s+confirmed|&\s+noted))?)\s+by\s*[:(]|accomplished\s+by\s+\(w\/signature\))/i';
+        $layout = self::load($schema['paper_layout'] ?? null);
+        if ($layout === null) {
+            return $schema;
+        }
+        unset($schema['paper_layout'], $schema['paper_columns']);
+        $mappings = array_merge($process['inputs'] ?? [], $process['outputs'] ?? []);
+        $lineFields = array_column($layout['pages'], 'line_field', 'table');
+        $worksheet = $schema;
+        foreach ($worksheet['tables'] as &$table) {
+            $line = $lineFields[$table['key']] ?? null;
+            $hasMapping = array_filter($mappings, static fn (array $mapping): bool =>
+                ($mapping['table'] ?? 'main') === $table['key'] && in_array($line, $mapping, true)
+            );
+            if ($line !== null && !$hasMapping) {
+                $table['columns'] = array_values(array_filter($table['columns'], static fn (array $field): bool =>
+                    $field['key'] !== $line
+                ));
+            }
+        }
+        unset($table);
 
-        return preg_match($signoff, $text) ? '' : $text;
+        try {
+            return Schema::definition($worksheet);
+        } catch (DomainException) {
+            // A formula or visibility rule can depend on a legacy line field.
+            return Schema::definition($schema);
+        }
     }
 
     public static function load(?string $id): ?array

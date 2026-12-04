@@ -28,14 +28,15 @@ $username = (string)($user->username ?? 'Personnel');
 <link rel="stylesheet" href="<?= base_url('assets/vendor/dataTables.bootstrap5.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/vendor/tom-select.bootstrap5.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/ppm.css') ?>">
-<?php if (in_array($page, ['configuration', 'record'], true)): ?>
-<link rel="stylesheet" href="<?= base_url('assets/paper-layout.css') ?>">
+<?php if ($page === 'configuration'): ?>
+<link rel="stylesheet" href="<?= base_url('assets/form-setup.css') ?>">
+<link rel="stylesheet" href="<?= base_url('assets/template-worksheet.css') ?>">
 <?php endif ?>
 <?php foreach (['jquery.min.js','bootstrap.bundle.min.js','dataTables.min.js','dataTables.bootstrap5.min.js','tom-select.complete.min.js','chart.umd.js','cytoscape.min.js'] as $asset): ?>
 <script src="<?= base_url('assets/vendor/'.$asset) ?>" defer></script>
 <?php endforeach ?>
 <?php
-$scripts = array_unique(array_merge(['ui.js','ppm.js'], $page === 'configuration' ? ['paper-layout-builder.js'] : [], ['builder.js','document.js','report-builder.js','operations.js',$page.'.js'], $page === 'record' ? ['paper-layout.js'] : [], $pageScripts ?? []));
+$scripts = array_unique(array_merge(['ui.js','ppm.js','builder.js','document.js','report-builder.js','operations.js',$page.'.js'], $pageScripts ?? []));
 foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script) && is_file(FCPATH.'assets/'.$script)):
 ?><script src="<?= base_url('assets/'.$script) ?>" defer></script><?php endif; endforeach ?>
 </head><body data-site="<?= esc(rtrim(site_url('/'),'/'),'attr') ?>" data-page="<?= esc($page,'attr') ?>">

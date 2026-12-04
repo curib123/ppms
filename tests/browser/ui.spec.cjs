@@ -21,7 +21,7 @@ async function theme(page,value) {
     await expect(page.locator('html')).toHaveAttribute('data-bs-theme',value);
 }
 
-test('Eggyolk paper editor switches sheets and saves changes made with column controls',async({page})=>{
+test('a legacy Eggyolk template opens and saves as a worksheet',async({page})=>{
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.setViewportSize({width:390,height:844});
@@ -29,25 +29,16 @@ test('Eggyolk paper editor switches sheets and saves changes made with column co
     await page.goto('/configuration');
     await page.getByRole('row').filter({has:page.getByRole('cell',{name:'PPM-003',exact:true})})
         .getByRole('link',{name:'Edit',exact:true}).first().click();
-    const ric=page.locator('[data-paper-page="ric"]'),wic=page.locator('[data-paper-page="wic"]');
-    await expect(ric).toBeVisible();
-    await expect(wic).toBeHidden();
-    await page.getByLabel('Sheet',{exact:true}).selectOption('wic');
-    await expect(ric).toBeHidden();
-    await expect(wic).toBeVisible();
-    await page.getByRole('button',{name:'Add column',exact:true}).click();
-    await page.getByLabel('Heading',{exact:true}).fill('WIC batch note');
-    await expect(page.getByLabel('Column',{exact:true}).locator('option:checked')).toHaveText('WIC batch note');
-    await page.getByRole('button',{name:'Move left',exact:true}).click();
-    await expect(wic.locator('.paper-drawn-column').nth(-2)).toContainText('WIC batch note');
-    await page.emulateMedia({media:'print'});
-    await expect(ric).toBeVisible();
-    await expect(wic).toBeVisible();
-    await page.emulateMedia({media:'screen'});
+    await expect(page.getByRole('tab',{name:'Design worksheet',exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(page.locator('[data-worksheet-name="ric_line"], [data-worksheet-name="wic_line"]')).toHaveCount(0);
+    await expect(page.locator('[data-worksheet-name="ric_temp"]')).toBeVisible();
+    await page.locator('[data-worksheet-name="wic_temp"]').fill('WIC temperature (°C)');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
     await page.getByRole('button',{name:'Save draft template',exact:true}).click();
     await expect(page.getByText('Template draft saved. Continue editing or publish when ready.',{exact:true})).toBeVisible();
-    await page.getByLabel('Sheet',{exact:true}).selectOption('wic');
-    await expect(wic.locator('.paper-drawn-column').nth(-2)).toContainText('WIC batch note');
+    await expect(page.locator('[data-worksheet-name="wic_temp"]')).toHaveValue('WIC temperature (°C)');
+    const saved = await page.request.get(new URL(page.url()).pathname + '/data');
+    expect((await saved.json()).schema).not.toHaveProperty('paper_layout');
     expect(errors).toEqual([]);
 });
 
@@ -91,33 +82,28 @@ test('visual builder creates, saves, publishes and renders a multi-table product
     await page.setViewportSize({width:1440,height:1000});
     await login(page);await theme(page,'light');
     await page.getByRole('link',{name:'Forms & configuration',exact:true}).click();
-    await page.getByRole('link',{name:'Create paper layout',exact:true}).click();
-    await expect(page.getByRole('tab',{name:'Paper layout',exact:true})).toHaveAttribute('aria-selected','true');
-    await page.getByRole('button',{name:'Add main table column',exact:true}).click();
-    const layoutLabel=page.locator('#visual-field-label');
-    await layoutLabel.fill('Output weight');
-    await page.getByRole('button',{name:'Add main table column',exact:true}).click();
-    await layoutLabel.fill('Temporary column');
-    await page.getByRole('button',{name:'Move earlier',exact:true}).click();
-    await expect(page.locator('#builder-preview th button').first()).toHaveText('Temporary column');
-    await page.getByRole('button',{name:'Remove field',exact:true}).click();
-    await expect(page.locator('#builder-preview th button')).toHaveText('Output weight');
-    await page.getByRole('tab',{name:'Document details',exact:true}).click();
+    await page.getByRole('link',{name:'New form',exact:true}).click();
+    await expect(page.getByRole('tab',{name:'Form details',exact:true})).toHaveAttribute('aria-selected','true');
     const suffix=Date.now().toString(36),title='UI acceptance '+suffix;
     await page.locator('#template-title').fill(title);
     await page.locator('#template-document').fill('UI-'+suffix);
+    await page.locator('#template-department').evaluate(select => {
+        const value=[...select.options].find(option=>option.value)?.value;
+        if(select.tomselect) select.tomselect.setValue(value);
+        else select.value=value;
+    });
+    await page.getByText('Revision and other form details',{exact:true}).click();
     await page.locator('#template-revision').fill('001');
     await page.locator('#template-effective').fill('2026-12-02');
-    await page.getByRole('tab',{name:'Fields & tables'}).click();
+    await page.getByRole('tab',{name:'Field settings',exact:true}).click();
     await page.locator('#builder-add-header').click();
     let field=page.locator('[data-builder-key="header_1"]');
     await field.getByLabel('Field label',{exact:true}).fill('Shift note');
     await field.getByLabel('Default value',{exact:true}).fill('Day shift');
-    await page.getByRole('tab',{name:'Paper layout',exact:true}).click();
-    await page.getByRole('button',{name:'Output weight',exact:true}).click();
-    await page.getByRole('button',{name:'Field settings',exact:true}).click();
     const main=page.locator('.builder-section').filter({has:page.getByRole('heading',{name:/Main production table/})});
+    await main.getByRole('button',{name:'Add field',exact:true}).click();
     field=main.locator('.builder-field').last();
+    await field.getByLabel('Field label',{exact:true}).fill('Output weight');
     await field.getByLabel('Field type',{exact:true}).selectOption('decimal');
     await field.getByLabel('Column group',{exact:true}).fill('Production');
     await field.getByLabel('Required field',{exact:true}).check();
@@ -132,20 +118,22 @@ test('visual builder creates, saves, publishes and renders a multi-table product
     await page.locator('#builder-add-summary').click();
     await page.getByLabel('Calculation label',{exact:true}).fill('Total output');
     await page.getByLabel('Source field',{exact:true}).selectOption('field_1');
-    await page.getByRole('tab',{name:'Production process',exact:true}).click();
+    await page.getByRole('tab',{name:'Material tracking',exact:true}).click();
     await page.getByRole('button',{name:'Add material output',exact:true}).click();
     await expect(page.locator('#process-builder .ts-wrapper')).toHaveCount(1);
     await page.getByLabel('Generated code format',{exact:true}).selectOption('sequence');
     await expect(page.getByLabel('Code prefix',{exact:true})).toHaveValue('LOT');
     await page.getByLabel('Code prefix',{exact:true}).fill('UI');
     await page.getByRole('button',{name:'Remove',exact:true}).click();
-    await page.getByRole('tab',{name:'Paper layout',exact:true}).click();
+    await page.getByRole('tab',{name:'Review & publish',exact:true}).click();
     await expect(page.locator('#builder-preview')).toContainText('Output weight');
     await expect(page.locator('#builder-preview')).toContainText('Personnel notes');
     await expect(page.locator('#builder-preview')).toContainText('Total output');
     await screenshot(page,testInfo,'ui-form-builder-preview');
     await page.getByRole('button',{name:'Save draft template',exact:true}).click();
     await expect(page.getByText('Template draft saved. Continue editing or publish when ready.',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Review & publish',exact:true}).click();
+    await expect(page.locator('#template-review-title')).toHaveText(title);
     await page.getByRole('button',{name:'Publish revision',exact:true}).click();
     await expect(page.getByText('New immutable template revision published.',{exact:true})).toBeVisible();
     await page.getByRole('link',{name:'Production',exact:true}).click();

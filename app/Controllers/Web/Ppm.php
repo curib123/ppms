@@ -3,7 +3,7 @@ namespace App\Controllers\Web;
 
 use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Values,Forbidden,Conflict};
-use App\Modules\Forms\ConfigurationService;
+use App\Modules\Forms\{ConfigurationService,PaperLayout};
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
 use App\Modules\Reporting\QueryService;
 use App\Modules\Traceability\TraceService;
@@ -110,7 +110,10 @@ final class Ppm extends BaseController
         return $this->run(function($u,$db){
             Access::require($u,'ppm.configure');
             $q=new QueryService($db);
-            return $this->page('configuration',['templates'=>$q->templates($u,true),'references'=>$q->references($u)]);
+            $creating = $this->request->getGet('create') === '1' || is_string(old('schema_json', null, false));
+            return $this->page('configuration', $creating
+                ? ['creating'=>true, 'references'=>$q->references($u)]
+                : ['templates'=>$q->templates($u,true)]);
         });
     }
     public function editTemplate($id)
@@ -118,6 +121,7 @@ final class Ppm extends BaseController
         return $this->run(function($u,$db)use($id){
             Access::require($u,'ppm.configure');$t=(new RecordService($db))->template($u,(int)$id);$process=null;
             if($t['process_version_id'])$process=Values::decode($db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray()['definition']);
+            $t['schema'] = PaperLayout::worksheetSchema($t['schema'], $process);
             $duplicating=$this->request->getGet('duplicate')==='1';
             if($duplicating){$t['template_key']='';$t['title'].=' (copy)';$t['id']=null;}
             return $this->page('configuration',['templates'=>[],'references'=>(new QueryService($db))->references($u),'editing'=>$t,'process'=>$process,'duplicating'=>$duplicating]);

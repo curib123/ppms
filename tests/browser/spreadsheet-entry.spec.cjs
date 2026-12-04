@@ -24,6 +24,7 @@ test('Excel ranges enter production rows atomically and use the existing save an
     await loginOperator(page);
     await page.getByRole('link', {name:'Production', exact:true}).click();
     await page.getByRole('link', {name:'Browser receipt', exact:false}).click();
+    await page.waitForLoadState('domcontentloaded');
 
     const grid = page.locator('[data-entry-grid]');
     const status = grid.locator('[data-grid-status]');

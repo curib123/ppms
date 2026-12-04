@@ -8,6 +8,35 @@
         return element;
     };
     const url = path => (document.body?.dataset.site || '') + '/' + String(path).replace(/^\/+/, '');
+    function parseClipboardTable(text) {
+        if (text.length > 256000) throw new Error('Copy a smaller range.');
+        const source = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+        const rows = [[]];
+        let value = '', quoted = false;
+        for (let index = 0; index < source.length; index++) {
+            const character = source[index];
+            if (quoted) {
+                if (character !== '"') value += character;
+                else if (source[index + 1] === '"') { value += '"'; index++; }
+                else if (index === source.length - 1 || /[\t\n]/.test(source[index + 1])) quoted = false;
+                else throw new Error('Copy a valid range from Excel.');
+            } else if (character === '\t' || character === '\n') {
+                rows.at(-1).push(value);
+                value = '';
+                if (character === '\n') rows.push([]);
+            } else if (character === '"' && value === '') {
+                quoted = true;
+            } else {
+                value += character;
+            }
+        }
+        if (quoted) throw new Error('Copy a valid range from Excel.');
+        rows.at(-1).push(value);
+        const width = rows[0].length;
+        if (rows.some(row => row.length !== width)) throw new Error('Copy a rectangular range from one table.');
+        if (rows.length * width > 2000) throw new Error('Copy at most 2,000 cells at a time.');
+        return rows;
+    }
     const labelFor = element => {
         if (element.id) {
             const explicit = document.querySelector('label[for="' + CSS.escape(element.id) + '"]');
@@ -129,7 +158,7 @@
         });
         return api;
     }
-    window.PPMS = Object.assign(window.PPMS || {},{create,url,enhanceSelects,table,badge});
+    window.PPMS = Object.assign(window.PPMS || {},{create,url,enhanceSelects,table,badge,parseClipboardTable});
     document.addEventListener('DOMContentLoaded',() => {
         const themeButtons=document.querySelectorAll('[data-theme-toggle]');
         const updateThemeLabel=() => themeButtons.forEach(button => {

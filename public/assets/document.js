@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.getElementById('exit-fullscreen')?.addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
     document.getElementById('print-document')?.addEventListener('click',()=>window.print());
     document.getElementById('entry-mode')?.addEventListener('click',event=>{
-        const active=wrapper.classList.toggle('simple-entry');event.currentTarget.textContent=active?'Table view':'Simplified entry';event.currentTarget.setAttribute('aria-pressed',String(active));
+        const active=wrapper.classList.toggle('simple-entry');event.currentTarget.textContent=active?'Spreadsheet view':'Simplified entry';event.currentTarget.setAttribute('aria-pressed',String(active));
     });
     let space=false,pan=null,pinch=null;
     document.addEventListener('keydown',event=>{if(event.code==='Space'&&!event.target.closest('input,select,textarea,button,[contenteditable]')){space=true;event.preventDefault();}});
@@ -66,18 +66,29 @@ document.addEventListener('DOMContentLoaded',()=>{
             const body=tableBody(table.key);if(!body)return;
             Array.from(body.rows).forEach((row,index)=>{
                 const rowNumber=row.querySelector('.row-no');
-                if(rowNumber)rowNumber.textContent=String(++number);
+                if(rowNumber&&!body.dataset.legacyLine)rowNumber.textContent=String(++number);
                 row.querySelectorAll('[data-field]').forEach(input=>{const prefix=table.key==='main'?'rows':'tables['+table.key+']';input.name=prefix+'['+index+']['+input.dataset.field+']';});
             });
             const rowCount=body.closest('[data-document-table]').querySelector('[data-row-count]');
             if(rowCount)rowCount.textContent=body.rows.length+' rows';
         });
     }
+    const rowTemplate=body=>body.closest('[data-document-table]').querySelector('template[data-row-template]').content.firstElementChild;
+    function rowsAvailable(body){
+        const tableLimit=Number(body.closest('[data-document-table]').dataset.maxRows);
+        return Math.min(500-form.querySelectorAll('[data-record-row]').length,tableLimit-body.rows.length);
+    }
+    function appendRows(body,count){
+        const template=rowTemplate(body);
+        const rows=Array.from({length:count},()=>template.cloneNode(true));
+        body.append(...rows);
+        reindex();
+        return rows;
+    }
     function addRow(key,values=null){
-        const body=tableBody(key),section=body.closest('[data-document-table]');
-        if(form.querySelectorAll('[data-record-row]').length>=500||body.rows.length>=Number(section.dataset.maxRows)){notify('This document has reached its row limit.',true);return;}
-        const template=Array.from(section.querySelectorAll('template[data-row-template]')).find(t=>t.dataset.rowTemplate===key);
-        const row=template.content.firstElementChild.cloneNode(true);body.append(row);reindex();
+        const body=tableBody(key);
+        if(rowsAvailable(body)<1){notify('This document has reached its row limit.',true);return;}
+        const [row]=appendRows(body,1);
         if(values)row.querySelectorAll('[data-field]').forEach(input=>setValue(input,values[input.dataset.field]));
         window.PPMS?.enhanceSelects(row);conditionalVisibility();return row;
     }
@@ -90,7 +101,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         const payload={id:id(),form_version_id:Number(named('form_version_id').value),version:version(),production_date:named('production_date').value,operation_id:named('operation_id').value,header:{},tables:{}};
         form.querySelectorAll('[name^="header["][data-field]').forEach(input=>payload.header[input.dataset.field]=input.dataset.conditionHidden==='true'?null:valueOf(input));
         tables.forEach(table=>{
-            const body=tableBody(table.key),line=body?.dataset.paperLine;
+            const body=tableBody(table.key),line=body?.dataset.legacyLine;
             const values=Array.from(body?.rows||[],row=>Object.fromEntries(Array.from(row.querySelectorAll('[data-field]'), input=>[
                 input.dataset.field,input.dataset.conditionHidden==='true'?null:valueOf(input)
             ])));
@@ -127,26 +138,115 @@ document.addEventListener('DOMContentLoaded',()=>{
     function markDirty(){if(leaving)return;dirty=true;conditionalVisibility();persist();clearTimeout(timer);if(!blocked){notify('Draft changed · saving shortly');timer=setTimeout(()=>saveAutomatically(),3000);}}
     form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
     form.addEventListener('click',event=>{
-        const add=event.target.closest('[data-add-row]');if(add){const row=addRow(add.dataset.addRow);row?.querySelector('[data-field]:not([readonly])')?.focus();markDirty();}
+        const add=event.target.closest('[data-add-row]');if(add){const row=addRow(add.dataset.addRow);if(row){row.querySelector('[data-field]:not([readonly])')?.focus();markDirty();}}
         const remove=event.target.closest('.remove-row');if(remove){remove.closest('tr').querySelectorAll('select').forEach(s=>s.tomselect?.destroy());remove.closest('tr').remove();reindex();markDirty();}
+    });
+    function spreadsheetValue(control,value){
+        const field=fields.get(control?.dataset.field);
+        if(!field||control.disabled||control.readOnly||control.dataset.lookup||field.visible_when){
+            throw new Error('Use the form controls for calculated, conditional, or lookup columns.');
+        }
+        const trimmed=value.trim();
+        if(trimmed==='')return '';
+        if(field.type==='text'){
+            if(/[\r\n\t]/.test(value))throw new Error('Use one line per text cell.');
+            if(Array.from(value).length>2000)throw new Error('Text cells can contain up to 2,000 characters.');
+            return value;
+        }
+        if(field.type==='number'||field.type==='decimal'){
+            const format=field.type==='number'?/^-?(?:0|[1-9]\d{0,11})(?:\.0{1,6})?$/:/^-?(?:0|[1-9]\d{0,11})(?:\.\d{1,6})?$/;
+            if(!format.test(trimmed))throw new Error('Use '+(field.type==='number'?'whole numbers':'numbers with up to six decimal places')+' without commas or units.');
+            return trimmed;
+        }
+        if(field.type==='boolean'){
+            if(/^(yes|true|1)$/i.test(trimmed))return '1';
+            if(/^(no|false|0)$/i.test(trimmed))return '0';
+            throw new Error('Use Yes or No.');
+        }
+        if(field.type==='select'){
+            if(Array.from(control.options).some(option=>!option.disabled&&option.value===value))return value;
+            throw new Error('Use a value from the dropdown.');
+        }
+        const date='\\d{4}-\\d{2}-\\d{2}',time='(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?';
+        const format=new RegExp('^'+(field.type==='date'?date:field.type==='time'?time:date+'[T ]'+time)+'$');
+        const probe=document.createElement('input');
+        probe.type=control.type;
+        probe.value=trimmed.replace(' ','T');
+        if(!format.test(trimmed)||!probe.value)throw new Error('Use YYYY-MM-DD for dates and 24-hour HH:MM for times.');
+        return probe.value;
+    }
+    form.addEventListener('paste',event=>{
+        const cell=event.target.closest('td[data-field-cell]');
+        const body=cell?.closest('tbody[data-table-rows]');
+        const gridStatus=body?.closest('[data-document-table]').querySelector('[data-grid-status]');
+        const text=event.clipboardData?.getData('text/plain');
+        if(!gridStatus||!text||!/[\t\r\n]/.test(text))return;
+        event.preventDefault();
+        function report(message,error=false){
+            gridStatus.textContent=message;
+            gridStatus.classList.toggle('text-danger',error);
+        }
+        let planned,missing;
+        try {
+            const rows=PPMS.parseClipboardTable(text);
+            const start=cell.parentElement.sectionRowIndex;
+            const column=cell.cellIndex;
+            const lastCell=cell.parentElement.cells[column+rows[0].length-1];
+            if(!lastCell?.matches('td[data-field-cell]'))throw new Error('The copied range is wider than the remaining columns.');
+            missing=Math.max(0,start+rows.length-body.rows.length);
+            if(missing>0&&(body.dataset.legacyLine||missing>rowsAvailable(body)))throw new Error('The copied range exceeds this form’s row limit.');
+            const template=missing?rowTemplate(body):null;
+            // Validate every destination before adding rows or replacing values.
+            planned=rows.map((row,rowOffset)=>row.map((value,columnOffset)=>{
+                const rowIndex=start+rowOffset,cellIndex=column+columnOffset;
+                const target=(body.rows[rowIndex]??template).cells[cellIndex];
+                try{
+                    return {rowIndex,cellIndex,value:spreadsheetValue(target.querySelector('[data-field]'),value)};
+                }catch(error){
+                    throw new Error('Row '+(rowIndex+1)+' · '+target.dataset.label+'. '+error.message);
+                }
+            }));
+        } catch(error) {
+            report('Paste cancelled. '+error.message,true);
+            return;
+        }
+        const added=missing?appendRows(body,missing):[];
+        for(const {rowIndex,cellIndex,value} of planned.flat()){
+            setValue(body.rows[rowIndex].cells[cellIndex].querySelector('[data-field]'),value);
+        }
+        for(const row of added)window.PPMS?.enhanceSelects(row);
+        markDirty();
+        const count=planned.length*planned[0].length;
+        report('Pasted '+count+' '+(count===1?'cell':'cells')+'. Review the values before submitting.');
     });
     form.addEventListener('keydown',event=>{
         if(event.key!=='Enter'||event.ctrlKey||event.metaKey||!event.target.matches('input[data-field]')||event.target.closest('.ts-control'))return;
-        event.preventDefault();const controls=Array.from(form.querySelectorAll('input[data-field]:not([readonly]):not(:disabled),select[data-field]:not(:disabled)')).filter(el=>el.getClientRects().length);
+        event.preventDefault();
+        const cell=event.target.closest('td[data-field-cell]');
+        const table=cell?.closest('tbody[data-table-rows]');
+        if(table?.closest('[data-entry-grid]')&&!wrapper.classList.contains('simple-entry')){
+            const offset=event.shiftKey?-1:1;
+            for(let index=cell.parentElement.sectionRowIndex+offset;index>=0&&index<table.rows.length;index+=offset){
+                const input=table.rows[index].cells[cell.cellIndex]?.querySelector('[data-field]:not([readonly]):not(:disabled)');
+                if(input?.getClientRects().length){input.focus();break;}
+            }
+            return;
+        }
+        const controls=Array.from(form.querySelectorAll('input[data-field]:not([readonly]):not(:disabled),select[data-field]:not(:disabled)')).filter(el=>el.getClientRects().length);
         controls[controls.indexOf(event.target)+1]?.focus();
     });
     function updatePreview(preview){
         if(!preview)return;if(preview.error){notify('Draft saved · '+preview.error,true);return;}
         form.querySelectorAll('[name^="header["][data-calculated]').forEach(input=>setValue(input,preview.header?.[input.dataset.field]));
         const counters={};(preview.rows||[]).forEach(values=>{
-            const key=values._table||'main',body=tableBody(key),line=body?.dataset.paperLine,index=counters[key]||0;
+            const key=values._table||'main',body=tableBody(key),line=body?.dataset.legacyLine,index=counters[key]||0;
             counters[key]=index+1;
             const row=body?.rows[line?Number(values[line])-1:index];
             row?.querySelectorAll('[data-calculated]').forEach(input=>setValue(input,values[input.dataset.field]));
         });
         document.querySelectorAll('[data-summary]').forEach(el=>{
             const value=preview.summary?.[el.dataset.summary];
-            el.textContent=schema.paper_layout?normalizeValue(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1'):(value??'—');
+            el.textContent=value??'—';
         });
         conditionalVisibility();
     }
@@ -281,7 +381,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         named('production_date').value=data.production_date||'';
         form.querySelectorAll('[name^="header["][data-field]').forEach(input=>setValue(input,data.header?.[input.dataset.field]));
         tables.forEach(table=>{
-            const body=tableBody(table.key),line=body.dataset.paperLine;
+            const body=tableBody(table.key),line=body.dataset.legacyLine;
             const values=data.tables?.[table.key]||(table.key==='main'?data.rows:[])||[];
             if(line){
                 const byLine=new Map(values.map((row,index)=>[Number(row[line]??index+1),row]));
@@ -293,7 +393,6 @@ document.addEventListener('DOMContentLoaded',()=>{
             body.querySelectorAll('select').forEach(s=>s.tomselect?.destroy());body.replaceChildren();
             values.forEach(row=>addRow(table.key,row));
         });
-        form.dispatchEvent(new Event('paper-fields-restored'));
         reindex();recovery.classList.add('d-none');markDirty();
     });
     recovery.querySelector('[data-discard-draft]').addEventListener('click',()=>{try{localStorage.removeItem(storageKey);}catch{}saved=null;recovery.classList.add('d-none');});

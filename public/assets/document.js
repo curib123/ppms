@@ -19,7 +19,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const isInteractive = target => target instanceof Element && Boolean(target.closest(interactiveSelector));
     const isFullscreen = () => wrapper.classList.contains('document-fullscreen');
     const isExpanded = () => wrapper.classList.contains('document-expanded');
-    let zoom = 1, pan = null, pinch = null, spaceHeld = false, opening = false, viewportFrame = null;
+    let zoom = 1, fitZoom = 1, pan = null, pinch = null, spaceHeld = false, opening = false, viewportFrame = null;
+    let normalView = null;
     let inactiveBackground = [];
 
     function zoomTo(value, anchor, destination = anchor) {
@@ -36,6 +37,24 @@ document.addEventListener('DOMContentLoaded',()=>{
         scroll.scrollLeft += after.left + (origin.x - before.left) * scale - target.x;
         scroll.scrollTop += after.top + (origin.y - before.top) * scale - target.y;
         fitFullscreenToViewport();
+    }
+
+    function fitWorksheet() {
+        // Give wide tables room on the sheet before fitting it to the viewport.
+        const savedZoom = canvas.style.zoom;
+        canvas.style.zoom = '1';
+        canvas.style.removeProperty('--fullscreen-sheet-width');
+        const tableOverflow = isFullscreen() ? Math.max(0, ...Array.from(
+            canvas.querySelectorAll('.production-table'), table => table.scrollWidth - table.clientWidth
+        )) : 0;
+        if (tableOverflow) canvas.style.setProperty('--fullscreen-sheet-width', (canvas.offsetWidth + tableOverflow) + 'px');
+        const width = Math.max(canvas.offsetWidth, canvas.scrollWidth);
+        const padding = getComputedStyle(scroll);
+        const available = scroll.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+        canvas.style.zoom = savedZoom;
+        zoomTo(width > 0 ? Math.min(1, available / width) : 1);
+        fitZoom = zoom;
+        scroll.scrollTo(0, 0);
     }
 
     function fitFullscreenToViewport() {
@@ -104,17 +123,31 @@ document.addEventListener('DOMContentLoaded',()=>{
         if (exitFullscreen) exitFullscreen.hidden = !active;
         if (panButton) panButton.hidden = !active;
         if (active) {
+            setPanMode(true);
             scroll.focus({preventScroll:true});
+            fitWorksheet();
             fitFullscreenToViewport();
             return;
         }
         spaceHeld = false;
         pinch = null;
         setPanMode(false);
+        canvas.style.removeProperty('--fullscreen-sheet-width');
+        if (normalView) {
+            zoomTo(normalView.zoom);
+            scroll.scrollTo(normalView.left, normalView.top);
+            normalView = null;
+        }
         openFullscreen?.focus({preventScroll:true});
     }
 
-    for (const [id, step] of [['zoom-in', .1], ['zoom-out', -.1]]) {
+    const zoomControls = {
+        'zoom-in': () => zoomTo(zoom + .1),
+        'zoom-out': () => zoomTo(zoom - .1),
+        'zoom-fit': fitWorksheet,
+        'zoom-fit-label': fitWorksheet,
+    };
+    for (const [id, action] of Object.entries(zoomControls)) {
         const button = document.getElementById(id);
         button?.addEventListener('pointerdown', event => {
             const field = document.activeElement;
@@ -122,10 +155,11 @@ document.addEventListener('DOMContentLoaded',()=>{
                 event.preventDefault();
             }
         });
-        button?.addEventListener('click', () => zoomTo(zoom + step));
+        button?.addEventListener('click', action);
     }
     openFullscreen?.addEventListener('click', async () => {
         if (opening || isFullscreen()) return;
+        normalView = {zoom, left:scroll.scrollLeft, top:scroll.scrollTop};
         opening = true;
         try {
             // Mobile browsers may leave native fullscreen when opening the keyboard.
@@ -154,6 +188,13 @@ document.addEventListener('DOMContentLoaded',()=>{
         }
     }
     exitFullscreen?.addEventListener('click', closeFullscreen);
+    wrapper.addEventListener('keydown', event => {
+        if (isExpanded() && event.key === 'Escape' && !event.defaultPrevented && !event.isComposing
+            && !event.target.closest(editorSelector + ', .ts-wrapper')) {
+            event.preventDefault();
+            closeFullscreen();
+        }
+    });
     panButton?.addEventListener('click', () => setPanMode(!wrapper.classList.contains('pan-enabled')));
     document.addEventListener('fullscreenchange', () => {
         if (!isExpanded()) setFullscreen(document.fullscreenElement === wrapper);
@@ -166,7 +207,11 @@ document.addEventListener('DOMContentLoaded',()=>{
     scroll.addEventListener('keydown', event => {
         if (!isFullscreen() || event.target !== scroll || event.defaultPrevented
             || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-        const movement = {ArrowLeft:[-72,0], ArrowRight:[72,0], ArrowUp:[0,-72], ArrowDown:[0,72]};
+        const pageStep = scroll.clientHeight * .9;
+        const movement = {
+            ArrowLeft:[-72,0], ArrowRight:[72,0], ArrowUp:[0,-72], ArrowDown:[0,72],
+            PageUp:[0,-pageStep], PageDown:[0,pageStep],
+        };
         if (Object.hasOwn(movement, event.key) && !event.shiftKey) {
             const [x,y] = movement[event.key];
             scroll.scrollBy(x,y);
@@ -174,9 +219,9 @@ document.addEventListener('DOMContentLoaded',()=>{
             zoomTo(zoom + .1);
         } else if (event.shiftKey) return;
         else if (event.key === '-') zoomTo(zoom - .1);
-        else if (event.key === '0') zoomTo(1);
+        else if (event.key === '0') fitWorksheet();
+        else if (event.key === '1') zoomTo(1);
         else if (event.key === ' ') spaceHeld = true;
-        else if (event.key === 'Escape' && isExpanded()) closeFullscreen();
         else return;
         event.preventDefault();
     });
@@ -205,10 +250,21 @@ document.addEventListener('DOMContentLoaded',()=>{
         scroll.addEventListener(type, event => stopPointerPan(event.pointerId));
     }
     scroll.addEventListener('wheel', event => {
-        if (!isFullscreen() || !event.ctrlKey || event.altKey || event.metaKey || isInteractive(event.target)) return;
+        if (!isFullscreen() || !event.deltaY || event.altKey || event.metaKey || event.shiftKey
+            || isInteractive(event.target) || !event.cancelable) return;
         event.preventDefault();
-        zoomTo(zoom - event.deltaY * .002, {x:event.clientX, y:event.clientY});
+        const units = event.deltaMode === 1 ? 16 : (event.deltaMode === 2 ? scroll.clientHeight : 1);
+        zoomTo(zoom * Math.exp(-event.deltaY * units * .002), {x:event.clientX, y:event.clientY});
     }, {passive:false});
+    scroll.addEventListener('dblclick', event => {
+        if (!isFullscreen() || isInteractive(event.target)) return;
+        event.preventDefault();
+        if (Math.abs(zoom - fitZoom) < .01) {
+            zoomTo(fitZoom * 2.5, {x:event.clientX, y:event.clientY});
+        } else {
+            fitWorksheet();
+        }
+    });
 
     function touchGeometry(touches) {
         const [first, second] = touches;
@@ -277,6 +333,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.getElementById('print-document')?.addEventListener('click', () => window.print());
     document.getElementById('entry-mode')?.addEventListener('click',event=>{
         const active=wrapper.classList.toggle('simple-entry');event.currentTarget.textContent=active?'Spreadsheet view':'Simplified entry';event.currentTarget.setAttribute('aria-pressed',String(active));
+        if (isFullscreen()) fitWorksheet();
     });
     if(!form)return;
 

@@ -240,7 +240,15 @@ textarea.form-control {line-height:1.65}
 /* Production documents stay white for familiar paper-like data capture. */
 .document-wrapper {border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--canvas) 60%,var(--line));overflow:hidden}
 .document-toolbar {display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:var(--panel);border-bottom:1px solid var(--line);gap:12px;font-size:.8125rem}
-.document-toolbar span {align-self:center}
+.document-toolbar-identity {min-width:0;overflow-wrap:anywhere}
+.document-view-controls {gap:.5rem}
+.document-fullscreen-title,.document-fullscreen-fit,.document-fullscreen-hint {display:none}
+.document-wrapper:not(.document-fullscreen) .document-zoom-label {
+    border-color:transparent;
+    background:transparent;
+    padding-inline:.15rem;
+}
+.document-wrapper:not(.document-fullscreen) .document-zoom-label:hover {text-decoration:underline}
 .document-scroll {overflow:auto;padding:24px;max-height:75vh}
 .document {background:#fff;color:#202124;padding:26px;min-width:640px;min-height:300px;transform-origin:top left;box-shadow:0 3px 15px #0001;--ink:#202124;--muted:#62636c;--panel:#fff;--panel-soft:#f6f6f8;--line:#dedee4;--line-strong:#c7c7ce;--accent:#b42332;--accent-soft:#fcecef;--bs-body-color:#202124;--bs-body-bg:#fff;--bs-secondary-color:#62636c;--bs-border-color:#dedee4;color-scheme:light}
 .document h2 {font-size:1.125rem;font-weight:650}
@@ -300,25 +308,62 @@ textarea.form-control {line-height:1.65}
         transform:translate(var(--document-viewport-left, 0), var(--document-viewport-top, 0));
         border:0;
         border-radius:0;
-        background:#16171b;
+        background:#14171c;
     }
     .document-wrapper.document-fullscreen .document-toolbar {
         flex:none;
         flex-wrap:wrap;
-        padding-top:max(9px, env(safe-area-inset-top, 0px));
-        background:#202127;
+        gap:8px 12px;
+        padding:8px 12px;
+        padding-top:max(8px, env(safe-area-inset-top, 0px));
+        padding-left:max(12px, env(safe-area-inset-left, 0px));
+        padding-right:max(12px, env(safe-area-inset-right, 0px));
+        background:#1f242b;
         color:#fff;
-        border-color:#45464e;
+        border-color:#343b45;
     }
-    .document-wrapper.document-fullscreen .document-toolbar .btn-outline-secondary {
-        --bs-btn-color:#f0f0f4;
-        --bs-btn-border-color:#888a95;
-        --bs-btn-hover-bg:#42444e;
-        --bs-btn-hover-border-color:#adaeba;
+    .document-wrapper.document-fullscreen .document-toolbar-identity {flex:1 1 11rem}
+    .document-wrapper.document-fullscreen .document-fullscreen-title {
+        display:block;
+        overflow:hidden;
+        text-overflow:ellipsis;
+        white-space:nowrap;
+        font-size:.875rem;
+        font-weight:650;
+    }
+    .document-wrapper.document-fullscreen #draft-status {
+        display:block;
+        color:#c6ccd6;
+        font-size:.75rem;
+    }
+    .document-wrapper.document-fullscreen .document-view-controls {gap:6px;max-width:100%}
+    .document-wrapper.document-fullscreen .document-fullscreen-fit {display:inline-block}
+    .document-wrapper.document-fullscreen .document-zoom-label {font-variant-numeric:tabular-nums}
+    .document-wrapper.document-fullscreen .document-view-controls .btn-outline-secondary {
+        --bs-btn-color:#fff;
+        --bs-btn-bg:#2a3038;
+        --bs-btn-border-color:#58616f;
+        --bs-btn-hover-color:#fff;
+        --bs-btn-hover-bg:#343c46;
+        --bs-btn-hover-border-color:#717c8c;
+        --bs-btn-active-color:#fff;
+        --bs-btn-active-bg:#424c59;
+        min-width:36px;
+        min-height:36px;
+        padding:5px 10px;
+        border-radius:8px;
+        font-weight:600;
+    }
+    .document-wrapper.document-fullscreen .document-view-controls .document-zoom-label {
+        min-width:58px;
+    }
+    .document-wrapper.document-fullscreen .document-view-controls button:focus-visible {
+        outline:2px solid #8fb4ff;
+        outline-offset:2px;
     }
     .document-wrapper.document-fullscreen .document-toolbar [aria-pressed="true"] {
-        background:#42444e;
-        outline:1px solid #f0f0f4;
+        background:#424c59;
+        border-color:#8a98ac;
     }
     .document-wrapper.document-fullscreen #draft-status.text-danger {color:#ff9aa4 !important}
     .document-wrapper.document-fullscreen .document-scroll {
@@ -327,21 +372,50 @@ textarea.form-control {line-height:1.65}
         min-width:0;
         max-height:none;
         overflow:auto;
+        padding:12px;
         scroll-padding:8px;
         overscroll-behavior:contain;
         touch-action:pan-x pan-y;
     }
     .document-wrapper.document-fullscreen .document-scroll:focus-visible {
-        outline:2px solid #e6979e;
+        outline:2px solid #8fb4ff;
         outline-offset:-2px;
     }
     .document-wrapper.document-fullscreen .production-table {
         max-height:none;
         overflow:visible;
     }
-    .document-wrapper.document-fullscreen .document {max-width:1600px;margin-inline:auto}
+    .document-wrapper.document-fullscreen .document {
+        width:var(--fullscreen-sheet-width, auto);
+        max-width:var(--fullscreen-sheet-width, 1600px);
+        margin-inline:auto;
+        border-radius:0;
+        box-shadow:0 2px 14px #0008;
+    }
     .document-wrapper.pan-enabled .document-scroll {cursor:grab}
     .document-wrapper.panning .document-scroll {cursor:grabbing;user-select:none}
+}
+@media screen and (min-width:768px) and (hover:hover) and (pointer:fine) {
+    .document-wrapper.document-fullscreen.pan-enabled:not(.panning) .document-fullscreen-hint {
+        position:absolute;
+        z-index:3;
+        bottom:14px;
+        left:50%;
+        display:block;
+        width:max-content;
+        max-width:calc(100% - 28px);
+        padding:6px 12px;
+        transform:translateX(-50%);
+        border-radius:999px;
+        background:#14171ce8;
+        color:#e1e5ed;
+        font-size:.75rem;
+        text-align:center;
+        pointer-events:none;
+    }
+    .document-wrapper.document-fullscreen:has(.document-scroll :is(input,select,textarea,[contenteditable]):focus) .document-fullscreen-hint {
+        visibility:hidden;
+    }
 }
 .review-row {padding:14px 0;border-bottom:1px solid var(--line)}
 .review-row strong {font-size:.875rem}

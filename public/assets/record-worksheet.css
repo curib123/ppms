@@ -389,13 +389,6 @@ body[data-page="record"] .record-page-heading {
         min-width: 0;
     }
 
-    #document-wrapper.document-fullscreen .document-toolbar .btn-outline-secondary {
-        --bs-btn-bg: #2d2e37;
-        --bs-btn-hover-color: #fff;
-        --bs-btn-active-bg: #42444e;
-        --bs-btn-active-color: #fff;
-    }
-
     #document-wrapper:not(.simple-entry) [data-entry-grid] .production-table {
         border-inline: 0;
         border-radius: 0;

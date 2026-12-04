@@ -66,17 +66,23 @@ $globalRow = 0;
 </div>
 <section id="document-wrapper" class="document-wrapper" aria-label="Production worksheet" data-readonly="<?= $readonly ? 'true' : 'false' ?>">
     <div class="document-toolbar">
-        <span id="draft-status" aria-live="polite"><?= $readonly ? ($reversed ? 'Reversed document' : 'Official document') : 'Changes save automatically as a draft' ?></span>
-        <div class="d-flex flex-wrap align-items-center gap-2" role="group" aria-label="Worksheet view controls">
+        <div class="document-toolbar-identity">
+            <span class="document-fullscreen-title" title="<?= esc($template['title'], 'attr') ?>"><?= esc($template['title']) ?></span>
+            <span id="draft-status" aria-live="polite"><?= $readonly ? ($reversed ? 'Reversed document' : 'Official document') : 'Changes save automatically as a draft' ?></span>
+        </div>
+        <div class="document-view-controls d-flex flex-wrap align-items-center" role="group" aria-label="Worksheet view controls">
             <button type="button" class="btn btn-sm btn-outline-secondary" id="entry-mode" aria-pressed="false">Simplified entry</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-out" aria-label="Zoom out">−</button>
-            <output id="zoom-level" aria-live="polite" aria-label="Worksheet zoom">100%</output>
+            <button type="button" class="btn btn-sm btn-outline-secondary document-zoom-label" id="zoom-fit-label" aria-label="Fit worksheet to screen" title="Fit worksheet to screen">
+                <output id="zoom-level" aria-live="polite" aria-label="Worksheet zoom">100%</output>
+            </button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary document-fullscreen-fit" id="zoom-fit" title="Fit worksheet to screen">Fit</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="pan-document" aria-pressed="false" title="Drag to pan the worksheet" hidden>Pan</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="exit-fullscreen" aria-label="Exit fullscreen" title="Exit fullscreen (Esc)" hidden>Exit</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="exit-fullscreen" aria-label="Exit fullscreen" title="Exit fullscreen (Esc)" hidden>Close</button>
         </div>
     </div>
-    <p class="visually-hidden" id="document-viewport-help">In fullscreen, focus the worksheet to pan with the arrow keys or zoom with plus, minus, and zero. Focus a cell to type.</p>
+    <p class="visually-hidden" id="document-viewport-help">In fullscreen, focus the worksheet. Use plus and minus to zoom, 0 to fit, 1 for actual size, and the arrow keys or Page Up and Page Down to pan. Focus a cell to type.</p>
     <div class="document-scroll" id="document-scroll" tabindex="0" aria-label="Worksheet viewport" aria-describedby="document-viewport-help">
         <div class="document record-sheet" id="document">
             <header class="record-sheet-heading">
@@ -277,6 +283,7 @@ $globalRow = 0;
             <?php endif ?>
         </div>
     </div>
+    <div class="document-fullscreen-hint" aria-hidden="true">Scroll to zoom · Drag to pan · Double-click to fit</div>
 </section>
 <script type="application/json" id="document-schema"><?= json_encode($schema,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
 <?php if(!$readonly): ?><section class="panel mt-3"><h2>Submit production data</h2><p>Submission validates the saved document and posts inventory and traceability together. Optional reviews can follow afterward.</p><form method="post" action="<?= site_url('production/submit/'.$record['id']) ?>" id="submit-record"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><button class="btn btn-primary" <?= $record['version']<1?'disabled':'' ?>>Submit saved record</button></form></section><?php endif ?>

@@ -3,14 +3,15 @@ const {randomUUID} = require('node:crypto');
 
 const password = process.env.PPMS_BROWSER_PASSWORD;
 
-async function openWorksheet(page) {
+async function openWorksheet(page, name = 'Browser receipt') {
     if (!password) throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable test users.');
     await page.goto('/login');
     await page.locator('#email').fill('operator@example.test');
     await page.locator('#password').fill(password);
     await page.getByRole('button', {name:'Sign in', exact:true}).click();
     await page.goto('/production');
-    await page.getByRole('link', {name:'Browser receipt'}).click();
+    await page.getByRole('link', {name}).click();
+    await page.waitForLoadState('domcontentloaded');
     await expect(page.locator('#record-form')).toBeVisible();
 }
 
@@ -33,28 +34,56 @@ async function dragByMouse(page, viewport) {
     await page.mouse.up();
 }
 
+async function viewportSurface(viewport) {
+    const box = await viewport.boundingBox();
+    return {x:box.x + 16, y:box.y + 8};
+}
+
 test('fullscreen viewport zoom and pan leave worksheet typing and draft saving intact', async ({page}) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize({width:820,height:640});
     await openWorksheet(page);
     await expect(page.locator('#exit-fullscreen')).toBeHidden();
+    await expect(page.locator('#zoom-fit')).toBeHidden();
     expect(await page.evaluate(() => !document.body.dispatchEvent(new KeyboardEvent('keydown', {
         key: ' ', code: 'Space', bubbles: true, cancelable: true,
     })))).toBe(false);
     await page.locator('#add-row').click();
     await enterFullscreen(page);
     const viewport = page.locator('#document-scroll');
+    const zoomLevel = page.locator('#zoom-level');
     await expect(viewport).toBeFocused();
+    await expect(zoomLevel).toHaveText('100%');
+    await expect(page.locator('.document-fullscreen-title')).toBeVisible();
+    await expect(page.locator('.document-fullscreen-title')).toContainText('Browser receipt');
 
     await page.locator('#zoom-in').click();
     await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
     await page.locator('#zoom-out').click();
-    await expect(page.locator('#zoom-level')).toHaveText('100%');
+    await expect(zoomLevel).toHaveText('100%');
+    const surface = await viewportSurface(viewport);
+    await page.mouse.move(surface.x, surface.y);
+    await page.mouse.wheel(0, -120);
+    await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
+    await page.locator('#zoom-fit').click();
+    await expect(zoomLevel).toHaveText('100%');
+    await page.mouse.dblclick(surface.x, surface.y);
+    await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
+    await page.mouse.dblclick(surface.x, surface.y);
+    await expect(zoomLevel).toHaveText('100%');
+    await page.locator('#zoom-in').click();
+    await page.locator('#zoom-fit-label').click();
+    await expect(zoomLevel).toHaveText('100%');
+
+    await viewport.press('+');
+    await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
+    await viewport.press('1');
+    await expect(zoomLevel).toHaveText('100%');
     await viewport.press('+');
     await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
     await viewport.press('0');
-    await expect(page.locator('#zoom-level')).toHaveText('100%');
+    await expect(zoomLevel).toHaveText('100%');
     for (let index = 0; index < 8; index++) await page.locator('#zoom-in').click();
     expect(await viewport.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(100);
     await viewport.evaluate(element => element.scrollTo(0, 0));
@@ -62,8 +91,21 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
     await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
     await viewport.press('ArrowDown');
     await expect.poll(() => offset(viewport, 'scrollTop')).toBeGreaterThan(0);
+    await viewport.evaluate(element => element.scrollTo(0, 0));
+    await viewport.press('PageDown');
+    await expect.poll(() => offset(viewport, 'scrollTop')).toBeGreaterThan(0);
+    await viewport.press('PageUp');
+    await expect.poll(() => offset(viewport, 'scrollTop')).toBe(0);
+
+    await dragByMouse(page, viewport);
+    await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
+    const pan = page.locator('#pan-document');
+    await expect(pan).toHaveAttribute('aria-pressed', 'true');
+    await pan.click();
+    await expect(pan).toHaveAttribute('aria-pressed', 'false');
 
     await viewport.evaluate(element => element.scrollTo(0, 0));
+    await viewport.focus();
     await page.keyboard.down('Space');
     try {
         await dragByMouse(page, viewport);
@@ -72,7 +114,6 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
     }
     await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
     await viewport.evaluate(element => element.scrollTo(0, 0));
-    const pan = page.locator('#pan-document');
     await pan.click();
     await expect(pan).toHaveAttribute('aria-pressed', 'true');
     await dragByMouse(page, viewport);
@@ -88,8 +129,11 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
     await page.keyboard.press('ArrowLeft');
     expect(await remarks.evaluate(input => input.selectionStart)).toBe('Shift note'.length);
     const zoomBeforeWheel = await zoomPercentage(page);
-    const wheelArea = await viewport.boundingBox();
-    await page.mouse.move(wheelArea.x + 16, wheelArea.y + 8);
+    await remarks.dblclick();
+    await expect(zoomLevel).toHaveText(zoomBeforeWheel + '%');
+    await expect(remarks).toBeFocused();
+    const wheelSurface = await viewportSurface(viewport);
+    await page.mouse.move(wheelSurface.x, wheelSurface.y);
     await page.keyboard.down('Control');
     try {
         await page.mouse.wheel(0, 120);
@@ -125,6 +169,20 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
     expect(errors).toEqual([]);
 });
 
+test('fullscreen fits a wide production table inside its worksheet', async ({page}) => {
+    await page.setViewportSize({width:1280,height:880});
+    await openWorksheet(page, /PPM-002/);
+    await enterFullscreen(page);
+    const viewport = page.locator('#document-scroll');
+    await expect.poll(() => viewport.evaluate(element => {
+        const sheet = element.querySelector('.record-sheet');
+        const table = sheet.querySelector('.production-table table').getBoundingClientRect();
+        const paper = sheet.getBoundingClientRect();
+        const view = element.getBoundingClientRect();
+        return table.left >= paper.left && table.right <= paper.right + 1 && paper.right <= view.right + 1;
+    })).toBe(true);
+});
+
 test.describe('touch worksheet', () => {
     test.use({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
 
@@ -154,11 +212,12 @@ test.describe('touch worksheet', () => {
         });
         const middle = box.x + box.width / 2;
         const top = box.y + 8;
+        const zoomBeforePinch = await zoomPercentage(page);
         await touch('touchStart', [[middle - 30, top], [middle + 30, top]]);
         await touch('touchMove', [[middle - 60, top], [middle + 60, top]]);
         await touch('touchMove', [[middle - 85, top], [middle + 85, top]]);
         await touch('touchEnd', []);
-        await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
+        await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(zoomBeforePinch);
         await viewport.evaluate(element => element.scrollTo(0, 0));
         await touch('touchStart', [[middle + 90, top]]);
         await touch('touchMove', [[middle + 45, top]]);

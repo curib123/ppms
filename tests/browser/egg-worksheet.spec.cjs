@@ -50,6 +50,7 @@ async function loginOperator(page) {
 
 async function openWorksheet(page, code) {
     await page.getByRole('link', {name:new RegExp(code)}).click();
+    await page.waitForLoadState('domcontentloaded');
     await expect(page.locator('#document.record-sheet')).toBeVisible();
 }
 

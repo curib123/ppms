@@ -9,6 +9,14 @@ use DomainException;
 /** The artwork and named field positions are versioned together. */
 final class PaperLayout
 {
+    /** Display source headings without the old paper sign-off boxes. */
+    public static function referenceText(string $text): string
+    {
+        $signoff = '/^\s*(?:(?:prepared|received|evaluated|checked|verified|validated|confirmed|noted|approved|reviewed(?:\s+(?:and\s+confirmed|&\s+noted))?)\s+by\s*[:(]|accomplished\s+by\s+\(w\/signature\))/i';
+
+        return preg_match($signoff, $text) ? '' : $text;
+    }
+
     public static function load(?string $id): ?array
     {
         if ($id === null) {

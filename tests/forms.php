@@ -44,6 +44,15 @@ $eggYolk = Schema::definition($catalog['egg_yolk']['schema']);
 $temperatureFields = array_column(Schema::columns($eggYolk), 'type', 'key');
 verify(($temperatureFields['ric_temp'] ?? null) === 'decimal' && ($temperatureFields['wic_temp'] ?? null) === 'decimal', 'PPM-003 must capture both chilled storage temperatures.');
 $paper = PaperLayout::load($eggYolk['paper_layout']);
+$legacyPaper = PaperLayout::load('ppm-003-r004');
+verify($legacyPaper['pages'][0]['artwork_layout'] === $paper['id']
+    && $legacyPaper['pages'][0]['art_height'] === $paper['pages'][0]['art_height'],
+    'The archived RIC sheet must also use the signature-free artwork at its original scale.');
+verify(PaperLayout::referenceText("Checked by:\n\n___________________\nJr. Supervisor") === ''
+    && PaperLayout::referenceText('Accomplished by (w/signature)') === '',
+    'Paper references must omit sign-off text.');
+verify(PaperLayout::referenceText('Released by') === 'Released by',
+    'Operational personnel headings must still be shown.');
 $tables = array_column(Schema::tables($eggYolk), null, 'key');
 $ric = ['_table'=>'ric', 'ric_line'=>'18', 'qty'=>'2.50', 'storage'=>'Chilled'];
 $wic = ['_table'=>'wic', 'wic_line'=>'26', 'wic_qty'=>'3.25', 'wic_storage'=>'Frozen'];

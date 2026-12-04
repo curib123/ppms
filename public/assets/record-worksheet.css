@@ -479,6 +479,12 @@ body[data-page="record"] .record-page-heading {
         display: none !important;
     }
 
+    .record-sheet[data-print-filled-only] .record-table-section:not(:has(tbody > tr:not(.record-print-empty))),
+    .record-sheet[data-print-filled-only] [data-header-field]:has(> .record-value:empty),
+    .record-sheet[data-print-filled-only] .production-table thead > tr:not(.record-print-column-headings) {
+        display: none !important;
+    }
+
     #document-wrapper,
     #document-scroll {
         display: block !important;

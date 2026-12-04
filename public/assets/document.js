@@ -317,30 +317,37 @@ document.addEventListener('DOMContentLoaded',()=>{
     function clearPrintValues() {
         canvas.classList.remove('has-print-values');
         canvas.querySelectorAll('.record-print-value').forEach(value => value.remove());
-        canvas.querySelectorAll('.record-print-empty').forEach(row => row.classList.remove('record-print-empty'));
+        canvas.querySelectorAll('.record-print-empty').forEach(element => element.classList.remove('record-print-empty'));
     }
 
     function preparePrintValues() {
-        if (!form) return;
         clearPrintValues();
+        if (!form) return;
+        const printFilledOnly = canvas.hasAttribute('data-print-filled-only');
         const displayedControls = form.querySelectorAll('#production-date, [data-field]:not([type="hidden"])');
         for (const control of displayedControls) {
             if (control.disabled || control.dataset.conditionHidden === 'true') continue;
             const cell = control.closest('[data-field-cell], .record-detail-field');
             if (!cell) continue;
-            const value = document.createElement('span');
-            value.className = 'record-print-value';
-            value.textContent = control.tagName === 'SELECT' && control.value
+            const text = control.tagName === 'SELECT' && control.value
                 ? control.selectedOptions[0]?.textContent ?? control.value
                 : control.value;
+            if (printFilledOnly && cell.hasAttribute('data-header-field') && !text.trim()) {
+                cell.classList.add('record-print-empty');
+                continue;
+            }
+            const value = document.createElement('span');
+            value.className = 'record-print-value';
+            value.textContent = text;
             cell.append(value);
         }
-        for (const body of form.querySelectorAll('tbody[data-legacy-line]')) {
+        const tableBodies = printFilledOnly ? 'tbody[data-table-rows]' : 'tbody[data-legacy-line]';
+        for (const body of form.querySelectorAll(tableBodies)) {
             const rows = Array.from(body.rows);
             const emptyRows = rows.filter(row => !Array.from(
                 row.querySelectorAll('[data-field]:not([type="hidden"]):not([data-calculated])')
             ).some(control => !control.disabled && control.dataset.conditionHidden !== 'true' && control.value.trim()));
-            if (emptyRows.length === rows.length) emptyRows.shift();
+            if (!printFilledOnly && emptyRows.length === rows.length) emptyRows.shift();
             emptyRows.forEach(row => row.classList.add('record-print-empty'));
         }
         canvas.classList.add('has-print-values');

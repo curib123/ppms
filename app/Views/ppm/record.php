@@ -4,6 +4,7 @@ use App\Modules\Forms\{EggFormPresentation, PaperLayout, Schema};
 
 $schema = $template['schema'];
 $templateKey = (string) ($template['template_key'] ?? '');
+$printFilledOnly = $templateKey === 'egg_yolk';
 $displaySchema = EggFormPresentation::apply($templateKey, $schema);
 $tables = Schema::tables($displaySchema);
 $mainLabel = EggFormPresentation::mainTableLabel($templateKey);
@@ -85,7 +86,7 @@ $globalRow = 0;
     </div>
     <p class="visually-hidden" id="document-viewport-help">In fullscreen, focus the worksheet. Use plus and minus to zoom, 0 to fit, 1 for actual size, and the arrow keys or Page Up and Page Down to pan. Focus a cell to type.</p>
     <div class="document-scroll" id="document-scroll" tabindex="0" aria-label="Worksheet viewport" aria-describedby="document-viewport-help">
-        <div class="document record-sheet" id="document">
+        <div class="document record-sheet" id="document" <?= $printFilledOnly ? 'data-print-filled-only' : '' ?>>
             <header class="record-sheet-heading">
                 <div class="record-sheet-eyebrow"><?= esc($reversed ? 'Reversed record' : ucfirst($record['status']) . ' record') ?></div>
                 <h1 class="record-sheet-title"><?= esc($template['title']) ?></h1>
@@ -171,13 +172,26 @@ $globalRow = 0;
                 }
                 $prefix = $key === 'main' ? 'rows' : 'tables[' . $key . ']';
                 $sectionId = 'record-table-' . $key;
-                $titleId = $sectionId . '-title'; ?>
+                $titleId = $sectionId . '-title';
+                $label = $tableLabel($table);
+                $printLabel = $printFilledOnly ? match ($label) {
+                    'RIC releases' => 'RIC',
+                    'WIC releases' => 'WIC',
+                    default => $label,
+                } : $label; ?>
                 <section class="record-section record-table-section" id="<?= esc($sectionId, 'attr') ?>"
                          data-document-table="<?= esc($key, 'attr') ?>" data-max-rows="<?= (int) ($table['max_rows'] ?? 500) ?>"
                          aria-labelledby="<?= esc($titleId, 'attr') ?>" <?= !$readonly && $fields ? 'data-entry-grid' : '' ?>>
                     <div class="record-section-heading">
-                        <h3 id="<?= esc($titleId, 'attr') ?>"><?= esc($tableLabel($table)) ?></h3>
-                        <span class="record-row-count" data-row-count><?= count($rows) ?> <?= count($rows) === 1 ? 'row' : 'rows' ?></span>
+                        <h3 id="<?= esc($titleId, 'attr') ?>">
+                            <?php if ($printLabel !== $label): ?>
+                                <span class="d-print-none"><?= esc($label) ?></span>
+                                <span class="d-none d-print-inline"><?= esc($printLabel) ?></span>
+                            <?php else: ?>
+                                <?= esc($label) ?>
+                            <?php endif ?>
+                        </h3>
+                        <span class="record-row-count d-print-none" data-row-count><?= count($rows) ?> <?= count($rows) === 1 ? 'row' : 'rows' ?></span>
                     </div>
                     <?php if (!$readonly && $fields): ?>
                         <div class="record-grid-status small d-print-none" role="status" data-grid-status></div>
@@ -220,6 +234,14 @@ $globalRow = 0;
                                     <?php endforeach ?>
                                     <?php if ($dynamicRows && !$grouped): ?><th scope="col" class="record-row-action">Action</th><?php endif ?>
                                 </tr>
+                                <?php if ($printFilledOnly): ?>
+                                    <tr class="record-print-column-headings d-none d-print-table-row">
+                                        <th scope="col">Line</th>
+                                        <?php foreach ($fields as $field): ?>
+                                            <th scope="col"><?= esc($field['label']) ?><?= !empty($field['unit']) ? ' (' . esc($field['unit']) . ')' : '' ?></th>
+                                        <?php endforeach ?>
+                                    </tr>
+                                <?php endif ?>
                             </thead>
                             <tbody data-table-rows="<?= esc($key, 'attr') ?>" <?= $key === 'main' ? 'id="record-rows"' : '' ?>
                                    <?= $lineField !== null && !$readonly ? 'data-legacy-line="' . esc($lineField, 'attr') . '"' : '' ?>>

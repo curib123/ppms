@@ -168,6 +168,62 @@ test('PPM-002 saves egg white releases and produces a printable official workshe
     }
 });
 
+test('PPM-003 prints only entered releases and keeps the editor intact', async ({page}) => {
+    await loginOperator(page);
+    await openWorksheet(page, 'PPM-003');
+    const ric = page.locator('[data-document-table="ric"]');
+    const wic = page.locator('[data-document-table="wic"]');
+    const remarks = page.locator('[data-header-field][data-field-cell="remarks"]');
+    const filledRows = wic.locator('tbody > tr:visible');
+    const code = 'WIC-' + randomUUID().slice(0,8);
+
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await page.emulateMedia({media:'print'});
+    await expect(ric).toBeHidden();
+    await expect(wic).toBeHidden();
+    await expect(remarks).toBeHidden();
+
+    await page.emulateMedia({media:'screen'});
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await wic.locator('[data-field="wic_qty"]').last().fill('3.25');
+    await wic.locator('[data-field="wic_storage"]').last().selectOption('Frozen');
+    await wic.locator('[data-field="wic_code"]').last().fill(code);
+
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await page.emulateMedia({media:'print'});
+    await expect(ric).toBeHidden();
+    await expect(remarks).toBeHidden();
+    await expect(wic.getByRole('heading', {name:'WIC',exact:true})).toBeVisible();
+    await expect(wic.getByRole('columnheader', {name:'Quantity released (kg)',exact:true})).toBeVisible();
+    await expect(wic.locator('.column-groups')).toBeHidden();
+    await expect(wic.locator('[data-row-count]')).toBeHidden();
+    await expect(filledRows).toHaveCount(1);
+    await expect(filledRows.locator('.row-no')).toHaveText('26');
+    await expect(filledRows.getByText(code, {exact:true})).toBeVisible();
+    await expect(filledRows.getByText('3.25', {exact:true})).toBeVisible();
+
+    await page.emulateMedia({media:'screen'});
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(ric.getByRole('heading', {name:'RIC releases',exact:true})).toBeVisible();
+    await expect(wic.getByRole('heading', {name:'WIC releases',exact:true})).toBeVisible();
+    await expect(ric.locator('[data-row-count]')).toHaveText('18 rows');
+    await expect(wic.locator('[data-row-count]')).toHaveText('26 rows');
+    await expect(filledRows).toHaveCount(26);
+    await expect(wic.locator('[data-field="wic_code"]').last()).toHaveValue(code);
+
+    await remarks.getByRole('textbox').fill('WIC release note');
+    await expect(page.locator('#draft-status')).toContainText('Draft saved');
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', {name:'Submit saved record',exact:true}).click();
+    await expect(page.getByText('Submitted. Production data is official.', {exact:true})).toBeVisible();
+    await page.emulateMedia({media:'print'});
+    await expect(ric).toBeHidden();
+    await expect(filledRows).toHaveCount(1);
+    await expect(filledRows.locator('.row-no > span')).toHaveText('26');
+    await expect(filledRows.getByText(code, {exact:true})).toBeVisible();
+    await expect(remarks.getByText('WIC release note', {exact:true})).toBeVisible();
+});
+
 test('Egg Yolk worksheet keeps both storage totals and calculated quantities after reopening a draft', async ({page}) => {
     await loginOperator(page);
     await openWorksheet(page, 'TEST-BROWSER-5');

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/vendor/autoload.php';
-use App\Modules\Forms\{Formula,PaperLayout,Schema};
+use App\Modules\Forms\{EggFormPresentation,Formula,PaperLayout,Schema};
 function verify(bool $ok,string $message):void{if(!$ok)throw new RuntimeException($message);}
 function reject(callable $work):void{try{$work();throw new RuntimeException('Invalid form input accepted.');}catch(DomainException){}}
 verify((new Formula('(1.25 + 2.75) * 3 / 2'))->calculate([])==='6.000000','Arithmetic precedence failed.');
@@ -40,6 +40,33 @@ reject(fn()=>Schema::definition(['tables'=>[['key'=>'x','label'=>'X','columns'=>
 $catalog=json_decode(file_get_contents(dirname(__DIR__).'/app/Database/Seeds/source-forms.json'),true,512,JSON_THROW_ON_ERROR);
 verify(count($catalog)===29,'Source catalog must contain 28 production forms and PI-001.');
 foreach($catalog as $key=>$item){$definition=Schema::definition($item['schema']);verify(count(Schema::tables($definition))>0,'Missing source tables: '.$key);}
+$eggSections = [
+    'egg_preparation'=>['Whole egg receiving', 'Egg white production', 'Egg yolk production', 'Egg breaking crew'],
+    'egg_whites'=>['Egg white releases'],
+    'egg_yolk'=>['RIC releases', 'WIC releases'],
+    'frozen_eggyolk'=>['Frozen egg yolk batches'],
+];
+foreach ($eggSections as $key => $sections) {
+    $schema = $catalog[$key]['schema'];
+    $display = EggFormPresentation::apply($key, $schema);
+    $tables = Schema::tables($display);
+    if ($tables[0]['key'] === 'main') {
+        $tables[0]['label'] = EggFormPresentation::mainTableLabel($key);
+    }
+    verify(array_column($tables, 'label') === $sections, 'Missing Egg Preparation section titles: ' . $key);
+    $dataFields = static fn (array $fields): array => array_map(
+        static fn (array $field): array => array_diff_key($field, array_flip(['label', 'group', 'unit'])),
+        $fields
+    );
+    verify($dataFields(Schema::columns($display)) === $dataFields(Schema::columns($schema))
+        && $dataFields($display['header']) === $dataFields($schema['header'])
+        && $dataFields($display['summary']) === $dataFields($schema['summary']),
+        'Egg Preparation display metadata must keep field order, data, and formulas: ' . $key);
+}
+$authored = ['columns'=>[['key'=>'qty', 'label'=>'Custom quantity', 'type'=>'decimal', 'group'=>'Custom group', 'unit'=>'my unit']]];
+verify(EggFormPresentation::apply('egg_whites', $authored) === $authored
+    && EggFormPresentation::apply('unrelated_form', $catalog['egg_yolk']['schema']) === $catalog['egg_yolk']['schema'],
+    'Egg Preparation display defaults must respect authored labels, groups, units, and unrelated forms.');
 $eggYolk = Schema::definition($catalog['egg_yolk']['schema']);
 $temperatureFields = array_column(Schema::columns($eggYolk), 'type', 'key');
 verify(($temperatureFields['ric_temp'] ?? null) === 'decimal' && ($temperatureFields['wic_temp'] ?? null) === 'decimal', 'PPM-003 must capture both chilled storage temperatures.');

@@ -140,6 +140,44 @@ final class RecordService
             });
         });
     }
+    public function withDraftPreview(array $schema, array $record): array
+    {
+        if ($record['status'] !== 'draft') {
+            return $record;
+        }
+
+        $calculated = static fn (array $fields): array => array_column(
+            array_filter($fields, static fn (array $field): bool => isset($field['formula'])),
+            null,
+            'key',
+        );
+        $headerFields = $calculated($schema['header']);
+        $tableFields = [];
+        foreach (Schema::tables($schema) as $table) {
+            $tableFields[$table['key']] = $calculated($table['columns']);
+        }
+        if (!$schema['summary'] && !$headerFields && !array_filter($tableFields)) {
+            return $record;
+        }
+
+        $preview = $this->preview($schema, $record['header'], $record['rows'], (int) $record['user_id']);
+        if (isset($preview['error'])) {
+            return $record;
+        }
+
+        $record['summary'] = $preview['summary'];
+        $record['header'] = array_replace($record['header'], array_intersect_key($preview['header'], $headerFields));
+        $record['tables'] = [];
+        foreach ($record['rows'] as $index => $row) {
+            $key = $row['_table'];
+            $row = array_replace($row, array_intersect_key($preview['rows'][$index], $tableFields[$key]));
+            $record['rows'][$index] = $row;
+            unset($row['_table']);
+            $record['tables'][$key][] = $row;
+        }
+        return $record;
+    }
+
     /** Preview uses the same decimal engine as submission, with required checks deferred. */
     private function preview(array $schema,array $header,array $rows,int $user):array
     {

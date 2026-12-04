@@ -80,6 +80,11 @@ for (const {code, title, tables, totals} of forms) {
         for (const key of totals) {
             await expect(sheet.locator(`[data-summary="${key}"]`)).toBeVisible();
         }
+        if (code === 'PPM-001') {
+            const eggWhites = sheet.locator('[data-document-table="eggwhites"]');
+            await expect(eggWhites.getByRole('textbox', {name:'Pail production code',exact:true})).toBeVisible();
+            await expect(eggWhites.getByRole('textbox', {name:'Pitcher production code',exact:true})).toBeVisible();
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
         expect(errors).toEqual([]);
     });
@@ -126,6 +131,7 @@ test('PPM-002 saves egg white releases and produces a printable official workshe
     await page.reload();
     expect(Number(await qty.inputValue())).toBe(2.75);
     await expect(pailCode).toHaveValue(code);
+    await expect(sheet.locator('[data-summary="total_released"]')).toHaveText('2.750000');
 
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
     await page.emulateMedia({media:'print'});
@@ -160,4 +166,24 @@ test('PPM-002 saves egg white releases and produces a printable official workshe
             expect(Number(width)).toBeGreaterThan(Number(height));
         }
     }
+});
+
+test('Egg Yolk worksheet keeps both storage totals and calculated quantities after reopening a draft', async ({page}) => {
+    await loginOperator(page);
+    await openWorksheet(page, 'TEST-BROWSER-5');
+    const ric = page.locator('[data-document-table="ric"]');
+    const wic = page.locator('[data-document-table="wic"]');
+    await ric.locator('[data-field="qty"]').fill('2.50');
+    await ric.locator('[data-field="storage"]').selectOption('Chilled');
+    await wic.locator('[data-field="wic_qty"]').fill('3.25');
+    await wic.locator('[data-field="wic_storage"]').selectOption('Frozen');
+    await expect(page.locator('[data-summary="total_chilled"]')).toHaveText('2.500000');
+    await expect(page.locator('[data-summary="total_frozen"]')).toHaveText('3.250000');
+
+    await page.reload();
+    await expect(ric.locator('[data-field="qty"]')).toHaveValue('2.50');
+    await expect(ric.locator('[data-field="chilled"]')).toHaveValue('2.500000');
+    await expect(wic.locator('[data-field="wic_frozen"]')).toHaveValue('3.250000');
+    await expect(page.locator('[data-summary="total_chilled"]')).toHaveText('2.500000');
+    await expect(page.locator('[data-summary="total_frozen"]')).toHaveText('3.250000');
 });

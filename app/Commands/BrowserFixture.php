@@ -3,7 +3,7 @@ namespace App\Commands;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use App\Modules\Core\Values;
-use App\Modules\Forms\ConfigurationService;
+use App\Modules\Forms\{ConfigurationService, PaperLayout};
 
 final class BrowserFixture extends BaseCommand
 {
@@ -39,6 +39,13 @@ final class BrowserFixture extends BaseCommand
                 'title' => 'Browser legacy eggyolk',
                 'department_id' => $dept,
                 'schema' => $legacy,
+            ]);
+            $service->publish($actor, [
+                'template_key' => 'browser_worksheet_eggyolk',
+                'document_number' => 'TEST-BROWSER-5',
+                'title' => 'Browser Egg Yolk worksheet',
+                'department_id' => $dept,
+                'schema' => PaperLayout::worksheetSchema($legacy, null),
             ]);
             foreach ($catalog as $key => $form) {
                 if ($form['department'] !== 'egg') {

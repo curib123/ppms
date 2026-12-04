@@ -55,7 +55,7 @@ final class Ppm extends BaseController
     {
         return $this->run(function($u,$db)use($id){
             $s=new RecordService($db);$r=$s->get($u,$id);$t=$s->template($u,(int)$r['form_version_id']);
-            return $this->recordPage($u,$db,$t,$r);
+            return $this->recordPage($u,$db,$t,$s->withDraftPreview($t['schema'],$r));
         });
     }
     private function recordPage($u,$db,$t,$r)

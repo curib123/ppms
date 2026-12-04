@@ -223,6 +223,55 @@ test('fullscreen fits a wide production table inside its worksheet', async ({pag
     });
 });
 
+test('wheel zoom eases around the cursor without returning to the focused cell', async ({page}) => {
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.setViewportSize({width:820,height:640});
+    await openWorksheet(page, /PPM-020/);
+    await enterFullscreen(page);
+    const viewport = page.locator('#document-scroll');
+    await viewport.press('1');
+    await expect(page.locator('#zoom-level')).toHaveText('100%');
+    const batch = page.locator('[data-field="batch_no"]').first();
+    await batch.focus();
+
+    const gesture = await viewport.evaluate(async element => {
+        const paper = element.querySelector('.record-sheet');
+        const field = document.activeElement;
+        const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await nextFrame();
+        await nextFrame();
+        element.scrollLeft = 520;
+        const view = element.getBoundingClientRect();
+        const x = Math.round(view.left + view.width / 2);
+        const y = Math.round(view.top + view.height / 2);
+        const before = paper.getBoundingClientRect();
+        const anchor = (x - before.left) / before.width;
+        const wasOffscreen = field.getBoundingClientRect().right < view.left;
+        element.dispatchEvent(new WheelEvent('wheel', {deltaY:-120, clientX:x, clientY:y, cancelable:true}));
+
+        const frames = [];
+        for (let frame = 0; frame < 16; frame++) {
+            await nextFrame();
+            const {width, left} = paper.getBoundingClientRect();
+            frames.push({width, anchorError:Math.abs(left + width * anchor - x)});
+        }
+        return {
+            widthBefore:before.width,
+            wasOffscreen,
+            frames,
+            stayedOffscreen:field.getBoundingClientRect().right < view.left,
+        };
+    });
+
+    expect(gesture.wasOffscreen).toBe(true);
+    expect(gesture.stayedOffscreen).toBe(true);
+    await expect(batch).toBeFocused();
+    const widthAfter = gesture.frames.at(-1).width;
+    expect(widthAfter).toBeGreaterThan(gesture.widthBefore * 1.05);
+    expect(gesture.frames.some(({width}) => width > gesture.widthBefore + 1 && width < widthAfter - 1)).toBe(true);
+    expect(Math.max(...gesture.frames.map(({anchorError}) => anchorError))).toBeLessThan(12);
+});
+
 test.describe('touch worksheet', () => {
     test.use({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
 

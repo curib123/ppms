@@ -19,30 +19,95 @@ document.addEventListener('DOMContentLoaded',()=>{
     const isInteractive = target => target instanceof Element && Boolean(target.closest(interactiveSelector));
     const isFullscreen = () => wrapper.classList.contains('document-fullscreen');
     const isExpanded = () => wrapper.classList.contains('document-expanded');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let zoom = 1, fitZoom = 1, pan = null, pinch = null, spaceHeld = false, opening = false, viewportFrame = null;
+    let zoomFrame = null, zoomRequest = null, panFrame = null;
     let fittedViewportWidth = 0;
     let normalView = null;
     let inactiveBackground = [];
     const isFitted = () => Math.abs(zoom / fitZoom - 1) < .015;
 
-    function zoomTo(value, anchor, destination = anchor) {
+    function clampZoom(value) {
         const minimum = isFullscreen() ? Math.min(.25, fitZoom / 2) : .5;
-        const ratio = Math.max(minimum, Math.min(2, value));
-        const viewport = scroll.getBoundingClientRect();
-        const origin = anchor ?? {x:viewport.left + viewport.width / 2, y:viewport.top + viewport.height / 2};
+        return Math.max(minimum, Math.min(2, value));
+    }
+
+    function applyZoom(value, anchor, destination = anchor) {
+        const ratio = clampZoom(value);
+        if (ratio === zoom) {
+            if (anchor && destination) scroll.scrollBy(anchor.x - destination.x, anchor.y - destination.y);
+            return;
+        }
+        let origin = anchor;
+        if (!origin) {
+            const viewport = scroll.getBoundingClientRect();
+            origin = {x:viewport.left + viewport.width / 2, y:viewport.top + viewport.height / 2};
+        }
         const target = destination ?? origin;
         const before = canvas.getBoundingClientRect();
         const scale = ratio / zoom;
         zoom = ratio;
         canvas.style.zoom = String(zoom);
+        const after = canvas.getBoundingClientRect();
+        scroll.scrollBy(
+            after.left + (origin.x - before.left) * scale - target.x,
+            after.top + (origin.y - before.top) * scale - target.y,
+        );
         if (zoomLevel) {
             const percent = zoom * 100;
-            zoomLevel.textContent = (percent < 1 ? percent.toFixed(1) : Math.round(percent)) + '%';
+            const label = (percent < 1 ? percent.toFixed(1) : Math.round(percent)) + '%';
+            if (zoomLevel.textContent !== label) zoomLevel.textContent = label;
         }
-        const after = canvas.getBoundingClientRect();
-        scroll.scrollLeft += after.left + (origin.x - before.left) * scale - target.x;
-        scroll.scrollTop += after.top + (origin.y - before.top) * scale - target.y;
-        if (!pinch) fitFullscreenToViewport();
+    }
+
+    function cancelZoom() {
+        if (zoomFrame !== null) cancelAnimationFrame(zoomFrame);
+        zoomFrame = null;
+        zoomRequest = null;
+    }
+
+    function zoomTo(value) {
+        cancelZoom();
+        applyZoom(value);
+        fitFullscreenToViewport();
+    }
+
+    function zoomStep(direction) {
+        zoomTo(isFullscreen() ? zoom * 1.25 ** direction : zoom + direction * .1);
+    }
+
+    function renderZoom(time) {
+        zoomFrame = null;
+        const request = zoomRequest;
+        const progress = request.duration ? Math.min(1, Math.max(0, (time - request.start) / request.duration)) : 1;
+        const eased = 1 - (1 - progress) ** 2;
+        const value = progress === 1 ? request.value : request.from * (request.value / request.from) ** eased;
+        applyZoom(value, request.anchor, request.destination);
+        if (pinch) pinch.point = request.destination;
+        if (progress < 1) {
+            request.frameTime = time;
+            zoomFrame = requestAnimationFrame(renderZoom);
+        } else zoomRequest = null;
+    }
+
+    function queueZoom(value, anchor, destination = anchor, duration = 0) {
+        // Apply the latest gesture sample once per paint. CSS zoom reflows the editable table.
+        const target = clampZoom(value);
+        if (target === zoom && anchor === destination) {
+            cancelZoom();
+            return;
+        }
+        const start = zoomRequest?.frameTime ?? zoomRequest?.start ?? performance.now();
+        zoomRequest = {value:target, anchor, destination, duration, from:zoom, start};
+        if (zoomFrame === null) zoomFrame = requestAnimationFrame(renderZoom);
+    }
+
+    function endPinch() {
+        if (!pinch) return;
+        const request = zoomRequest;
+        cancelZoom();
+        if (request) applyZoom(request.value, request.anchor, request.destination);
+        pinch = null;
     }
 
     function fitWorksheet() {
@@ -81,9 +146,11 @@ document.addEventListener('DOMContentLoaded',()=>{
             wrapper.style.setProperty('--document-viewport-height', (viewport?.height ?? window.innerHeight) + 'px');
             wrapper.style.setProperty('--document-viewport-left', (viewport?.offsetLeft ?? 0) + 'px');
             wrapper.style.setProperty('--document-viewport-top', (viewport?.offsetTop ?? 0) + 'px');
-            if (viewportWidth !== fittedViewportWidth && isFitted() && !pinch && !pan) fitWorksheet();
+            // Revealing a focused field during a gesture can pull the view off the pointer.
+            if (zoomRequest || pinch || pan) return;
+            if (viewportWidth !== fittedViewportWidth && isFitted()) fitWorksheet();
             const field = document.activeElement;
-            if (pinch || !scroll.contains(field) || !field.matches(editorSelector)) return;
+            if (!scroll.contains(field) || !field.matches(editorSelector)) return;
             const bounds = scroll.getBoundingClientRect();
             const cell = field.getBoundingClientRect();
             if (cell.top < bounds.top || cell.bottom > bounds.bottom || cell.left < bounds.left || cell.right > bounds.right) {
@@ -92,8 +159,19 @@ document.addEventListener('DOMContentLoaded',()=>{
         });
     }
 
+    function renderPan() {
+        panFrame = null;
+        scroll.scrollBy(pan.x - pan.nextX, pan.y - pan.nextY);
+        pan.x = pan.nextX;
+        pan.y = pan.nextY;
+    }
+
     function stopPointerPan(pointerId) {
         if (!pan || (pointerId !== undefined && pointerId !== pan.id)) return;
+        if (panFrame !== null) {
+            cancelAnimationFrame(panFrame);
+            renderPan();
+        }
         const id = pan.id;
         pan = null;
         wrapper.classList.remove('panning');
@@ -146,6 +224,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         }
         spaceHeld = false;
         pinch = null;
+        cancelZoom();
         setPanMode(false);
         canvas.style.removeProperty('--fullscreen-sheet-min-width');
         if (normalView) {
@@ -157,8 +236,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
 
     const zoomControls = {
-        'zoom-in': () => zoomTo(zoom + .1),
-        'zoom-out': () => zoomTo(zoom - .1),
+        'zoom-in': () => zoomStep(1),
+        'zoom-out': () => zoomStep(-1),
         'zoom-fit': fitWorksheet,
         'zoom-fit-label': fitWorksheet,
     };
@@ -217,7 +296,10 @@ document.addEventListener('DOMContentLoaded',()=>{
     window.addEventListener('resize', fitFullscreenToViewport);
     window.visualViewport?.addEventListener('resize', fitFullscreenToViewport);
     window.visualViewport?.addEventListener('scroll', fitFullscreenToViewport);
-    scroll.addEventListener('focusin', fitFullscreenToViewport);
+    scroll.addEventListener('focusin', () => {
+        if (zoomRequest?.duration) cancelZoom();
+        fitFullscreenToViewport();
+    });
 
     scroll.addEventListener('keydown', event => {
         if (!isFullscreen() || event.target !== scroll || event.defaultPrevented
@@ -228,12 +310,13 @@ document.addEventListener('DOMContentLoaded',()=>{
             PageUp:[0,-pageStep], PageDown:[0,pageStep],
         };
         if (Object.hasOwn(movement, event.key) && !event.shiftKey) {
+            cancelZoom();
             const [x,y] = movement[event.key];
             scroll.scrollBy(x,y);
         } else if (event.key === '+' || (event.key === '=' && !event.shiftKey)) {
-            zoomTo(zoom + .1);
+            zoomStep(1);
         } else if (event.shiftKey) return;
-        else if (event.key === '-') zoomTo(zoom - .1);
+        else if (event.key === '-') zoomStep(-1);
         else if (event.key === '0') fitWorksheet();
         else if (event.key === '1') zoomTo(1);
         else if (event.key === ' ') spaceHeld = true;
@@ -245,41 +328,51 @@ document.addEventListener('DOMContentLoaded',()=>{
     window.addEventListener('blur', () => {
         spaceHeld = false;
         pinch = null;
+        cancelZoom();
         stopPointerPan();
     });
     scroll.addEventListener('pointerdown', event => {
-        if (!isFullscreen() || pan || event.pointerType === 'touch' || isInteractive(event.target)) return;
-        const draggable = event.button === 1 || (event.button === 0 && (spaceHeld || wrapper.classList.contains('pan-enabled')));
+        if (!isFullscreen() || pan || event.pointerType === 'touch') return;
+        const draggable = event.button === 1 || (event.button === 0 && (spaceHeld
+            || (wrapper.classList.contains('pan-enabled') && !isInteractive(event.target))));
         if (!draggable) return;
-        pan = {id:event.pointerId, x:event.clientX, y:event.clientY, left:scroll.scrollLeft, top:scroll.scrollTop};
+        cancelZoom();
+        pan = {id:event.pointerId, x:event.clientX, y:event.clientY, nextX:event.clientX, nextY:event.clientY};
         scroll.setPointerCapture(event.pointerId);
         wrapper.classList.add('panning');
         event.preventDefault();
     });
     scroll.addEventListener('pointermove', event => {
         if (pan?.id !== event.pointerId) return;
-        scroll.scrollLeft = pan.left + pan.x - event.clientX;
-        scroll.scrollTop = pan.top + pan.y - event.clientY;
+        pan.nextX = event.clientX;
+        pan.nextY = event.clientY;
+        if (panFrame === null) panFrame = requestAnimationFrame(renderPan);
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         scroll.addEventListener(type, event => stopPointerPan(event.pointerId));
     }
     scroll.addEventListener('wheel', event => {
-        if (!isFullscreen() || !event.deltaY || event.altKey || event.metaKey || event.shiftKey
+        if (!isFullscreen() || pinch || pan || !event.deltaY || event.altKey || event.metaKey || event.shiftKey
             || !event.cancelable) return;
         const target = event.target;
         if (!event.ctrlKey && target instanceof Element && (target.closest('.ts-dropdown')
             || (target instanceof HTMLTextAreaElement && target === document.activeElement
                 && target.scrollHeight > target.clientHeight))) return;
         event.preventDefault();
-        const units = event.deltaMode === 1 ? 16 : (event.deltaMode === 2 ? scroll.clientHeight : 1);
-        zoomTo(zoom * Math.exp(-event.deltaY * units * .002), {x:event.clientX, y:event.clientY});
+        const units = event.deltaMode === 1 ? 16 : (event.deltaMode === 2 ? 120 : 1);
+        const delta = event.deltaY * units;
+        const smallDelta = Math.abs(delta) < 50;
+        const factor = Math.exp(-delta * (event.ctrlKey && smallDelta ? .01 : .0015));
+        const anchor = {x:event.clientX, y:event.clientY};
+        const duration = smallDelta || reducedMotion.matches ? 0 : 100;
+        queueZoom((zoomRequest?.value ?? zoom) * factor, anchor, anchor, duration);
     }, {passive:false});
     scroll.addEventListener('dblclick', event => {
         if (!isFullscreen() || isInteractive(event.target)) return;
         event.preventDefault();
         if (isFitted()) {
-            zoomTo(fitZoom * 2.5, {x:event.clientX, y:event.clientY});
+            cancelZoom();
+            applyZoom(fitZoom * 2.5, {x:event.clientX, y:event.clientY});
         } else {
             fitWorksheet();
         }
@@ -294,13 +387,14 @@ document.addEventListener('DOMContentLoaded',()=>{
         };
     }
     scroll.addEventListener('touchstart', event => {
-        pinch = null;
+        endPinch();
         if (!isFullscreen() || event.touches.length !== 2) return;
         const touches = Array.from(event.touches);
         // Two contacts may span different cells. Single-touch editing and scrolling stay native.
         if (touches.some(({target}) => !scroll.contains(target))) return;
         const point = touchGeometry(touches);
         if (point.distance === 0) return;
+        cancelZoom();
         pinch = {point, zoom, distance:point.distance};
         // During a native scroll fling, the first cancelable event may be the next move.
         if (event.cancelable) event.preventDefault();
@@ -309,10 +403,9 @@ document.addEventListener('DOMContentLoaded',()=>{
         if (!pinch || event.touches.length !== 2) return;
         const point = touchGeometry(Array.from(event.touches));
         if (event.cancelable) event.preventDefault();
-        zoomTo(pinch.zoom * point.distance / pinch.distance, pinch.point, point);
-        pinch.point = point;
+        queueZoom(pinch.zoom * point.distance / pinch.distance, pinch.point, point);
     }, {passive:false});
-    for (const type of ['touchend', 'touchcancel']) scroll.addEventListener(type, () => { pinch = null; });
+    for (const type of ['touchend', 'touchcancel']) scroll.addEventListener(type, endPinch);
 
     function clearPrintValues() {
         canvas.classList.remove('has-print-values');

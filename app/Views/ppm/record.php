@@ -19,6 +19,7 @@ foreach ($legacyTables as $legacyTable) {
 }
 $readonly = $record['status'] === 'submitted' || (int) $record['user_id'] !== (int) $user->id || !$user->can('ppm.submit');
 $reversed = !empty($record['reversed_at']);
+$canAmend = $record['status'] === 'submitted' && !$reversed && $user->can('ppm.amend');
 $inputMappings = array_column($template['process']['inputs'] ?? [], null, 'lot_field');
 $renderField = static function (array $field, string $name, mixed $value, bool $multiline = false) use ($readonly, $lots, $references, $inputMappings): string {
     $lookupMapping = $inputMappings[$field['key']] ?? null;
@@ -223,14 +224,18 @@ $globalRow = 0;
                             <tbody data-table-rows="<?= esc($key, 'attr') ?>" <?= $key === 'main' ? 'id="record-rows"' : '' ?>
                                    <?= $lineField !== null && !$readonly ? 'data-legacy-line="' . esc($lineField, 'attr') . '"' : '' ?>>
                                 <?php foreach ($rows as $position => $row):
-                                    $legacyLine = $lineField !== null && !$readonly;
-                                    $rowNumber = $legacyLine ? (int) $position : ++$globalRow;
-                                    $index = $legacyLine ? $rowNumber - 1 : $position;
+                                    ++$globalRow;
+                                    $rowNumber = $lineField !== null ? (int) $position : $globalRow;
+                                    $editableLegacyLine = $lineField !== null && !$readonly;
+                                    $index = $editableLegacyLine ? $rowNumber - 1 : $position;
                                     $row = $row === null ? [] : Schema::defaults($fields, $row, ['user_id' => $user->id]); ?>
                                     <tr data-record-row>
                                         <td class="row-no">
                                             <span><?= $rowNumber ?></span>
-                                            <?php if ($legacyLine): ?>
+                                            <?php if ($lineField !== null && $canAmend): ?>
+                                                <small class="d-block d-print-none text-nowrap">Record row <?= $globalRow ?></small>
+                                            <?php endif ?>
+                                            <?php if ($editableLegacyLine): ?>
                                                 <input type="hidden" name="<?= esc($prefix . '[' . $index . '][' . $lineField . ']', 'attr') ?>"
                                                        value="<?= $rowNumber ?>" data-field="<?= esc($lineField, 'attr') ?>">
                                             <?php endif ?>

@@ -3,10 +3,10 @@ const {randomUUID} = require('node:crypto');
 
 const password = process.env.PPMS_BROWSER_PASSWORD;
 
-async function loginOperator(page) {
+async function login(page, email = 'operator@example.test') {
     if (!password) throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable test users.');
     await page.goto('/login');
-    await page.locator('#email').fill('operator@example.test');
+    await page.locator('#email').fill(email);
     await page.locator('#password').fill(password);
     await page.getByRole('button', {name:'Sign in', exact:true}).click();
 }
@@ -21,7 +21,7 @@ async function pasteRange(cell, text) {
 }
 
 test('Excel ranges enter production rows atomically and use the existing save and submit workflow', async ({page}) => {
-    await loginOperator(page);
+    await login(page);
     await page.getByRole('link', {name:'Production', exact:true}).click();
     await page.getByRole('link', {name:'Browser receipt', exact:false}).click();
     await page.waitForLoadState('domcontentloaded');
@@ -77,7 +77,7 @@ test('legacy Eggyolk records use the worksheet and keep saved line positions and
     }});
     expect(saved.ok()).toBeTruthy();
 
-    await loginOperator(page);
+    await login(page);
     const ric = page.locator('[data-document-table="ric"]');
     const wic = page.locator('[data-document-table="wic"]');
     await page.goto('/production/new/' + legacy.id);
@@ -111,8 +111,26 @@ test('legacy Eggyolk records use the worksheet and keep saved line positions and
     await expect(page.getByText('Submitted. Production data is official.', {exact:true})).toBeVisible();
     await expect(ric.locator('[data-record-row]')).toHaveCount(3);
     await expect(wic.locator('[data-record-row]')).toHaveCount(1);
+    await expect(ric.locator('.row-no')).toHaveText(['5','6','18']);
+    await expect(wic.locator('.row-no')).toHaveText('26');
     const result = await request.get('/api/v1/records/' + id, {headers});
     const record = (await result.json()).data;
     expect(record.tables.ric.map(row => Number(row.ric_line))).toEqual([5,6,18]);
     expect(record.tables.wic.map(row => Number(row.wic_line))).toEqual([26]);
+
+    await page.getByRole('button', {name:'Sign out', exact:true}).click();
+    await login(page, 'admin@example.test');
+    await page.goto('/production/record/' + id);
+    const ricReferences = ric.locator('.row-no small');
+    const wicReference = wic.locator('.row-no small');
+    await expect(ricReferences).toHaveText(['Record row 1','Record row 2','Record row 3']);
+    await expect(wicReference).toHaveText('Record row 4');
+
+    await page.emulateMedia({media:'print'});
+    for (const reference of await ricReferences.all()) await expect(reference).toBeHidden();
+    await expect(wicReference).toBeHidden();
+    await expect(ric.locator('.row-no > span').last()).toBeVisible();
+    await expect(ric.locator('.row-no > span')).toHaveText(['5','6','18']);
+    await expect(wic.locator('.row-no > span')).toBeVisible();
+    await expect(wic.locator('.row-no > span')).toHaveText('26');
 });

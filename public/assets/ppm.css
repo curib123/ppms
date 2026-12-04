@@ -386,11 +386,17 @@ textarea.form-control {line-height:1.65}
         overflow:visible;
     }
     .document-wrapper.document-fullscreen .document {
-        width:var(--fullscreen-sheet-width, auto);
-        max-width:var(--fullscreen-sheet-width, 1600px);
+        width:max-content;
+        min-width:var(--fullscreen-sheet-min-width, 640px);
+        max-width:none;
         margin-inline:auto;
         border-radius:0;
         box-shadow:0 2px 14px #0008;
+    }
+    /* Use the table widths to size the sheet, including when browser zoom rounds cell borders. */
+    .document-wrapper.document-fullscreen :is(.record-sheet, .record-sheet > form) > :not(form, .record-table-section),
+    .document-wrapper.document-fullscreen .record-table-section > :not(.production-table) {
+        contain:inline-size;
     }
     .document-wrapper.pan-enabled .document-scroll {cursor:grab}
     .document-wrapper.panning .document-scroll {cursor:grabbing;user-select:none}

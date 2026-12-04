@@ -39,6 +39,29 @@ async function viewportSurface(viewport) {
     return {x:box.x + 16, y:box.y + 8};
 }
 
+async function touchGesture(page) {
+    const client = await page.context().newCDPSession(page);
+    return (type, points) => client.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: points.map(([x, y], id) => ({x,y,id})),
+    });
+}
+
+function worksheetBounds(viewport) {
+    return viewport.evaluate(element => {
+        const sheet = element.querySelector('.record-sheet');
+        const table = sheet.querySelector('.production-table table').getBoundingClientRect();
+        const paper = sheet.getBoundingClientRect();
+        const view = element.getBoundingClientRect();
+        return {
+            tableInsideSheet: table.left >= paper.left - 1 && table.right <= paper.right + 1,
+            sheetInsideViewport: paper.left >= view.left - 1 && paper.right <= view.right + 1
+                && view.right <= document.documentElement.clientWidth + 1,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+    });
+}
+
 test('fullscreen viewport zoom and pan leave worksheet typing and draft saving intact', async ({page}) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -174,17 +197,55 @@ test('fullscreen fits a wide production table inside its worksheet', async ({pag
     await openWorksheet(page, /PPM-002/);
     await enterFullscreen(page);
     const viewport = page.locator('#document-scroll');
-    await expect.poll(() => viewport.evaluate(element => {
-        const sheet = element.querySelector('.record-sheet');
-        const table = sheet.querySelector('.production-table table').getBoundingClientRect();
-        const paper = sheet.getBoundingClientRect();
-        const view = element.getBoundingClientRect();
-        return table.left >= paper.left && table.right <= paper.right + 1 && paper.right <= view.right + 1;
-    })).toBe(true);
+    await expect.poll(() => worksheetBounds(viewport)).toMatchObject({
+        tableInsideSheet:true,
+        sheetInsideViewport:true,
+    });
 });
 
 test.describe('touch worksheet', () => {
     test.use({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
+
+    test('wide main table fits on a phone and stays on the sheet during pinch and pan', async ({page,browserName}) => {
+        test.skip(browserName !== 'chromium', 'Uses Chromium touch gesture emulation.');
+        await openWorksheet(page, /PPM-020/);
+        await enterFullscreen(page);
+        const viewport = page.locator('#document-scroll');
+        const fitted = {tableInsideSheet:true, sheetInsideViewport:true, pageOverflow:0};
+        await expect.poll(() => worksheetBounds(viewport)).toEqual(fitted);
+        const originalFit = await zoomPercentage(page);
+        await page.setViewportSize({width:320,height:720});
+        await expect.poll(() => zoomPercentage(page)).toBeLessThan(originalFit);
+        await expect.poll(() => worksheetBounds(viewport)).toEqual(fitted);
+
+        const touch = await touchGesture(page);
+        const box = await viewport.boundingBox();
+        const row = await viewport.locator('.production-table tbody tr').first().boundingBox();
+        const x = box.x + box.width / 2;
+        const rowY = row.y + row.height / 2;
+        const points = (radius, y) => [[x - radius, y], [x + radius, y]];
+        const fit = await zoomPercentage(page);
+        await touch('touchStart', points(30, rowY));
+        await touch('touchMove', points(65, rowY));
+        await touch('touchEnd', []);
+        await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(fit);
+
+        await viewport.evaluate(element => element.scrollTo(0, 0));
+        const y = box.y + 6;
+        await touch('touchStart', [[x + 90, y]]);
+        await touch('touchMove', [[x + 45, y]]);
+        await touch('touchMove', [[x - 35, y]]);
+        await touch('touchEnd', []);
+        await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
+        await expect.poll(() => worksheetBounds(viewport)).toMatchObject({tableInsideSheet:true, pageOverflow:0});
+
+        await touch('touchStart', points(65, y));
+        await touch('touchMove', points(25, y));
+        await touch('touchEnd', []);
+        await expect.poll(() => zoomPercentage(page)).toBeLessThan(fit);
+        await page.locator('#zoom-fit').tap();
+        await expect.poll(() => worksheetBounds(viewport)).toEqual(fitted);
+    });
 
     test('touch fullscreen stays expanded and accepts pinch zoom while a field is open', async ({page,browserName}) => {
         test.skip(browserName !== 'chromium', 'Uses Chromium touch gesture emulation.');
@@ -204,12 +265,8 @@ test.describe('touch worksheet', () => {
         await expect(page.locator('#document-wrapper')).toHaveClass(/\bdocument-expanded\b/);
         expect(await page.evaluate(() => window.nativeFullscreenRequests)).toBe(0);
         const viewport = page.locator('#document-scroll');
-        const client = await page.context().newCDPSession(page);
+        const touch = await touchGesture(page);
         const box = await viewport.boundingBox();
-        const touch = (type, points) => client.send('Input.dispatchTouchEvent', {
-            type,
-            touchPoints: points.map(([x, y], id) => ({x,y,id})),
-        });
         const middle = box.x + box.width / 2;
         const top = box.y + 8;
         const zoomBeforePinch = await zoomPercentage(page);

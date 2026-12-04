@@ -20,11 +20,14 @@ document.addEventListener('DOMContentLoaded',()=>{
     const isFullscreen = () => wrapper.classList.contains('document-fullscreen');
     const isExpanded = () => wrapper.classList.contains('document-expanded');
     let zoom = 1, fitZoom = 1, pan = null, pinch = null, spaceHeld = false, opening = false, viewportFrame = null;
+    let fittedViewportWidth = 0;
     let normalView = null;
     let inactiveBackground = [];
+    const isFitted = () => Math.abs(zoom / fitZoom - 1) < .015;
 
     function zoomTo(value, anchor, destination = anchor) {
-        const ratio = Math.round(Math.max(.5, Math.min(2, value)) * 1000) / 1000;
+        const minimum = isFullscreen() ? Math.min(.25, fitZoom / 2) : .5;
+        const ratio = Math.max(minimum, Math.min(2, value));
         const viewport = scroll.getBoundingClientRect();
         const origin = anchor ?? {x:viewport.left + viewport.width / 2, y:viewport.top + viewport.height / 2};
         const target = destination ?? origin;
@@ -32,28 +35,38 @@ document.addEventListener('DOMContentLoaded',()=>{
         const scale = ratio / zoom;
         zoom = ratio;
         canvas.style.zoom = String(zoom);
-        if (zoomLevel) zoomLevel.textContent = Math.round(zoom * 100) + '%';
+        if (zoomLevel) {
+            const percent = zoom * 100;
+            zoomLevel.textContent = (percent < 1 ? percent.toFixed(1) : Math.round(percent)) + '%';
+        }
         const after = canvas.getBoundingClientRect();
         scroll.scrollLeft += after.left + (origin.x - before.left) * scale - target.x;
         scroll.scrollTop += after.top + (origin.y - before.top) * scale - target.y;
-        fitFullscreenToViewport();
+        if (!pinch) fitFullscreenToViewport();
     }
 
     function fitWorksheet() {
-        // Give wide tables room on the sheet before fitting it to the viewport.
-        const savedZoom = canvas.style.zoom;
-        canvas.style.zoom = '1';
-        canvas.style.removeProperty('--fullscreen-sheet-width');
-        const tableOverflow = isFullscreen() ? Math.max(0, ...Array.from(
-            canvas.querySelectorAll('.production-table'), table => table.scrollWidth - table.clientWidth
-        )) : 0;
-        if (tableOverflow) canvas.style.setProperty('--fullscreen-sheet-width', (canvas.offsetWidth + tableOverflow) + 'px');
-        const width = Math.max(canvas.offsetWidth, canvas.scrollWidth);
         const padding = getComputedStyle(scroll);
         const available = scroll.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+        if (available <= 0) return;
+        const savedZoom = canvas.style.zoom;
+        const fullscreen = isFullscreen();
+        if (fullscreen) {
+            canvas.style.setProperty('--fullscreen-sheet-min-width', Math.max(640, Math.min(1600, available)) + 'px');
+        }
+        canvas.style.zoom = '1';
+        const width = fullscreen ? canvas.getBoundingClientRect().width : Math.max(canvas.offsetWidth, canvas.scrollWidth);
+        fitZoom = Math.min(1, available / width);
+        // Cell borders can take more space than the estimated scale at low zoom levels.
+        for (let attempt = 0; fullscreen && fitZoom < 1 && attempt < 3; attempt++) {
+            canvas.style.zoom = String(fitZoom);
+            const fittedWidth = canvas.getBoundingClientRect().width;
+            if (fittedWidth <= available) break;
+            fitZoom *= (available - 1) / fittedWidth;
+        }
         canvas.style.zoom = savedZoom;
-        zoomTo(width > 0 ? Math.min(1, available / width) : 1);
-        fitZoom = zoom;
+        fittedViewportWidth = window.visualViewport?.width ?? window.innerWidth;
+        zoomTo(fitZoom);
         scroll.scrollTo(0, 0);
     }
 
@@ -63,12 +76,14 @@ document.addEventListener('DOMContentLoaded',()=>{
             viewportFrame = null;
             if (!isFullscreen()) return;
             const viewport = window.visualViewport;
-            wrapper.style.setProperty('--document-viewport-width', (viewport?.width ?? window.innerWidth) + 'px');
+            const viewportWidth = viewport?.width ?? window.innerWidth;
+            wrapper.style.setProperty('--document-viewport-width', viewportWidth + 'px');
             wrapper.style.setProperty('--document-viewport-height', (viewport?.height ?? window.innerHeight) + 'px');
             wrapper.style.setProperty('--document-viewport-left', (viewport?.offsetLeft ?? 0) + 'px');
             wrapper.style.setProperty('--document-viewport-top', (viewport?.offsetTop ?? 0) + 'px');
+            if (viewportWidth !== fittedViewportWidth && isFitted() && !pinch && !pan) fitWorksheet();
             const field = document.activeElement;
-            if (!scroll.contains(field) || !field.matches(editorSelector)) return;
+            if (pinch || !scroll.contains(field) || !field.matches(editorSelector)) return;
             const bounds = scroll.getBoundingClientRect();
             const cell = field.getBoundingClientRect();
             if (cell.top < bounds.top || cell.bottom > bounds.bottom || cell.left < bounds.left || cell.right > bounds.right) {
@@ -132,7 +147,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         spaceHeld = false;
         pinch = null;
         setPanMode(false);
-        canvas.style.removeProperty('--fullscreen-sheet-width');
+        canvas.style.removeProperty('--fullscreen-sheet-min-width');
         if (normalView) {
             zoomTo(normalView.zoom);
             scroll.scrollTo(normalView.left, normalView.top);
@@ -259,7 +274,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     scroll.addEventListener('dblclick', event => {
         if (!isFullscreen() || isInteractive(event.target)) return;
         event.preventDefault();
-        if (Math.abs(zoom - fitZoom) < .01) {
+        if (isFitted()) {
             zoomTo(fitZoom * 2.5, {x:event.clientX, y:event.clientY});
         } else {
             fitWorksheet();
@@ -278,14 +293,13 @@ document.addEventListener('DOMContentLoaded',()=>{
         pinch = null;
         if (!isFullscreen() || event.touches.length !== 2) return;
         const touches = Array.from(event.touches);
-        const focused = document.activeElement;
-        // At high zoom a focused text field can fill the available viewport.
-        const textEditor = focused?.matches('textarea[data-field]:not([readonly]), input[type="text"][data-field]:not([readonly])') ? focused : null;
-        if (touches.some(({target}) => !scroll.contains(target) || (isInteractive(target) && target !== textEditor))) return;
+        // Two contacts may span different cells. Single-touch editing and scrolling stay native.
+        if (touches.some(({target}) => !scroll.contains(target))) return;
         const point = touchGeometry(touches);
-        if (point.distance === 0 || !event.cancelable) return;
+        if (point.distance === 0) return;
         pinch = {point, zoom, distance:point.distance};
-        event.preventDefault();
+        // During a native scroll fling, the first cancelable event may be the next move.
+        if (event.cancelable) event.preventDefault();
     }, {passive:false});
     scroll.addEventListener('touchmove', event => {
         if (!pinch || event.touches.length !== 2 || !event.cancelable) return;

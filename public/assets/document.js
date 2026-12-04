@@ -9,28 +9,237 @@ document.addEventListener('DOMContentLoaded',()=>{
     const fields=new Map([...schema.header,...tables.flatMap(t=>t.columns)].map(f=>[f.key,f]));
     const valueOf=input=>input.tomselect?input.tomselect.getValue():input.value;
     const uuid=()=>crypto.randomUUID?crypto.randomUUID():([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
-    let zoom=1;
-    function applyZoom(){canvas.style.zoom=String(zoom);document.getElementById('zoom-level').textContent=Math.round(zoom*100)+'%';}
-    document.getElementById('zoom-in')?.addEventListener('click',()=>{zoom=Math.min(2,zoom+.1);applyZoom();});
-    document.getElementById('zoom-out')?.addEventListener('click',()=>{zoom=Math.max(.5,zoom-.1);applyZoom();});
-    document.getElementById('fullscreen')?.addEventListener('click',()=>wrapper.requestFullscreen?.().catch(()=>{status.textContent='Fullscreen is unavailable in this browser.';}));
-    document.getElementById('exit-fullscreen')?.addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();});
+    const openFullscreen = document.getElementById('fullscreen');
+    const exitFullscreen = document.getElementById('exit-fullscreen');
+    const panButton = document.getElementById('pan-document');
+    const zoomLevel = document.getElementById('zoom-level');
+    const worksheetLabel = wrapper.getAttribute('aria-label');
+    const editorSelector = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]';
+    const interactiveSelector = editorSelector + ', button, label, a, summary, .ts-wrapper, [role="option"]';
+    const isInteractive = target => target instanceof Element && Boolean(target.closest(interactiveSelector));
+    const isFullscreen = () => wrapper.classList.contains('document-fullscreen');
+    const isExpanded = () => wrapper.classList.contains('document-expanded');
+    let zoom = 1, pan = null, pinch = null, spaceHeld = false, opening = false, viewportFrame = null;
+    let inactiveBackground = [];
+
+    function zoomTo(value, anchor, destination = anchor) {
+        const ratio = Math.round(Math.max(.5, Math.min(2, value)) * 1000) / 1000;
+        const viewport = scroll.getBoundingClientRect();
+        const origin = anchor ?? {x:viewport.left + viewport.width / 2, y:viewport.top + viewport.height / 2};
+        const target = destination ?? origin;
+        const before = canvas.getBoundingClientRect();
+        const scale = ratio / zoom;
+        zoom = ratio;
+        canvas.style.zoom = String(zoom);
+        if (zoomLevel) zoomLevel.textContent = Math.round(zoom * 100) + '%';
+        const after = canvas.getBoundingClientRect();
+        scroll.scrollLeft += after.left + (origin.x - before.left) * scale - target.x;
+        scroll.scrollTop += after.top + (origin.y - before.top) * scale - target.y;
+        fitFullscreenToViewport();
+    }
+
+    function fitFullscreenToViewport() {
+        if (!isFullscreen() || viewportFrame !== null) return;
+        viewportFrame = requestAnimationFrame(() => {
+            viewportFrame = null;
+            if (!isFullscreen()) return;
+            const viewport = window.visualViewport;
+            wrapper.style.setProperty('--document-viewport-width', (viewport?.width ?? window.innerWidth) + 'px');
+            wrapper.style.setProperty('--document-viewport-height', (viewport?.height ?? window.innerHeight) + 'px');
+            wrapper.style.setProperty('--document-viewport-left', (viewport?.offsetLeft ?? 0) + 'px');
+            wrapper.style.setProperty('--document-viewport-top', (viewport?.offsetTop ?? 0) + 'px');
+            const field = document.activeElement;
+            if (!scroll.contains(field) || !field.matches(editorSelector)) return;
+            const bounds = scroll.getBoundingClientRect();
+            const cell = field.getBoundingClientRect();
+            if (cell.top < bounds.top || cell.bottom > bounds.bottom || cell.left < bounds.left || cell.right > bounds.right) {
+                field.scrollIntoView({block:'nearest', inline:'nearest'});
+            }
+        });
+    }
+
+    function stopPointerPan(pointerId) {
+        if (!pan || (pointerId !== undefined && pointerId !== pan.id)) return;
+        const id = pan.id;
+        pan = null;
+        wrapper.classList.remove('panning');
+        if (scroll.hasPointerCapture(id)) scroll.releasePointerCapture(id);
+    }
+
+    function setPanMode(enabled) {
+        wrapper.classList.toggle('pan-enabled', enabled);
+        panButton?.setAttribute('aria-pressed', String(enabled));
+        if (!enabled) stopPointerPan();
+    }
+
+    function setExpanded(active) {
+        wrapper.classList.toggle('document-expanded', active);
+        document.body.classList.toggle('document-overlay-open', active);
+        if (active) {
+            wrapper.setAttribute('role', 'dialog');
+            wrapper.setAttribute('aria-modal', 'true');
+            wrapper.setAttribute('aria-label', 'Fullscreen production worksheet');
+            // Keep focus and assistive technology inside the fullscreen overlay.
+            for (let branch = wrapper; branch !== document.body; branch = branch.parentElement) {
+                for (const sibling of branch.parentElement.children) {
+                    if (sibling === branch || sibling.inert) continue;
+                    inactiveBackground.push(sibling);
+                    sibling.inert = true;
+                }
+            }
+        } else {
+            wrapper.removeAttribute('role');
+            wrapper.removeAttribute('aria-modal');
+            if (worksheetLabel === null) wrapper.removeAttribute('aria-label');
+            else wrapper.setAttribute('aria-label', worksheetLabel);
+            for (const element of inactiveBackground) element.inert = false;
+            inactiveBackground = [];
+        }
+    }
+
+    function setFullscreen(active) {
+        if (active === isFullscreen()) return;
+        wrapper.classList.toggle('document-fullscreen', active);
+        openFullscreen?.setAttribute('aria-expanded', String(active));
+        if (exitFullscreen) exitFullscreen.hidden = !active;
+        if (panButton) panButton.hidden = !active;
+        if (active) {
+            scroll.focus({preventScroll:true});
+            fitFullscreenToViewport();
+            return;
+        }
+        spaceHeld = false;
+        pinch = null;
+        setPanMode(false);
+        openFullscreen?.focus({preventScroll:true});
+    }
+
+    for (const [id, step] of [['zoom-in', .1], ['zoom-out', -.1]]) {
+        const button = document.getElementById(id);
+        button?.addEventListener('pointerdown', event => {
+            const field = document.activeElement;
+            if (event.button === 0 && isFullscreen() && scroll.contains(field) && field.matches(editorSelector)) {
+                event.preventDefault();
+            }
+        });
+        button?.addEventListener('click', () => zoomTo(zoom + step));
+    }
+    openFullscreen?.addEventListener('click', async () => {
+        if (opening || isFullscreen()) return;
+        opening = true;
+        try {
+            if (typeof wrapper.requestFullscreen === 'function') {
+                await wrapper.requestFullscreen();
+                if (document.fullscreenElement === wrapper) {
+                    setFullscreen(true);
+                    return;
+                }
+            }
+        } catch {
+            // Element fullscreen may be restricted by the browser or host page.
+        } finally {
+            opening = false;
+        }
+        setExpanded(true);
+        setFullscreen(true);
+    });
+    function closeFullscreen() {
+        if (isExpanded()) {
+            setExpanded(false);
+            setFullscreen(false);
+        } else if (document.fullscreenElement === wrapper) {
+            document.exitFullscreen();
+        }
+    }
+    exitFullscreen?.addEventListener('click', closeFullscreen);
+    panButton?.addEventListener('click', () => setPanMode(!wrapper.classList.contains('pan-enabled')));
+    document.addEventListener('fullscreenchange', () => {
+        if (!isExpanded()) setFullscreen(document.fullscreenElement === wrapper);
+    });
+    window.addEventListener('resize', fitFullscreenToViewport);
+    window.visualViewport?.addEventListener('resize', fitFullscreenToViewport);
+    window.visualViewport?.addEventListener('scroll', fitFullscreenToViewport);
+    scroll.addEventListener('focusin', fitFullscreenToViewport);
+
+    scroll.addEventListener('keydown', event => {
+        if (!isFullscreen() || event.target !== scroll || event.defaultPrevented
+            || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+        const movement = {ArrowLeft:[-72,0], ArrowRight:[72,0], ArrowUp:[0,-72], ArrowDown:[0,72]};
+        if (Object.hasOwn(movement, event.key) && !event.shiftKey) {
+            const [x,y] = movement[event.key];
+            scroll.scrollBy(x,y);
+        } else if (event.key === '+' || (event.key === '=' && !event.shiftKey)) {
+            zoomTo(zoom + .1);
+        } else if (event.shiftKey) return;
+        else if (event.key === '-') zoomTo(zoom - .1);
+        else if (event.key === '0') zoomTo(1);
+        else if (event.key === ' ') spaceHeld = true;
+        else if (event.key === 'Escape' && isExpanded()) closeFullscreen();
+        else return;
+        event.preventDefault();
+    });
+    scroll.addEventListener('keyup', event => { if (event.key === ' ') spaceHeld = false; });
+    scroll.addEventListener('blur', () => { spaceHeld = false; });
+    window.addEventListener('blur', () => {
+        spaceHeld = false;
+        pinch = null;
+        stopPointerPan();
+    });
+    scroll.addEventListener('pointerdown', event => {
+        if (!isFullscreen() || pan || event.pointerType === 'touch' || isInteractive(event.target)) return;
+        const draggable = event.button === 1 || (event.button === 0 && (spaceHeld || wrapper.classList.contains('pan-enabled')));
+        if (!draggable) return;
+        pan = {id:event.pointerId, x:event.clientX, y:event.clientY, left:scroll.scrollLeft, top:scroll.scrollTop};
+        scroll.setPointerCapture(event.pointerId);
+        wrapper.classList.add('panning');
+        event.preventDefault();
+    });
+    scroll.addEventListener('pointermove', event => {
+        if (pan?.id !== event.pointerId) return;
+        scroll.scrollLeft = pan.left + pan.x - event.clientX;
+        scroll.scrollTop = pan.top + pan.y - event.clientY;
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        scroll.addEventListener(type, event => stopPointerPan(event.pointerId));
+    }
+    scroll.addEventListener('wheel', event => {
+        if (!isFullscreen() || !event.ctrlKey || event.altKey || event.metaKey || isInteractive(event.target)
+            || isInteractive(document.activeElement)) return;
+        event.preventDefault();
+        zoomTo(zoom - event.deltaY * .002, {x:event.clientX, y:event.clientY});
+    }, {passive:false});
+
+    function touchGeometry(touches) {
+        const [first, second] = touches;
+        return {
+            x:(first.clientX + second.clientX) / 2,
+            y:(first.clientY + second.clientY) / 2,
+            distance:Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY),
+        };
+    }
+    scroll.addEventListener('touchstart', event => {
+        pinch = null;
+        if (!isFullscreen() || event.touches.length !== 2 || isInteractive(document.activeElement)) return;
+        const touches = Array.from(event.touches);
+        if (touches.some(touch => !scroll.contains(touch.target) || isInteractive(touch.target))) return;
+        const point = touchGeometry(touches);
+        if (point.distance === 0 || !event.cancelable) return;
+        pinch = {point, zoom, distance:point.distance};
+        event.preventDefault();
+    }, {passive:false});
+    scroll.addEventListener('touchmove', event => {
+        if (!pinch || event.touches.length !== 2 || !event.cancelable) return;
+        const point = touchGeometry(Array.from(event.touches));
+        event.preventDefault();
+        zoomTo(pinch.zoom * point.distance / pinch.distance, pinch.point, point);
+        pinch.point = point;
+    }, {passive:false});
+    for (const type of ['touchend', 'touchcancel']) scroll.addEventListener(type, () => { pinch = null; });
+
     document.getElementById('print-document')?.addEventListener('click',()=>window.print());
     document.getElementById('entry-mode')?.addEventListener('click',event=>{
         const active=wrapper.classList.toggle('simple-entry');event.currentTarget.textContent=active?'Spreadsheet view':'Simplified entry';event.currentTarget.setAttribute('aria-pressed',String(active));
     });
-    let space=false,pan=null,pinch=null;
-    document.addEventListener('keydown',event=>{if(event.code==='Space'&&!event.target.closest('input,select,textarea,button,[contenteditable]')){space=true;event.preventDefault();}});
-    document.addEventListener('keyup',event=>{if(event.code==='Space')space=false;});
-    window.addEventListener('blur',()=>{space=false;pan=null;wrapper.classList.remove('panning');});
-    scroll.addEventListener('pointerdown',event=>{if((space||event.button===1)&&!event.target.closest('input,select,textarea,button')){pan={x:event.clientX,y:event.clientY,left:scroll.scrollLeft,top:scroll.scrollTop};scroll.setPointerCapture(event.pointerId);wrapper.classList.add('panning');event.preventDefault();}});
-    scroll.addEventListener('pointermove',event=>{if(pan){scroll.scrollLeft=pan.left-event.clientX+pan.x;scroll.scrollTop=pan.top-event.clientY+pan.y;}});
-    scroll.addEventListener('pointerup',()=>{pan=null;wrapper.classList.remove('panning');});
-    scroll.addEventListener('wheel',event=>{if(event.ctrlKey){event.preventDefault();zoom=Math.min(2,Math.max(.5,zoom-event.deltaY*.002));applyZoom();}},{passive:false});
-    const distance=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
-    scroll.addEventListener('touchstart',event=>{if(event.touches.length===2){pinch={distance:distance(event.touches),zoom};event.preventDefault();}},{passive:false});
-    scroll.addEventListener('touchmove',event=>{if(pinch&&event.touches.length===2){zoom=Math.min(2,Math.max(.5,pinch.zoom*distance(event.touches)/pinch.distance));applyZoom();event.preventDefault();}},{passive:false});
-    scroll.addEventListener('touchend',()=>{pinch=null;});
     if(!form)return;
 
     const submitForm=document.getElementById('submit-record'),recovery=document.getElementById('draft-recovery');
@@ -220,7 +429,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         report('Pasted '+count+' '+(count===1?'cell':'cells')+'. Review the values before submitting.');
     });
     form.addEventListener('keydown',event=>{
-        if(event.key!=='Enter'||event.ctrlKey||event.metaKey||!event.target.matches('input[data-field]')||event.target.closest('.ts-control'))return;
+        if(event.key!=='Enter'||event.defaultPrevented||event.isComposing||event.ctrlKey||event.metaKey||event.altKey
+            ||!event.target.matches('input[data-field]')||event.target.closest('.ts-control'))return;
         event.preventDefault();
         const cell=event.target.closest('td[data-field-cell]');
         const table=cell?.closest('tbody[data-table-rows]');

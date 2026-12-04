@@ -282,11 +282,66 @@ textarea.form-control {line-height:1.65}
 .summary-cell {border:1px solid var(--line);padding:12px;border-radius:6px;display:flex;flex-direction:column;gap:5px}
 .summary-cell span {font-size:.75rem;color:var(--muted)}
 .summary-cell strong {font-size:.9375rem;font-weight:600}
-.document-wrapper:fullscreen {background:#16171b;border:0;border-radius:0;display:flex;flex-direction:column}
-.document-wrapper:fullscreen .document-toolbar {background:#202127;color:#fff;border-color:#333}
-.document-wrapper:fullscreen .document-scroll {max-height:none;min-height:0;flex:1;overflow:auto}
-.document-wrapper:fullscreen .document {max-width:1600px;margin:auto}
-.document-wrapper:not(:fullscreen) #exit-fullscreen {display:none}
+@media screen {
+    body.document-overlay-open {overflow:hidden}
+    .document-wrapper.document-expanded {
+        position:fixed;
+        z-index:1000;
+        top:0;
+        left:0;
+    }
+    .document-wrapper.document-fullscreen {
+        display:flex;
+        flex-direction:column;
+        width:var(--document-viewport-width, 100vw);
+        height:var(--document-viewport-height, 100vh);
+        max-width:var(--document-viewport-width, 100vw);
+        max-height:var(--document-viewport-height, 100vh);
+        transform:translate(var(--document-viewport-left, 0), var(--document-viewport-top, 0));
+        border:0;
+        border-radius:0;
+        background:#16171b;
+    }
+    .document-wrapper.document-fullscreen .document-toolbar {
+        flex:none;
+        flex-wrap:wrap;
+        padding-top:max(9px, env(safe-area-inset-top, 0px));
+        background:#202127;
+        color:#fff;
+        border-color:#45464e;
+    }
+    .document-wrapper.document-fullscreen .document-toolbar .btn-outline-secondary {
+        --bs-btn-color:#f0f0f4;
+        --bs-btn-border-color:#888a95;
+        --bs-btn-hover-bg:#42444e;
+        --bs-btn-hover-border-color:#adaeba;
+    }
+    .document-wrapper.document-fullscreen .document-toolbar [aria-pressed="true"] {
+        background:#42444e;
+        outline:1px solid #f0f0f4;
+    }
+    .document-wrapper.document-fullscreen #draft-status.text-danger {color:#ff9aa4 !important}
+    .document-wrapper.document-fullscreen .document-scroll {
+        flex:1;
+        min-height:0;
+        min-width:0;
+        max-height:none;
+        overflow:auto;
+        overscroll-behavior:contain;
+        touch-action:pan-x pan-y;
+    }
+    .document-wrapper.document-fullscreen .document-scroll:focus-visible {
+        outline:2px solid #e6979e;
+        outline-offset:-2px;
+    }
+    .document-wrapper.document-fullscreen .production-table {
+        max-height:none;
+        overflow:visible;
+    }
+    .document-wrapper.document-fullscreen .document {max-width:1600px;margin-inline:auto}
+    .document-wrapper.pan-enabled .document-scroll {cursor:grab}
+    .document-wrapper.panning .document-scroll {cursor:grabbing;user-select:none}
+}
 .review-row {padding:14px 0;border-bottom:1px solid var(--line)}
 .review-row strong {font-size:.875rem}
 .review-row span {display:block;font-size:.75rem;color:var(--muted);margin-top:4px}
@@ -348,10 +403,9 @@ textarea.form-control {line-height:1.65}
 .production-table .column-groups th {top:0;z-index:3}
 .production-table .column-groups+tr th {top:43px;z-index:2}
 .condition-hidden {display:none!important}
-.document-scroll.panning {cursor:grabbing;user-select:none}
 .source-reference {font-size:.75rem;color:var(--muted);border-left:2px solid var(--line);padding:6px 12px;margin:12px 0}
-.document-wrapper.simple-entry:not(:fullscreen) .document-scroll {max-height:none;overflow:visible}
-.document-wrapper.simple-entry:not(:fullscreen) .production-table {overflow:visible}
+.document-wrapper.simple-entry:not(.document-fullscreen) .document-scroll {max-height:none;overflow:visible}
+.document-wrapper.simple-entry:not(.document-fullscreen) .production-table {overflow:visible}
 .simple-entry .production-table {max-height:none}
 .simple-entry .production-table table,.simple-entry .production-table tbody,.simple-entry .production-table tr,.simple-entry .production-table td {display:block;width:100%;min-width:0}
 .simple-entry .production-table thead {display:none}
@@ -362,4 +416,3 @@ textarea.form-control {line-height:1.65}
 .simple-entry .production-table .row-no::before {content:'Row '}
 .form-label {font-size:.875rem}
 .simple-entry .document {min-width:0;width:100%}
-.document-wrapper.panning .document-scroll {cursor:grabbing;user-select:none}

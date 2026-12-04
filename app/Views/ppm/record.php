@@ -17,12 +17,30 @@ $tableRows=$record['tables']??[];
 if(!$tableRows&&isset($record['rows']))foreach($record['rows'] as $row)$tableRows[$row['_table']??'main'][]=$row;
 $globalRow=0;
 ?>
-<div class="page-heading"><div><a class="small" href="<?= site_url('production') ?>">← Production</a><h1><?= esc($template['title']) ?></h1><p><?= esc($template['document_number']) ?> · Revision <?= esc($template['revision']) ?> · <?= !empty($record['reversed_at'])?'Reversed':esc(ucfirst($record['status'])) ?></p></div><div class="d-flex gap-2"><button type="button" class="btn btn-outline-secondary" id="print-document">Print</button><button type="button" class="btn btn-outline-secondary" id="fullscreen">Fullscreen</button></div></div>
+<div class="page-heading">
+    <div><a class="small" href="<?= site_url('production') ?>">← Production</a><h1><?= esc($template['title']) ?></h1><p><?= esc($template['document_number']) ?> · Revision <?= esc($template['revision']) ?> · <?= !empty($record['reversed_at'])?'Reversed':esc(ucfirst($record['status'])) ?></p></div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-secondary" id="print-document">Print</button>
+        <button type="button" class="btn btn-outline-secondary" id="fullscreen" aria-controls="document-wrapper" aria-expanded="false">Fullscreen</button>
+    </div>
+</div>
 <?php if(!empty($record['reversed_at'])): ?><div class="alert alert-warning">Reversed: <?= esc($record['reversal_reason']) ?> · Original data and genealogy retained; excluded from active reports.</div><?php endif ?>
 <?php if(!empty($schema['source'])): ?><div class="small text-secondary mb-3">Source: <?= esc($schema['source']['file']??'Controlled production form') ?>. <?= esc($schema['source']['note']??'') ?></div><?php endif ?>
 <div id="draft-recovery" class="alert alert-warning d-none" role="status"><span>A local draft is available.</span> <button class="btn btn-sm btn-outline-dark" type="button" data-restore-draft>Restore draft</button> <button class="btn btn-sm btn-outline-dark" type="button" data-discard-draft>Discard local copy</button></div>
-<section id="document-wrapper" class="document-wrapper" data-readonly="<?= $readonly?'true':'false' ?>"><div class="document-toolbar"><span id="draft-status" aria-live="polite"><?= $readonly?(!empty($record['reversed_at'])?'Reversed document':'Official document'):'Changes save automatically as a draft' ?></span><div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="entry-mode">Simplified entry</button><button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-level" aria-live="polite">100%</span><button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-in" aria-label="Zoom in">+</button><button type="button" class="btn btn-sm btn-outline-secondary" id="exit-fullscreen">Exit</button></div></div>
-<div class="document-scroll" id="document-scroll" tabindex="0" aria-label="Production worksheet. Scroll horizontally to see all columns."><div class="document" id="document">
+<section id="document-wrapper" class="document-wrapper" aria-label="Production worksheet" data-readonly="<?= $readonly?'true':'false' ?>">
+    <div class="document-toolbar">
+        <span id="draft-status" aria-live="polite"><?= $readonly?(!empty($record['reversed_at'])?'Reversed document':'Official document'):'Changes save automatically as a draft' ?></span>
+        <div class="d-flex flex-wrap align-items-center gap-2" role="group" aria-label="Worksheet view controls">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="entry-mode" aria-pressed="false">Simplified entry</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-out" aria-label="Zoom out">−</button>
+            <output id="zoom-level" aria-live="polite" aria-label="Worksheet zoom">100%</output>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="pan-document" aria-pressed="false" title="Drag to pan the worksheet" hidden>Pan</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="exit-fullscreen" aria-label="Exit fullscreen" title="Exit fullscreen (Esc)" hidden>Exit</button>
+        </div>
+    </div>
+    <p class="visually-hidden" id="document-viewport-help">In fullscreen, focus the worksheet to pan with the arrow keys or zoom with plus, minus, and zero. Focus a cell to type.</p>
+    <div class="document-scroll" id="document-scroll" tabindex="0" aria-label="Worksheet viewport" aria-describedby="document-viewport-help"><div class="document" id="document">
 <h2 class="text-center mb-3"><?= esc(strtoupper($template['title'])) ?></h2>
 <div class="document-metadata d-flex flex-wrap justify-content-between mb-3"><span>Document: <?= esc($template['document_number']) ?></span><span>Revision: <?= esc($template['document_revision']??$template['revision']) ?></span><span>Effective: <?= esc($template['effective_on']??'—') ?></span><span>Series: <?= esc($template['series_number']??'—') ?></span></div>
 <?php if(!$readonly): ?><form action="<?= site_url('production/save') ?>" method="post" id="record-form" data-user="<?= esc($user->id,'attr') ?>"><?= csrf_field() ?><input type="hidden" name="id" value="<?= esc($record['id'],'attr') ?>"><input type="hidden" name="form_version_id" value="<?= esc($template['id'],'attr') ?>"><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><?php endif ?>

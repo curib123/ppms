@@ -1,0 +1,189 @@
+const {test, expect} = require('@playwright/test');
+const {randomUUID} = require('node:crypto');
+
+const password = process.env.PPMS_BROWSER_PASSWORD;
+
+async function openWorksheet(page) {
+    if (!password) throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable test users.');
+    await page.goto('/login');
+    await page.locator('#email').fill('operator@example.test');
+    await page.locator('#password').fill(password);
+    await page.getByRole('button', {name:'Sign in', exact:true}).click();
+    await page.goto('/production');
+    await page.getByRole('link', {name:'Browser receipt'}).click();
+    await expect(page.locator('#record-form')).toBeVisible();
+}
+
+const offset = (viewport, axis) => viewport.evaluate((element, key) => element[key], axis);
+const zoomPercentage = page => page.locator('#zoom-level').evaluate(element => Number.parseInt(element.textContent, 10));
+
+async function enterFullscreen(page) {
+    await page.locator('#fullscreen').click();
+    await expect(page.locator('#document-wrapper')).toHaveClass(/\bdocument-fullscreen\b/);
+    await expect(page.locator('#fullscreen')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#exit-fullscreen')).toBeVisible();
+}
+
+async function dragByMouse(page, viewport) {
+    const box = await viewport.boundingBox();
+    const start = box.x + Math.min(320, box.width * 0.7);
+    await page.mouse.move(start, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(start - 90, box.y + 8, {steps: 5});
+    await page.mouse.up();
+}
+
+test('fullscreen viewport zoom and pan leave worksheet typing and draft saving intact', async ({page}) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize({width:820,height:640});
+    await openWorksheet(page);
+    await expect(page.locator('#exit-fullscreen')).toBeHidden();
+    expect(await page.evaluate(() => !document.body.dispatchEvent(new KeyboardEvent('keydown', {
+        key: ' ', code: 'Space', bubbles: true, cancelable: true,
+    })))).toBe(false);
+    await page.locator('#add-row').click();
+    await enterFullscreen(page);
+    const viewport = page.locator('#document-scroll');
+    await expect(viewport).toBeFocused();
+
+    await page.locator('#zoom-in').click();
+    await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
+    await page.locator('#zoom-out').click();
+    await expect(page.locator('#zoom-level')).toHaveText('100%');
+    await viewport.press('+');
+    await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
+    await viewport.press('0');
+    await expect(page.locator('#zoom-level')).toHaveText('100%');
+    for (let index = 0; index < 8; index++) await page.locator('#zoom-in').click();
+    expect(await viewport.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(100);
+    await viewport.evaluate(element => element.scrollTo(0, 0));
+    await viewport.press('ArrowRight');
+    await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
+    await viewport.press('ArrowDown');
+    await expect.poll(() => offset(viewport, 'scrollTop')).toBeGreaterThan(0);
+
+    await viewport.evaluate(element => element.scrollTo(0, 0));
+    await page.keyboard.down('Space');
+    try {
+        await dragByMouse(page, viewport);
+    } finally {
+        await page.keyboard.up('Space');
+    }
+    await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
+    await viewport.evaluate(element => element.scrollTo(0, 0));
+    const pan = page.locator('#pan-document');
+    await pan.click();
+    await expect(pan).toHaveAttribute('aria-pressed', 'true');
+    await dragByMouse(page, viewport);
+    await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
+
+    const remarks = page.locator('[name="header[remarks]"]');
+    await remarks.click();
+    await expect(remarks).toBeFocused();
+    await page.keyboard.type('Shift');
+    await page.keyboard.press('Space');
+    await page.keyboard.type('notes');
+    await expect(remarks).toHaveValue('Shift notes');
+    await page.keyboard.press('ArrowLeft');
+    expect(await remarks.evaluate(input => input.selectionStart)).toBe('Shift note'.length);
+
+    const quantity = index => page.locator(`[name="rows[${index}][qty]"]`);
+    const outputCode = index => page.locator(`[name="rows[${index}][code]"]`);
+    await quantity(0).fill('3');
+    await quantity(0).press('Tab');
+    await expect(outputCode(0)).toBeFocused();
+    const code = 'FULL-' + randomUUID();
+    await page.keyboard.type(code);
+    await outputCode(0).press('Enter');
+    await expect(outputCode(1)).toBeFocused();
+    await page.keyboard.type(code + '-B');
+    await outputCode(1).press('Shift+Enter');
+    await expect(outputCode(0)).toBeFocused();
+    await quantity(1).fill('4');
+
+    await page.locator('#exit-fullscreen').click();
+    await expect(page.locator('#fullscreen')).toBeFocused();
+    await expect(page.locator('#fullscreen')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#exit-fullscreen')).toBeHidden();
+    await expect(page.locator('#draft-status')).toContainText('Draft saved');
+    await page.reload();
+    await expect(remarks).toHaveValue('Shift notes');
+    await expect(outputCode(0)).toHaveValue(code);
+    await expect(outputCode(1)).toHaveValue(code + '-B');
+    expect(errors).toEqual([]);
+});
+
+test.describe('touch worksheet', () => {
+    test.use({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
+
+    test('expanded fallback supports touch pan and pinch, then lets a tapped field accept text', async ({page,browserName}) => {
+        test.skip(browserName !== 'chromium', 'Uses Chromium touch gesture emulation.');
+        await page.addInitScript(() => {
+            Object.defineProperty(Element.prototype, 'requestFullscreen', {
+                configurable: true,
+                value: () => Promise.reject(new Error('Native fullscreen unavailable')),
+            });
+        });
+        await openWorksheet(page);
+        await enterFullscreen(page);
+        await expect(page.locator('#document-wrapper')).toHaveClass(/\bdocument-expanded\b/);
+        const viewport = page.locator('#document-scroll');
+        const client = await page.context().newCDPSession(page);
+        const box = await viewport.boundingBox();
+        const touch = (type, points) => client.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: points.map(([x, y], id) => ({x,y,id})),
+        });
+        const middle = box.x + box.width / 2;
+        const top = box.y + 8;
+        await touch('touchStart', [[middle - 30, top], [middle + 30, top]]);
+        await touch('touchMove', [[middle - 60, top], [middle + 60, top]]);
+        await touch('touchMove', [[middle - 85, top], [middle + 85, top]]);
+        await touch('touchEnd', []);
+        await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(100);
+        await viewport.evaluate(element => element.scrollTo(0, 0));
+        await touch('touchStart', [[middle + 90, top]]);
+        await touch('touchMove', [[middle + 45, top]]);
+        await touch('touchMove', [[middle - 35, top]]);
+        await touch('touchEnd', []);
+        await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
+
+        const remarks = page.locator('[name="header[remarks]"]');
+        await remarks.tap();
+        await expect(remarks).toBeFocused();
+        const reducedHeight = 410;
+        await page.evaluate(height => {
+            Object.defineProperty(window.visualViewport, 'height', {configurable:true, value:height});
+            window.visualViewport.dispatchEvent(new Event('resize'));
+        }, reducedHeight);
+        await expect.poll(() => page.locator('#document-wrapper').evaluate(element => element.getBoundingClientRect().height))
+            .toBeCloseTo(reducedHeight, 0);
+        await expect(remarks).toBeFocused();
+        expect(await page.locator('#exit-fullscreen').evaluate(button => {
+            const {top, bottom} = button.getBoundingClientRect();
+            const viewport = button.closest('#document-wrapper').getBoundingClientRect();
+            return top >= viewport.top && bottom <= viewport.bottom;
+        })).toBe(true);
+        await page.keyboard.type('Touch entry');
+        await expect(remarks).toHaveValue('Touch entry');
+        const beforeZoom = await zoomPercentage(page);
+        await page.locator('#zoom-out').tap();
+        await expect.poll(() => zoomPercentage(page)).toBeLessThan(beforeZoom);
+        await page.locator('#zoom-in').tap();
+        await expect(page.locator('#zoom-level')).toHaveText(beforeZoom + '%');
+        await expect(remarks).toBeFocused();
+        await expect(remarks).toHaveValue('Touch entry');
+        await expect.poll(() => remarks.evaluate(field => {
+            const rectangle = field.getBoundingClientRect();
+            const viewport = field.closest('#document-scroll').getBoundingClientRect();
+            return rectangle.top >= viewport.top && rectangle.bottom <= viewport.bottom;
+        })).toBe(true);
+        await viewport.press('Escape');
+        await expect(page.locator('#fullscreen')).toHaveAttribute('aria-expanded', 'false');
+        await expect(page.locator('#fullscreen')).toBeFocused();
+        await expect(page.locator('#draft-status')).toContainText('Draft saved');
+        await page.reload();
+        await expect(remarks).toHaveValue('Touch entry');
+    });
+});

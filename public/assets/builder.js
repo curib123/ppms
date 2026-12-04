@@ -16,6 +16,11 @@ document.addEventListener('DOMContentLoaded',() => {
     const paperDesigner=paperSpec?PPMS.paperDesigner({
         root:paperPreview,spec:JSON.parse(paperSpec.textContent),write,newField,openField
     }):null;
+    const visualEditor = el('visual-field-editor');
+    const visualLabel = el('visual-field-label');
+    const moveEarlier = el('visual-move-earlier');
+    const moveLater = el('visual-move-later');
+    let selectedVisual = null;
     const setOptional=(object,key,value)=>{if(value===''||value===undefined||value===null)delete object[key];else object[key]=value;};
     const tables=()=>[{key:'main',label:'Main production table',columns:schema.columns||[]},...(schema.tables||[])];
     const allFields=()=>[...(schema.header||[]),...tables().flatMap(table=>table.columns||[])];
@@ -186,14 +191,59 @@ document.addEventListener('DOMContentLoaded',() => {
         });
         container.append(journey);PPMS.enhanceSelects(container);
     }
+    function renderVisualSelection() {
+        if (selectedVisual && !selectedVisual.fields.includes(selectedVisual.field)) selectedVisual = null;
+        visualEditor.hidden = usesPaper() || !selectedVisual;
+        if (visualEditor.hidden) return;
+        const {field, fields} = selectedVisual;
+        const index = fields.indexOf(field);
+        if (visualLabel.value !== field.label) visualLabel.value = field.label;
+        moveEarlier.disabled = index <= 0;
+        moveLater.disabled = index >= fields.length - 1;
+    }
+    function selectVisual(field, fields, focus = false) {
+        selectedVisual = {field, fields};
+        renderVisualSelection();
+        if (focus) {
+            visualLabel.focus();
+            visualLabel.select();
+        }
+    }
+    function addVisualField(fields, label) {
+        const field = newField(label);
+        fields.push(field);
+        write();
+        selectVisual(field, fields, true);
+        renderPreview();
+    }
+    function visualFieldButton(field, fields, caption = field.label) {
+        const edit = button(caption || 'Untitled field', () => {
+            selectVisual(field, fields, true);
+            renderPreview();
+        }, 'preview-cell-edit');
+        edit.setAttribute('aria-pressed', String(selectedVisual?.field === field));
+        return edit;
+    }
+    function moveVisualField(offset) {
+        const {field, fields} = selectedVisual;
+        const index = fields.indexOf(field);
+        const target = index + offset;
+        if (target < 0 || target >= fields.length) return;
+        fields.splice(index, 1);
+        fields.splice(target, 0, field);
+        write();
+        renderPreview();
+        if (document.activeElement === document.body) visualLabel.focus();
+    }
     function renderPreview() {
         const preview=el('builder-preview'),paper=usesPaper();
         preview.replaceChildren();preview.hidden=paper;
         if(paperPreview)paperPreview.hidden=!paper;
         el('builder-visual-tools').hidden=paper;
         el('builder-preview-hint').textContent=paper
-            ? (paperDesigner?'Drag cells in the first row to reorder columns. Select a cell to edit its heading.':'Select a cell in the first row, a total, or an ending-inventory or remarks box to edit its field.')
-            : 'Add fields on the page. Select a field to edit it, or drag it to change its order.';
+            ? (paperDesigner?'Choose a sheet and column to edit its heading or move it.':'Select a cell, total, inventory box, or remarks box to edit its field.')
+            : 'Add a field or table, then select a heading to edit it. Drag fields to reorder them.';
+        renderVisualSelection();
         if(paper){paperDesigner?.render(schema);return;}
         paperDesigner?.hide();
         preview.append(create('h3',el('template-title').value||'Untitled production form'));
@@ -201,21 +251,19 @@ document.addEventListener('DOMContentLoaded',() => {
         const header=create('div',null,'row g-3');
         schema.header.forEach((field,index)=>{
             const column=create('div',null,'col-md-'+Math.min(12,Math.max(1,Number(field.span)||4))),box=create('div',null,'preview-field');
-            const edit=button(field.label+(field.required?' *':''),()=>openField(field.key,'fields'),'preview-cell-edit');
+            const edit=visualFieldButton(field,schema.header,field.label+(field.required?' *':''));
             bindDrag(column,edit,schema.header,index,renderPreview);
             box.append(edit,create('span',field.default||'['+(types[field.type]||field.type)+']'));
             column.append(box);header.append(column);
         });preview.append(header);
         tables().filter(table=>table.columns.length).forEach(definition=>{
             const title=create('div',null,'visual-table-heading');
-            title.append(create('h4',definition.label,'h6'),button('Add column',()=>{
-                const field=newField('New column');definition.columns.push(field);write();openField(field.key,'fields');
-            },'btn btn-sm btn-outline-secondary visual-only'));
+            title.append(create('h4',definition.label,'h6'),button('Add column',()=>addVisualField(definition.columns,'New column'),'btn btn-sm btn-outline-secondary visual-only'));
             preview.append(title);
             const wrapper=create('div',null,'table-responsive'),table=create('table',null,'table table-bordered'),head=create('thead'),tr=create('tr');
             const fieldHeading=(field,index)=>{
                 const th=create('th');
-                const edit=button(field.label+(field.required?' *':''),()=>openField(field.key,'fields'),'preview-cell-edit');
+                const edit=visualFieldButton(field,definition.columns,field.label+(field.required?' *':''));
                 bindDrag(th,edit,definition.columns,index,renderPreview);
                 th.append(edit);
                 return th;
@@ -257,17 +305,27 @@ document.addEventListener('DOMContentLoaded',() => {
         return {schema:next,process:nextProcess};
     }
     function read() {
+        form.querySelectorAll('[data-builder-load-disabled]').forEach(control => {
+            control.disabled = false;
+            delete control.dataset.builderLoadDisabled;
+        });
         try{
-            const next=definitions();schema=next.schema;process=next.process;definitionLoaded=true;
+            const next=definitions();schema=next.schema;process=next.process;definitionLoaded=true;selectedVisual=null;
             error('');renderFields();renderSummary();renderProcess();renderPreview();
         }catch(caught){
             definitionLoaded=false;
             if(paperPreview)paperPreview.hidden=true;
             paperDesigner?.hide();
+            visualEditor.hidden=true;
             for(const id of ['visual-builder','summary-builder','process-builder','builder-preview'])el(id).replaceChildren();
             error('Unable to load the builder: '+caught.message+' Correct the advanced configuration and apply it again.');
         }
-        form.querySelectorAll('[data-builder-pane]:not([data-builder-pane="details"]) button, [data-builder-pane]:not([data-builder-pane="details"]) input, [data-builder-pane]:not([data-builder-pane="details"]) select').forEach(control=>{control.disabled=!definitionLoaded;});
+        if (!definitionLoaded) {
+            form.querySelectorAll('[data-builder-pane]:not([data-builder-pane="details"]) :is(button, input, select):enabled').forEach(control => {
+                control.disabled = true;
+                control.dataset.builderLoadDisabled = '';
+            });
+        }
     }
     document.querySelectorAll('[data-builder-tab]').forEach((tab,index,buttons)=>{
         tab.addEventListener('click',()=>activate(tab.dataset.builderTab));
@@ -277,14 +335,33 @@ document.addEventListener('DOMContentLoaded',() => {
     el('builder-add-table').addEventListener('click',()=>{let index=schema.tables.length+1;while(schema.tables.some(table=>table.key==='table_'+index))index++;schema.tables.push({key:'table_'+index,label:'Additional table '+index,columns:[],min_rows:0,max_rows:500});write();renderFields();});
     el('builder-add-summary').addEventListener('click',()=>{schema.summary.push({key:uniqueKey('total'),label:'New total',op:'SUM',table:'main',column:''});write();renderSummary();});
     el('builder-reload').addEventListener('click',read);
-    el('visual-add-header').addEventListener('click',()=>{
-        const field=newField('New header field');schema.header.push(field);write();openField(field.key,'fields');
+    el('create-paper-layout')?.addEventListener('click', () => {
+        activate('preview');
+        el('builder-tab-preview').focus({preventScroll:true});
     });
+    el('visual-add-header').addEventListener('click',()=>addVisualField(schema.header,'New header field'));
+    el('visual-add-column').addEventListener('click',()=>addVisualField(schema.columns,'New column'));
     el('visual-add-table').addEventListener('click',()=>{
         let index=schema.tables.length+1;while(schema.tables.some(table=>table.key==='table_'+index))index++;
-        const field=newField('New column');
-        schema.tables.push({key:'table_'+index,label:'Additional table '+index,columns:[field],min_rows:0,max_rows:500});
-        write();openField(field.key,'fields');
+        const table = {key:'table_'+index,label:'Additional table '+index,columns:[],min_rows:0,max_rows:500};
+        schema.tables.push(table);
+        addVisualField(table.columns,'New column');
+    });
+    visualLabel.addEventListener('input', () => {
+        selectedVisual.field.label = visualLabel.value;
+        write();
+        renderPreview();
+    });
+    moveEarlier.addEventListener('click', () => moveVisualField(-1));
+    moveLater.addEventListener('click', () => moveVisualField(1));
+    el('visual-field-settings').addEventListener('click', () => openField(selectedVisual.field.key, 'fields'));
+    el('visual-remove-field').addEventListener('click', () => {
+        const {field, fields} = selectedVisual;
+        fields.splice(fields.indexOf(field), 1);
+        selectedVisual = null;
+        write();
+        renderPreview();
+        el('builder-tab-preview').focus();
     });
     function openField(key,section) {
         if(!definitionLoaded)return;

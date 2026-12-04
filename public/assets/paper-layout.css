@@ -244,14 +244,15 @@
     padding: .8rem;
     border: 1px solid var(--line);
     border-radius: 8px;
-    align-self: start;
 }
 
-@media (min-width: 1280px) {
-    #paper-author-tools:not([hidden]) ~ .paper-author-workspace {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 11rem;
-        gap: .65rem;
+.paper-author-label {
+    width: min(100%, 14rem);
+}
+
+@media screen {
+    .paper-sheet-inactive {
+        display: none;
     }
 }
 
@@ -275,7 +276,7 @@
     text-align: inherit;
 }
 
-.preview-cell-edit:hover {
+.preview-cell-edit:hover, .preview-cell-edit[aria-pressed="true"] {
     text-decoration: underline;
 }
 

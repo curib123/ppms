@@ -6,7 +6,7 @@ $paperSpec = \App\Modules\Forms\PaperLayout::load($initialSchema['paper_layout']
 $paper = $paperSpec ? \App\Modules\Forms\PaperLayout::resolve($paperSpec, $initialSchema) : null;
 $submittedSchema = old('schema_json', null, false);
 $recovering = is_string($submittedSchema);
-$initialTab = $paper && !$recovering ? 'preview' : 'details';
+$initialTab = isset($editing) && !$duplicating && !$recovering ? 'preview' : 'details';
 // Keep rejected text intact, including malformed JSON, for correction in the editor.
 // Escape it only at the HTML boundary; it is not a trusted schema or process yet.
 $inputValue = static function (string $key, $default = '') use ($recovering): string {
@@ -21,7 +21,7 @@ $schemaJson = $recovering ? $submittedSchema : json_encode($initialSchema,JSON_P
 $processJson = $inputValue('process_json', isset($process) ? json_encode($process,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR) : '');
 $unavailableDepartment = $details['department_id'] !== '' && !in_array($details['department_id'],array_map('strval',array_column($references['departments'],'id')),true);
 ?>
-<div class="page-heading"><div><div class="eyebrow">Design & configuration</div><h1><?= $isEditing ? 'Edit form template' : ($duplicating ? 'Duplicate form template' : 'Forms & process configuration') ?></h1><p>Build reusable forms, connect material movements, and publish controlled revisions.</p></div><div class="page-actions"><?php if(isset($editing)): ?><a class="btn btn-outline-secondary" href="<?= site_url('configuration') ?>">Template catalog</a><?php if ($isEditing && !empty($paper['designer'])): ?><a class="btn btn-outline-secondary" href="<?= site_url('configuration/template/' . $editing['id']) ?>?duplicate=1">Duplicate paper form</a><?php endif ?><?php else: ?><a class="btn btn-primary" href="#template-builder"><?= view('ppm/components/icon',['name'=>'plus']) ?>Create template</a><?php endif ?></div></div>
+<div class="page-heading"><div><div class="eyebrow">Design & configuration</div><h1><?= $isEditing ? 'Edit form template' : ($duplicating ? 'Duplicate form template' : 'Forms & process configuration') ?></h1><p>Build reusable forms, connect material movements, and publish controlled revisions.</p></div><div class="page-actions"><?php if(isset($editing)): ?><a class="btn btn-outline-secondary" href="<?= site_url('configuration') ?>">Template catalog</a><?php if ($isEditing && !empty($paper['designer'])): ?><a class="btn btn-outline-secondary" href="<?= site_url('configuration/template/' . $editing['id']) ?>?duplicate=1">Duplicate paper form</a><?php endif ?><?php else: ?><a class="btn btn-primary" id="create-paper-layout" href="#template-builder"><?= view('ppm/components/icon',['name'=>'plus']) ?>Create paper layout</a><?php endif ?></div></div>
 <?php if (!isset($editing)): ?>
 <section class="panel mb-4"><div class="panel-heading"><div><h2>Template catalog</h2><p>Open an existing template to create its next revision, or duplicate it for a new process.</p></div><a class="text-action" href="<?= site_url('administration') ?>">Manage master data</a></div>
 <div class="table-responsive"><table class="table align-middle" id="templates-grid" data-filter-columns="2,4"><thead><tr><th>Document</th><th>Title</th><th>Department</th><th>Revision</th><th>Status</th><th>Actions</th></tr></thead><tbody>
@@ -31,7 +31,7 @@ $unavailableDepartment = $details['department_id'] !== '' && !in_array($details[
 <section class="panel" id="template-builder"><div class="panel-heading"><div><h2><?= $isEditing ? 'Create the next revision' : 'Create a reusable template' ?></h2><p>Start with the document details, add fields, then configure the optional production process.</p></div><?php if($isEditing): ?><span class="status-badge"><?= !empty($paper['designer']) ? 'PPMS version' : 'Revision' ?> <?= esc($editing['revision']) ?></span><?php endif ?></div>
 <form method="post" action="<?= site_url('configuration/template') ?>" id="builder-form" data-recovered="<?= $recovering?'1':'0' ?>"><?= csrf_field() ?>
 <div class="builder-tabs" role="tablist" aria-label="Template builder sections">
-<?php foreach (['details'=>'Document details','fields'=>'Fields & tables','calculations'=>'Calculations','process'=>'Production process','preview'=>$paper ? 'Paper layout' : 'Preview'] as $tab=>$label): ?><button type="button" class="builder-tab" role="tab" id="builder-tab-<?= $tab ?>" aria-controls="builder-pane-<?= $tab ?>" aria-selected="<?= $tab===$initialTab?'true':'false' ?>" tabindex="<?= $tab===$initialTab?'0':'-1' ?>" data-builder-tab="<?= $tab ?>"><?= $label ?></button><?php endforeach ?>
+<?php foreach (['preview'=>'Paper layout','details'=>'Document details','fields'=>'Fields & tables','calculations'=>'Calculations','process'=>'Production process'] as $tab=>$label): ?><button type="button" class="builder-tab" role="tab" id="builder-tab-<?= $tab ?>" aria-controls="builder-pane-<?= $tab ?>" aria-selected="<?= $tab===$initialTab?'true':'false' ?>" tabindex="<?= $tab===$initialTab?'0':'-1' ?>" data-builder-tab="<?= $tab ?>"><?= $label ?></button><?php endforeach ?>
 </div>
 <div role="alert" id="builder-errors" class="alert alert-danger" hidden></div>
 <div id="builder-pane-details" role="tabpanel" aria-labelledby="builder-tab-details" data-builder-pane="details" <?= $initialTab === 'details' ? '' : 'hidden' ?>>
@@ -54,7 +54,16 @@ $unavailableDepartment = $details['department_id'] !== '' && !in_array($details[
     <div class="builder-toolbar"><span class="form-text" id="builder-preview-hint">Preview uses sample placeholders. Published records use the same field definitions.</span><button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="builder-print">Print preview</button></div>
     <div id="builder-visual-tools" class="builder-toolbar">
         <button type="button" class="btn btn-sm btn-outline-secondary" id="visual-add-header">Add header field</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="visual-add-column">Add main table column</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="visual-add-table">Add table</button>
+    </div>
+    <div id="visual-field-editor" class="paper-author-tools" role="group" aria-label="Selected field" hidden>
+        <label class="form-label mb-0" for="visual-field-label">Field label</label>
+        <input id="visual-field-label" class="form-control form-control-sm paper-author-label" maxlength="120">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="visual-move-earlier">Move earlier</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="visual-move-later">Move later</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="visual-field-settings">Field settings</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" id="visual-remove-field">Remove field</button>
     </div>
     <div id="builder-preview" class="preview-document"></div>
     <?php if ($paper): ?>
@@ -67,25 +76,27 @@ $unavailableDepartment = $details['department_id'] !== '' && !in_array($details[
                 <?php endforeach ?>
             </select>
             <button type="button" class="btn btn-sm btn-outline-primary" id="paper-add-column">Add column</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="paper-move-left" disabled>Move left</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="paper-move-right" disabled>Move right</button>
             <label for="paper-revision" class="form-label mb-0">Printed revision</label>
             <input id="paper-revision" class="form-control form-control-sm" maxlength="20" value="<?= esc($details['document_revision'], 'attr') ?>">
         </div>
         <script id="paper-author-spec" type="application/json"><?= json_encode($paperSpec, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?></script>
         <?php endif ?>
         <div class="paper-author-workspace">
+            <?php if (!empty($paper['designer'])): ?>
+            <aside class="paper-author-tools paper-author-inspector" id="paper-author-inspector" aria-label="Selected column" hidden>
+                <label class="form-label mb-0" for="paper-column-select">Column</label>
+                <select id="paper-column-select" class="form-select form-select-sm paper-author-label"></select>
+                <label class="form-label mb-0" for="paper-column-label">Heading</label>
+                <input id="paper-column-label" class="form-control form-control-sm paper-author-label" maxlength="120">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="paper-move-left">Move left</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="paper-move-right">Move right</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="paper-field-settings">Field settings</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" id="paper-remove-column" hidden>Remove column</button>
+            </aside>
+            <?php endif ?>
             <div id="builder-paper-preview" data-layout="<?= esc($paper['id'], 'attr') ?>" tabindex="0" aria-label="Paper layout preview" hidden>
                 <?= view('ppm/paper_layout', ['paper' => $paper, 'schema' => $initialSchema, 'mode' => 'builder', 'metadata' => $details]) ?>
             </div>
-            <?php if (!empty($paper['designer'])): ?>
-            <aside class="paper-author-inspector" id="paper-author-inspector" aria-label="Selected field" hidden>
-                <label class="form-label" for="paper-column-label">Column heading</label>
-                <input id="paper-column-label" class="form-control form-control-sm" maxlength="120">
-                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="paper-field-settings">Field settings</button>
-                <button type="button" class="btn btn-sm btn-outline-danger mt-2" id="paper-remove-column" hidden>Remove column</button>
-            </aside>
-            <?php endif ?>
         </div>
     <?php endif ?>
 </div>

@@ -7,6 +7,7 @@ PPMS.paperDesigner = function ({root, spec, write, newField, openField}) {
     const tools = el('paper-author-tools');
     const sheetPicker = el('paper-author-sheet');
     const inspector = el('paper-author-inspector');
+    const columnPicker = el('paper-column-select');
     const heading = el('paper-column-label');
     const left = el('paper-move-left');
     const right = el('paper-move-right');
@@ -102,10 +103,17 @@ PPMS.paperDesigner = function ({root, spec, write, newField, openField}) {
     function selection() {
         const page = pageOf(sheet);
         const all = columns(page);
+        if (!all.some(col => tokenOf(col) === selected)) selected = tokenOf(all[0]);
         const index = all.findIndex(col => tokenOf(col) === selected);
         const col = all[index];
         const field = columnsOf(sheet).find(item => item.key === col?.field);
         inspector.hidden = !field;
+        columnPicker.replaceChildren(...all.map(column => {
+            const option = create('option', column.label || column.field);
+            option.value = tokenOf(column);
+            return option;
+        }));
+        columnPicker.value = selected;
         heading.disabled = !field || Boolean(col.choice);
         heading.value = col?.choice ?? field?.label ?? '';
         remove.hidden = !col || page.columns.some(original => original.field === col.field);
@@ -137,11 +145,18 @@ PPMS.paperDesigner = function ({root, spec, write, newField, openField}) {
         if (value !== sheet) selected = null;
         sheet = value;
         sheetPicker.value = value;
-        if (scroll) root.querySelector('[data-paper-page="' + CSS.escape(value) + '"]').scrollIntoView({block:'nearest'});
+        root.querySelectorAll('[data-paper-page]').forEach(page => {
+            page.classList.toggle('paper-sheet-inactive', page.dataset.paperPage !== value);
+        });
+        if (scroll) root.scrollTop = 0;
         selection();
     }
 
     sheetPicker.addEventListener('change', () => selectSheet(sheetPicker.value, true));
+    columnPicker.addEventListener('change', () => {
+        selected = columnPicker.value;
+        selection();
+    });
     el('paper-add-column').addEventListener('click', () => {
         const field = newField('New column');
         columnsOf(sheet).push(field);
@@ -160,6 +175,7 @@ PPMS.paperDesigner = function ({root, spec, write, newField, openField}) {
         field.label = heading.value;
         write();
         paintSheet(pageOf(sheet));
+        columnPicker.selectedOptions[0].textContent = field.label || field.key;
     });
     el('paper-field-settings').addEventListener('click', () => {
         const {field} = selection();
@@ -224,7 +240,7 @@ PPMS.paperDesigner = function ({root, spec, write, newField, openField}) {
             revision.value = el(metadataControls.document_revision).value;
             paintMetadata();
             spec.pages.forEach(paintSheet);
-            selection();
+            selectSheet(sheet);
         },
         hide() { tools.hidden = inspector.hidden = true; },
     };

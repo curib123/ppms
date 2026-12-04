@@ -327,6 +327,7 @@ textarea.form-control {line-height:1.65}
         min-width:0;
         max-height:none;
         overflow:auto;
+        scroll-padding:8px;
         overscroll-behavior:contain;
         touch-action:pan-x pan-y;
     }

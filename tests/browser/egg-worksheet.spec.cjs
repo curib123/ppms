@@ -84,6 +84,33 @@ for (const {code, title, tables, totals} of forms) {
     });
 }
 
+test('long worksheet labels and lookup controls fit the form on narrow screens and in print', async ({page}) => {
+    await page.setViewportSize({width:320,height:640});
+    await loginOperator(page);
+    await openWorksheet(page, 'PPM-020');
+    await page.locator('#entry-mode').click();
+    const supplier = page.locator('[data-field-cell="supplier"]').first();
+    await expect(supplier.locator('.ts-wrapper')).toBeVisible();
+    expect(await supplier.evaluate(cell => cell.scrollWidth - cell.clientWidth)).toBeLessThanOrEqual(1);
+
+    await page.goto('/production');
+    await openWorksheet(page, 'PPM-001');
+    const sheet = page.locator('#document.record-sheet');
+    const longLabel = 'W'.repeat(120);
+    await sheet.evaluate((form, label) => {
+        const labels = form.querySelectorAll('.record-section-heading h3, .record-detail-field .form-label, .summary-cell span, .record-section-links a');
+        for (const item of labels) item.textContent = label;
+        form.querySelector('[data-field-cell="accepted"]').dataset.label = label;
+    }, longLabel);
+    await page.locator('#entry-mode').click();
+    expect(await sheet.evaluate(form => form.scrollWidth - form.clientWidth)).toBeLessThanOrEqual(1);
+
+    await page.setViewportSize({width:1047,height:720});
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await page.emulateMedia({media:'print'});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1048);
+});
+
 test('PPM-002 saves egg white releases and produces a printable official worksheet', async ({page, browserName}) => {
     await page.setViewportSize({width:1320,height:900});
     await loginOperator(page);

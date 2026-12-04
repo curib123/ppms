@@ -7,6 +7,7 @@
     --worksheet-focus: #b42332;
     --worksheet-group-height: 2.25rem;
     color: var(--worksheet-heading);
+    overflow-wrap: anywhere;
     max-width: 1520px;
     margin-inline: auto;
     padding: clamp(1.25rem, 3vw, 2.5rem);
@@ -94,6 +95,7 @@ body[data-page="record"] .record-page-heading {
 }
 
 .record-sheet .record-section-heading :is(h2, h3) {
+    min-width: 0;
     color: var(--worksheet-heading);
     font-size: .95rem;
     font-weight: 700;
@@ -180,6 +182,8 @@ body[data-page="record"] .record-page-heading {
 }
 
 .record-sheet .record-section-links a {
+    min-width: 0;
+    max-width: 100%;
     padding: .3rem .58rem;
     border: 1px solid var(--worksheet-rule);
     border-radius: 6px;
@@ -411,6 +415,11 @@ body[data-page="record"] .record-page-heading {
 
     #document-wrapper.simple-entry .record-sheet .production-table td {
         padding: .38rem .45rem;
+    }
+
+    #document-wrapper.simple-entry .record-sheet .production-table :is(.ts-wrapper, .lot-input) {
+        min-width: 0;
+        max-width: 100%;
     }
 
     #document-wrapper.simple-entry .record-sheet .production-table :is(.row-no, .record-row-action) {

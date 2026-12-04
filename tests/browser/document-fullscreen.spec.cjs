@@ -275,6 +275,51 @@ test('wheel zoom eases around the cursor without returning to the focused cell',
 test.describe('touch worksheet', () => {
     test.use({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
 
+    test('tablet can move a fitted worksheet sideways and recenter it after pinch zoom', async ({page,browserName}) => {
+        test.skip(browserName !== 'chromium', 'Uses Chromium touch gesture emulation.');
+        await page.setViewportSize({width:820,height:1024});
+        await openWorksheet(page, /PPM-020/);
+        await enterFullscreen(page);
+        const viewport = page.locator('#document-scroll');
+        const paper = viewport.locator('.record-sheet');
+        const fitted = {tableInsideSheet:true, sheetInsideViewport:true, pageOverflow:0};
+        await expect.poll(() => worksheetBounds(viewport)).toEqual(fitted);
+        const fit = await zoomPercentage(page);
+        const original = await paper.boundingBox();
+        const box = await viewport.boundingBox();
+        const x = box.x + box.width / 2;
+        const heading = await paper.locator('.record-sheet-heading').boundingBox();
+        const y = heading.y + heading.height / 2;
+        const touch = await touchGesture(page);
+        const left = async () => (await paper.boundingBox()).x;
+
+        await touch('touchStart', [[x, y]]);
+        await touch('touchMove', [[x - 48, y]]);
+        await touch('touchMove', [[x - 112, y]]);
+        await expect.poll(left).toBeLessThan(original.x - 20);
+        await touch('touchMove', [[x, y]]);
+        await touch('touchMove', [[x + 112, y]]);
+        await expect.poll(left).toBeGreaterThan(original.x + 20);
+        await touch('touchEnd', []);
+        await expect.poll(() => zoomPercentage(page)).toBe(fit);
+        await expect.poll(() => worksheetBounds(viewport)).toMatchObject({tableInsideSheet:true, pageOverflow:0});
+
+        await page.locator('#zoom-fit').tap();
+        await expect.poll(left).toBeCloseTo(original.x, 0);
+        const row = await paper.locator('.production-table tbody tr').first().boundingBox();
+        const rowY = row.y + row.height / 2;
+        const points = radius => [[x - radius, rowY], [x + radius, rowY]];
+        await touch('touchStart', points(44));
+        await touch('touchMove', points(88));
+        await expect.poll(() => zoomPercentage(page)).toBeGreaterThan(fit);
+        await touch('touchMove', points(30));
+        await touch('touchEnd', []);
+        await expect.poll(() => zoomPercentage(page)).toBeLessThan(fit);
+        await page.locator('#zoom-fit').tap();
+        await expect.poll(left).toBeCloseTo(original.x, 0);
+        await expect.poll(() => worksheetBounds(viewport)).toEqual(fitted);
+    });
+
     test('wide main table fits on a phone and stays on the sheet during pinch and pan', async ({page,browserName}) => {
         test.skip(browserName !== 'chromium', 'Uses Chromium touch gesture emulation.');
         await openWorksheet(page, /PPM-020/);
@@ -413,6 +458,8 @@ test.describe('touch worksheet', () => {
         await viewport.press('Escape');
         await expect(page.locator('#fullscreen')).toHaveAttribute('aria-expanded', 'false');
         await expect(page.locator('#fullscreen')).toBeFocused();
+        await expect(page.locator('#document')).toHaveCSS('transform', 'none');
+        await expect(page.locator('#zoom-level')).toHaveText('100%');
         await expect(page.locator('#draft-status')).toContainText('Draft saved');
         await page.reload();
         await expect(remarks).toHaveValue(editedRemarks);

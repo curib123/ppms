@@ -86,6 +86,7 @@ $globalRow = 0;
     </div>
     <p class="visually-hidden" id="document-viewport-help">In fullscreen, focus the worksheet. Use plus and minus to zoom, 0 to fit, 1 for actual size, and the arrow keys or Page Up and Page Down to pan. Focus a cell to type.</p>
     <div class="document-scroll" id="document-scroll" tabindex="0" aria-label="Worksheet viewport" aria-describedby="document-viewport-help">
+        <div class="document-stage" id="document-stage">
         <div class="document record-sheet" id="document" <?= $printFilledOnly ? 'data-print-filled-only' : '' ?>>
             <header class="record-sheet-heading">
                 <div class="record-sheet-eyebrow"><?= esc($reversed ? 'Reversed record' : ucfirst($record['status']) . ' record') ?></div>
@@ -308,6 +309,7 @@ $globalRow = 0;
                     <p><?= esc($schema['source']['file'] ?? 'Controlled production form') ?>. <?= esc($schema['source']['note'] ?? '') ?></p>
                 </details>
             <?php endif ?>
+        </div>
         </div>
     </div>
     <div class="document-fullscreen-hint" aria-hidden="true">Scroll to zoom · Drag to pan · Double-click to fit</div>

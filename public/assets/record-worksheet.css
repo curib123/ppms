@@ -511,6 +511,7 @@ body[data-page="record"] .record-page-heading {
         box-shadow: none;
         color: #0f151f;
         zoom: 1 !important;
+        transform: none !important;
         font-size: 9pt;
     }
 

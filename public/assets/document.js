@@ -3,6 +3,7 @@
 document.addEventListener('DOMContentLoaded',()=>{
     const wrapper=document.getElementById('document-wrapper');if(!wrapper)return;
     const form=document.getElementById('record-form'),scroll=document.getElementById('document-scroll');
+    const stage=document.getElementById('document-stage');
     const canvas=document.getElementById('document'),status=document.getElementById('draft-status');
     const schema=JSON.parse(document.getElementById('document-schema').textContent);
     const tables=[...(schema.columns?.length?[{key:'main',columns:schema.columns,max_rows:500}]:[]),...(schema.tables||[])];
@@ -19,10 +20,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     const isInteractive = target => target instanceof Element && Boolean(target.closest(interactiveSelector));
     const isFullscreen = () => wrapper.classList.contains('document-fullscreen');
     const isExpanded = () => wrapper.classList.contains('document-expanded');
+    const touchDevice = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let zoom = 1, fitZoom = 1, pan = null, pinch = null, spaceHeld = false, opening = false, viewportFrame = null;
     let zoomFrame = null, zoomRequest = null, panFrame = null;
     let fittedViewportWidth = 0;
+    let touchLayout = null;
     let normalView = null;
     let inactiveBackground = [];
     const isFitted = () => Math.abs(zoom / fitZoom - 1) < .015;
@@ -30,6 +33,54 @@ document.addEventListener('DOMContentLoaded',()=>{
     function clampZoom(value) {
         const minimum = isFullscreen() ? Math.min(.25, fitZoom / 2) : .5;
         return Math.max(minimum, Math.min(2, value));
+    }
+
+    function updateZoomLabel() {
+        if (!zoomLevel) return;
+        const percent = zoom * 100;
+        const label = (percent < 1 ? percent.toFixed(1) : Math.round(percent)) + '%';
+        if (zoomLevel.textContent !== label) zoomLevel.textContent = label;
+    }
+
+    function availableWidth() {
+        const padding = getComputedStyle(scroll);
+        return scroll.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+    }
+
+    function measureTouchLayout(available) {
+        return {
+            available,
+            width:canvas.offsetWidth,
+            height:canvas.offsetHeight,
+            gutter:Math.round(Math.min(240, available * .27)),
+        };
+    }
+
+    function sizeTouchStage() {
+        const {available, width, height, gutter} = touchLayout;
+        const sheetWidth = width * zoom;
+        const stageWidth = Math.max(available, sheetWidth);
+        touchLayout.left = gutter + (stageWidth - sheetWidth) / 2;
+        // The stage supplies native scroll space and the scale leaves the editable table at its layout size.
+        stage.style.width = Math.ceil(stageWidth + gutter * 2) + 'px';
+        stage.style.height = Math.ceil(height * zoom + gutter) + 'px';
+        canvas.style.transform = `translate3d(${touchLayout.left}px, 0, 0) scale(${zoom})`;
+    }
+
+    function resizeTouchStage() {
+        if (!touchLayout) return;
+        const available = availableWidth();
+        if (available <= 0) return;
+        if (available !== touchLayout.available) {
+            canvas.style.setProperty('--fullscreen-sheet-min-width', Math.max(640, Math.min(1600, available)) + 'px');
+        }
+        const next = measureTouchLayout(available);
+        if (available === touchLayout.available && next.width === touchLayout.width && next.height === touchLayout.height) return;
+        const previousLeft = touchLayout.left;
+        touchLayout = next;
+        fitZoom = Math.min(1, available / next.width);
+        sizeTouchStage();
+        scroll.scrollBy(touchLayout.left - previousLeft, 0);
     }
 
     function applyZoom(value, anchor, destination = anchor) {
@@ -44,8 +95,18 @@ document.addEventListener('DOMContentLoaded',()=>{
             origin = {x:viewport.left + viewport.width / 2, y:viewport.top + viewport.height / 2};
         }
         const target = destination ?? origin;
-        const before = canvas.getBoundingClientRect();
         const scale = ratio / zoom;
+        if (touchLayout) {
+            const bounds = stage.getBoundingClientRect();
+            const left = scroll.scrollLeft + (origin.x - bounds.left - touchLayout.left) * scale + bounds.left - target.x;
+            const top = scroll.scrollTop + (origin.y - bounds.top) * scale + bounds.top - target.y;
+            zoom = ratio;
+            sizeTouchStage();
+            scroll.scrollTo(left + touchLayout.left, top);
+            updateZoomLabel();
+            return;
+        }
+        const before = canvas.getBoundingClientRect();
         zoom = ratio;
         canvas.style.zoom = String(zoom);
         const after = canvas.getBoundingClientRect();
@@ -53,11 +114,7 @@ document.addEventListener('DOMContentLoaded',()=>{
             after.left + (origin.x - before.left) * scale - target.x,
             after.top + (origin.y - before.top) * scale - target.y,
         );
-        if (zoomLevel) {
-            const percent = zoom * 100;
-            const label = (percent < 1 ? percent.toFixed(1) : Math.round(percent)) + '%';
-            if (zoomLevel.textContent !== label) zoomLevel.textContent = label;
-        }
+        updateZoomLabel();
     }
 
     function cancelZoom() {
@@ -111,13 +168,24 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
 
     function fitWorksheet() {
-        const padding = getComputedStyle(scroll);
-        const available = scroll.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+        const available = availableWidth();
         if (available <= 0) return;
         const savedZoom = canvas.style.zoom;
         const fullscreen = isFullscreen();
         if (fullscreen) {
             canvas.style.setProperty('--fullscreen-sheet-min-width', Math.max(640, Math.min(1600, available)) + 'px');
+        }
+        fittedViewportWidth = window.visualViewport?.width ?? window.innerWidth;
+        if (wrapper.classList.contains('document-touch')) {
+            cancelZoom();
+            canvas.style.removeProperty('zoom');
+            touchLayout = measureTouchLayout(available);
+            fitZoom = Math.min(1, available / touchLayout.width);
+            zoom = fitZoom;
+            sizeTouchStage();
+            scroll.scrollTo(touchLayout.gutter, 0);
+            updateZoomLabel();
+            return;
         }
         canvas.style.zoom = '1';
         const width = fullscreen ? canvas.getBoundingClientRect().width : Math.max(canvas.offsetWidth, canvas.scrollWidth);
@@ -130,7 +198,6 @@ document.addEventListener('DOMContentLoaded',()=>{
             fitZoom *= (available - 1) / fittedWidth;
         }
         canvas.style.zoom = savedZoom;
-        fittedViewportWidth = window.visualViewport?.width ?? window.innerWidth;
         zoomTo(fitZoom);
         scroll.scrollTo(0, 0);
     }
@@ -148,7 +215,10 @@ document.addEventListener('DOMContentLoaded',()=>{
             wrapper.style.setProperty('--document-viewport-top', (viewport?.offsetTop ?? 0) + 'px');
             // Revealing a focused field during a gesture can pull the view off the pointer.
             if (zoomRequest || pinch || pan) return;
-            if (viewportWidth !== fittedViewportWidth && isFitted()) fitWorksheet();
+            if (viewportWidth !== fittedViewportWidth) {
+                if (isFitted()) fitWorksheet();
+                else resizeTouchStage();
+            }
             const field = document.activeElement;
             if (!scroll.contains(field) || !field.matches(editorSelector)) return;
             const bounds = scroll.getBoundingClientRect();
@@ -212,6 +282,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     function setFullscreen(active) {
         if (active === isFullscreen()) return;
         wrapper.classList.toggle('document-fullscreen', active);
+        wrapper.classList.toggle('document-touch', active && touchDevice);
         openFullscreen?.setAttribute('aria-expanded', String(active));
         if (exitFullscreen) exitFullscreen.hidden = !active;
         if (panButton) panButton.hidden = !active;
@@ -226,9 +297,17 @@ document.addEventListener('DOMContentLoaded',()=>{
         pinch = null;
         cancelZoom();
         setPanMode(false);
+        if (touchLayout) {
+            touchLayout = null;
+            stage.style.removeProperty('width');
+            stage.style.removeProperty('height');
+            canvas.style.removeProperty('transform');
+        }
         canvas.style.removeProperty('--fullscreen-sheet-min-width');
         if (normalView) {
-            zoomTo(normalView.zoom);
+            zoom = normalView.zoom;
+            canvas.style.zoom = String(zoom);
+            updateZoomLabel();
             scroll.scrollTo(normalView.left, normalView.top);
             normalView = null;
         }
@@ -257,7 +336,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         opening = true;
         try {
             // Mobile browsers may leave native fullscreen when opening the keyboard.
-            const touchEditing = form && (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches);
+            const touchEditing = form && touchDevice;
             if (!touchEditing && typeof wrapper.requestFullscreen === 'function') {
                 await wrapper.requestFullscreen();
                 if (document.fullscreenElement === wrapper) {
@@ -296,6 +375,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     window.addEventListener('resize', fitFullscreenToViewport);
     window.visualViewport?.addEventListener('resize', fitFullscreenToViewport);
     window.visualViewport?.addEventListener('scroll', fitFullscreenToViewport);
+    if (touchDevice && 'ResizeObserver' in window) new ResizeObserver(resizeTouchStage).observe(canvas);
     scroll.addEventListener('focusin', () => {
         if (zoomRequest?.duration) cancelZoom();
         fitFullscreenToViewport();

@@ -250,6 +250,7 @@ textarea.form-control {line-height:1.65}
 }
 .document-wrapper:not(.document-fullscreen) .document-zoom-label:hover {text-decoration:underline}
 .document-scroll {overflow:auto;padding:24px;max-height:75vh}
+.document-stage {display:contents}
 .document {background:#fff;color:#202124;padding:26px;min-width:640px;min-height:300px;transform-origin:top left;box-shadow:0 3px 15px #0001;--ink:#202124;--muted:#62636c;--panel:#fff;--panel-soft:#f6f6f8;--line:#dedee4;--line-strong:#c7c7ce;--accent:#b42332;--accent-soft:#fcecef;--bs-body-color:#202124;--bs-body-bg:#fff;--bs-secondary-color:#62636c;--bs-border-color:#dedee4;color-scheme:light}
 .document h2 {font-size:1.125rem;font-weight:650}
 .document h3 {font-size:.9375rem}
@@ -394,6 +395,20 @@ textarea.form-control {line-height:1.65}
         margin-inline:auto;
         border-radius:0;
         box-shadow:0 2px 14px #0008;
+    }
+    .document-wrapper.document-touch .document-scroll {scrollbar-width:none}
+    .document-wrapper.document-touch .document-stage {
+        display:block;
+        position:relative;
+        contain:layout;
+        overflow:clip;
+        overflow-clip-margin:12px;
+    }
+    .document-wrapper.document-touch .document {
+        position:absolute;
+        top:0;
+        left:0;
+        margin:0;
     }
     /* Use the table widths to size the sheet, including when browser zoom rounds cell borders. */
     .document-wrapper.document-fullscreen :is(.record-sheet, .record-sheet > form) > :not(form, .record-table-section),

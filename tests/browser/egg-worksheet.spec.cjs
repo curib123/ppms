@@ -188,6 +188,7 @@ test('PPM-003 prints only entered releases and keeps the editor intact', async (
     await wic.locator('[data-field="wic_qty"]').last().fill('3.25');
     await wic.locator('[data-field="wic_storage"]').last().selectOption('Frozen');
     await wic.locator('[data-field="wic_code"]').last().fill(code);
+    await remarks.getByRole('textbox').fill('WIC release note');
 
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
     await page.emulateMedia({media:'print'});
@@ -210,8 +211,8 @@ test('PPM-003 prints only entered releases and keeps the editor intact', async (
     await expect(wic.locator('[data-row-count]')).toHaveText('26 rows');
     await expect(filledRows).toHaveCount(26);
     await expect(wic.locator('[data-field="wic_code"]').last()).toHaveValue(code);
+    await expect(remarks.getByRole('textbox')).toHaveValue('WIC release note');
 
-    await remarks.getByRole('textbox').fill('WIC release note');
     await expect(page.locator('#draft-status')).toContainText('Draft saved');
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', {name:'Submit saved record',exact:true}).click();
@@ -221,6 +222,8 @@ test('PPM-003 prints only entered releases and keeps the editor intact', async (
     await expect(filledRows).toHaveCount(1);
     await expect(filledRows.locator('.row-no > span')).toHaveText('26');
     await expect(filledRows.getByText(code, {exact:true})).toBeVisible();
+    await expect(remarks).toBeHidden();
+    await page.emulateMedia({media:'screen'});
     await expect(remarks.getByText('WIC release note', {exact:true})).toBeVisible();
 });
 

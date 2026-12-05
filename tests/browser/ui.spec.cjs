@@ -1,4 +1,4 @@
-const {test,expect}=require('@playwright/test');
+const {test,expect}=require('./fixtures.cjs');
 const password=process.env.PPMS_BROWSER_PASSWORD;
 
 async function login(page) {

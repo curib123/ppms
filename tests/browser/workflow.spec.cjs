@@ -1,4 +1,4 @@
-const {test,expect}=require('@playwright/test');
+const {test,expect}=require('./fixtures.cjs');
 const password=process.env.PPMS_BROWSER_PASSWORD;
 test('authenticated browser production, genealogy, reporting and permission acceptance',async({page})=>{
     if(!password)throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable test users.');

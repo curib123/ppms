@@ -1,5 +1,5 @@
 const {randomUUID}=require('node:crypto');
-const {test,expect}=require('@playwright/test');
+const {test,expect}=require('./fixtures.cjs');
 
 async function loginAdmin(page) {
     const password=process.env.PPMS_BROWSER_PASSWORD;

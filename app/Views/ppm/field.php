@@ -27,5 +27,5 @@ else echo esc($referenceType?$referenceLabel:(string)$val);
 <?php elseif (!empty($multiline) && $type === 'text'): ?>
 <textarea class="form-control form-control-sm" name="<?= $nameEsc ?>" <?= $attrs ?>><?= esc((string) $val) ?></textarea>
 <?php else: ?>
-<input class="form-control form-control-sm" name="<?= $nameEsc ?>" value="<?= $valEsc ?>" type="<?= $type==='datetime'?'datetime-local':(in_array($type,['date','time'],true)?$type:'text') ?>" <?= in_array($type,['number','decimal'],true)?'inputmode="decimal"':'' ?> <?= $type==='datetime'?'step="1"':'' ?> <?= $attrs ?> <?= $isCalculated?'placeholder="Calculated when saved"':'' ?>>
+<input class="form-control form-control-sm" name="<?= $nameEsc ?>" value="<?= $valEsc ?>" type="<?= $type==='datetime'?'datetime-local':(in_array($type,['date','time'],true)?$type:'text') ?>" <?= in_array($type,['number','decimal'],true)?'inputmode="decimal"':'' ?> <?= $type==='datetime'?'step="1"':'' ?> <?= $attrs ?> <?= $isCalculated?'placeholder="Auto" title="Calculated when saved"':'' ?>>
 <?php endif ?>

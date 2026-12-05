@@ -34,6 +34,15 @@ $renderCells = static function (array $fields, string $prefix, int|string $rowIn
         </td>
     <?php endforeach;
 };
+$requiredMark = static fn (array $field): string => !empty($field['required']) ? ' <span class="record-required">*</span>' : '';
+$headingClass = static fn (array $field): string => in_array($field['type'], ['number', 'decimal'], true) ? 'record-numeric' : '';
+$renderPasteHelp = static function () use ($legacyTables): void { ?>
+    <details class="record-grid-help d-print-none">
+        <summary>Paste from Excel</summary>
+        <p>Copy the cells without their headings, select the first matching cell, and paste. <?= $legacyTables ? 'Use the existing rows for this revision.' : 'PPMS adds rows as needed.' ?> Use YYYY-MM-DD for dates.</p>
+        <p>Use Tab to move across fields and Enter to move down a column. Choose lots and other lookup values in their own fields.</p>
+    </details>
+<?php };
 $tableLabel = static fn (array $definition): string => $definition['key'] === 'main' && $mainLabel !== null
     ? $mainLabel : $definition['label'];
 $header = Schema::defaults($schema['header'], $record['header'], ['user_id' => $user->id]);
@@ -51,13 +60,6 @@ $metadata = array_filter([
 ], static fn (mixed $value): bool => $value !== null && $value !== '');
 $globalRow = 0;
 ?>
-<div class="page-heading record-page-heading">
-    <a class="small" href="<?= site_url('production') ?>">← Production</a>
-    <div class="d-flex gap-2">
-        <button type="button" class="btn btn-outline-secondary" id="print-document">Print</button>
-        <button type="button" class="btn btn-outline-secondary" id="fullscreen" aria-controls="document-wrapper" aria-expanded="false">Fullscreen</button>
-    </div>
-</div>
 <?php if ($reversed): ?>
     <div class="alert alert-warning">Reversed: <?= esc($record['reversal_reason']) ?>. Original data and genealogy retained.</div>
 <?php endif ?>
@@ -69,19 +71,28 @@ $globalRow = 0;
 <section id="document-wrapper" class="document-wrapper" aria-label="Production worksheet" data-readonly="<?= $readonly ? 'true' : 'false' ?>">
     <div class="document-toolbar">
         <div class="document-toolbar-identity">
-            <span class="document-fullscreen-title" title="<?= esc($template['title'], 'attr') ?>"><?= esc($template['title']) ?></span>
-            <span id="draft-status" aria-live="polite"><?= $readonly ? ($reversed ? 'Reversed document' : 'Official document') : 'Changes save automatically as a draft' ?></span>
+            <a class="record-back" href="<?= site_url('production') ?>" aria-label="Back to Production" title="Back to Production"><?= view('ppm/components/icon', ['name' => 'back']) ?><span>Production</span></a>
+            <div class="record-toolbar-status">
+                <span class="document-fullscreen-title" title="<?= esc($template['title'], 'attr') ?>"><?= esc($template['title']) ?></span>
+                <span id="draft-status" aria-live="polite"><?= $readonly ? ($reversed ? 'Reversed document' : 'Official document') : 'Changes save automatically as a draft' ?></span>
+            </div>
         </div>
         <div class="document-view-controls d-flex flex-wrap align-items-center" role="group" aria-label="Worksheet view controls">
             <button type="button" class="btn btn-sm btn-outline-secondary" id="entry-mode" aria-pressed="false">Simplified entry</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-out" aria-label="Zoom out">−</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary document-zoom-label" id="zoom-fit-label" aria-label="Fit worksheet to screen" title="Fit worksheet to screen">
-                <output id="zoom-level" aria-live="polite" aria-label="Worksheet zoom">100%</output>
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-in" aria-label="Zoom in">+</button>
+            <div class="record-zoom">
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-out" aria-label="Zoom out">−</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary document-zoom-label" id="zoom-fit-label" aria-label="Fit worksheet to screen" title="Fit worksheet to screen">
+                    <output id="zoom-level" aria-live="polite" aria-label="Worksheet zoom">100%</output>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-in" aria-label="Zoom in">+</button>
+            </div>
             <button type="button" class="btn btn-sm btn-outline-secondary document-fullscreen-fit" id="zoom-fit" title="Fit worksheet to screen">Fit</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="pan-document" aria-pressed="false" title="Drag to pan the worksheet" hidden>Pan</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="exit-fullscreen" aria-label="Exit fullscreen" title="Exit fullscreen (Esc)" hidden>Close</button>
+        </div>
+        <div class="record-toolbar-actions">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="print-document"><?= view('ppm/components/icon', ['name' => 'print']) ?><span>Print</span></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="fullscreen" aria-controls="document-wrapper" aria-expanded="false"><?= view('ppm/components/icon', ['name' => 'expand']) ?><span>Fullscreen</span></button>
         </div>
     </div>
     <p class="visually-hidden" id="document-viewport-help">In fullscreen, focus the worksheet. Use plus and minus to zoom, 0 to fit, 1 for actual size, and the arrow keys or Page Up and Page Down to pan. Focus a cell to type.</p>
@@ -89,7 +100,7 @@ $globalRow = 0;
         <div class="document-stage" id="document-stage">
         <div class="document record-sheet" id="document" <?= $printFilledOnly ? 'data-print-filled-only' : '' ?>>
             <header class="record-sheet-heading">
-                <div class="record-sheet-eyebrow"><?= esc($reversed ? 'Reversed record' : ucfirst($record['status']) . ' record') ?></div>
+                <div class="record-sheet-eyebrow" data-status="<?= esc($reversed ? 'reversed' : $record['status'], 'attr') ?>"><?= esc($reversed ? 'Reversed record' : ucfirst($record['status']) . ' record') ?></div>
                 <h1 class="record-sheet-title"><?= esc($template['title']) ?></h1>
                 <dl class="record-sheet-meta">
                     <?php foreach ($metadata as $label => $value): ?>
@@ -117,12 +128,13 @@ $globalRow = 0;
                         <?php endif ?>
                     </div>
                     <?php foreach ($displaySchema['header'] as $field):
-                        $wide = isset($multilineHeaders[$field['key']]) || ($field['span'] ?? 4) === 12; ?>
-                        <div class="record-detail-field<?= $wide ? ' record-detail-field-wide' : '' ?>" data-header-field
-                             style="--record-field-span:<?= (int) ($field['span'] ?? 4) ?>"
+                        $full = ($field['span'] ?? null) === 12;
+                        $wide = $full || isset($multilineHeaders[$field['key']]); ?>
+                        <div class="record-detail-field<?= $wide ? ' record-detail-field-wide' : '' ?><?= $full ? ' record-detail-field-full' : '' ?>" data-header-field
+                             <?= isset($field['span']) ? 'style="--record-field-span:' . (int) $field['span'] . '"' : '' ?>
                              data-field-cell="<?= esc($field['key'], 'attr') ?>" data-field-type="<?= esc($field['type'], 'attr') ?>">
                             <label class="form-label">
-                                <?= esc($field['label']) ?><?= !empty($field['required']) ? ' *' : '' ?>
+                                <?= esc($field['label']) ?><?= $requiredMark($field) ?>
                                 <?php if (!empty($field['unit'])): ?><small class="record-column-unit"><?= esc($field['unit']) ?></small><?php endif ?>
                             </label>
                             <?= $renderField($field, 'header[' . $field['key'] . ']', $header[$field['key']] ?? '', isset($multilineHeaders[$field['key']])) ?>
@@ -131,18 +143,14 @@ $globalRow = 0;
                 </div>
             </section>
             <?php if (count($tables) > 1): ?>
-                <nav class="record-section-links d-print-none" aria-label="Worksheet sections">
-                    <?php foreach ($tables as $table): ?>
-                        <a href="#record-table-<?= esc($table['key'], 'attr') ?>"><?= esc($tableLabel($table)) ?></a>
-                    <?php endforeach ?>
-                </nav>
-            <?php endif ?>
-            <?php if (!$readonly && $tables): ?>
-                <details class="record-grid-help d-print-none">
-                    <summary>Paste from Excel</summary>
-                    <p>Copy the cells without their headings, select the first matching cell, and paste. <?= $legacyTables ? 'Use the existing rows for this revision.' : 'PPMS adds rows as needed.' ?> Use YYYY-MM-DD for dates.</p>
-                    <p>Use Tab to move across fields and Enter to move down a column. Choose lots and other lookup values in their own fields.</p>
-                </details>
+                <div class="record-tools d-print-none">
+                    <nav class="record-section-links d-print-none" aria-label="Worksheet sections">
+                        <?php foreach ($tables as $table): ?>
+                            <a href="#record-table-<?= esc($table['key'], 'attr') ?>"><?= esc($tableLabel($table)) ?></a>
+                        <?php endforeach ?>
+                    </nav>
+                    <?php if (!$readonly) $renderPasteHelp(); ?>
+                </div>
             <?php endif ?>
             <?php foreach ($tables as $table):
                 $key = $table['key'];
@@ -193,6 +201,7 @@ $globalRow = 0;
                             <?php endif ?>
                         </h3>
                         <span class="record-row-count d-print-none" data-row-count><?= count($rows) ?> <?= count($rows) === 1 ? 'row' : 'rows' ?></span>
+                        <?php if (!$readonly && count($tables) === 1) $renderPasteHelp(); ?>
                     </div>
                     <?php if (!$readonly && $fields): ?>
                         <div class="record-grid-status small d-print-none" role="status" data-grid-status></div>
@@ -202,7 +211,7 @@ $globalRow = 0;
                             <colgroup><col class="record-row-number"></colgroup>
                             <?php foreach ($groups as $group): ?>
                                 <colgroup>
-                                    <?php foreach ($group['fields'] as $field): ?><col style="--record-column-width:<?= (int) ($field['width'] ?? 160) ?>px"><?php endforeach ?>
+                                    <?php foreach ($group['fields'] as $field): ?><col data-column-type="<?= esc($field['type'], 'attr') ?>"<?= isset($field['width']) ? ' style="--record-column-width:' . (int) $field['width'] . 'px"' : '' ?>><?php endforeach ?>
                                 </colgroup>
                             <?php endforeach ?>
                             <?php if ($dynamicRows): ?><colgroup><col class="record-row-action"></colgroup><?php endif ?>
@@ -214,26 +223,26 @@ $globalRow = 0;
                                             <?php if ($group['label'] !== ''): ?>
                                                 <th scope="colgroup" colspan="<?= count($group['fields']) ?>"><?= esc($group['label']) ?></th>
                                             <?php else: $field = $group['fields'][0]; ?>
-                                                <th scope="col" rowspan="2">
-                                                    <?= esc($field['label']) ?><?= !empty($field['required']) ? ' *' : '' ?>
+                                                <th scope="col" rowspan="2" class="<?= $headingClass($field) ?>">
+                                                    <?= esc($field['label']) ?><?= $requiredMark($field) ?>
                                                     <?php if (!empty($field['unit'])): ?><small class="record-column-unit"><?= esc($field['unit']) ?></small><?php endif ?>
                                                 </th>
                                             <?php endif ?>
                                         <?php endforeach ?>
-                                        <?php if ($dynamicRows): ?><th rowspan="2" scope="col" class="record-row-action">Action</th><?php endif ?>
+                                        <?php if ($dynamicRows): ?><th rowspan="2" scope="col" class="record-row-action"><span class="visually-hidden">Action</span></th><?php endif ?>
                                     </tr>
                                 <?php endif ?>
                                 <tr>
                                     <?php if (!$grouped): ?><th scope="col">#</th><?php endif ?>
                                     <?php foreach ($fields as $field): ?>
                                         <?php if (!$grouped || !empty($field['group'])): ?>
-                                            <th scope="col">
-                                                <?= esc($field['label']) ?><?= !empty($field['required']) ? ' *' : '' ?>
+                                            <th scope="col" class="<?= $headingClass($field) ?>">
+                                                <?= esc($field['label']) ?><?= $requiredMark($field) ?>
                                                 <?php if (!empty($field['unit'])): ?><small class="record-column-unit"><?= esc($field['unit']) ?></small><?php endif ?>
                                             </th>
                                         <?php endif ?>
                                     <?php endforeach ?>
-                                    <?php if ($dynamicRows && !$grouped): ?><th scope="col" class="record-row-action">Action</th><?php endif ?>
+                                    <?php if ($dynamicRows && !$grouped): ?><th scope="col" class="record-row-action"><span class="visually-hidden">Action</span></th><?php endif ?>
                                 </tr>
                                 <?php if ($printFilledOnly): ?>
                                     <tr class="record-print-column-headings d-none d-print-table-row">
@@ -265,7 +274,7 @@ $globalRow = 0;
                                         </td>
                                         <?php $renderCells($fields, $prefix, $index, $row); ?>
                                         <?php if ($dynamicRows): ?>
-                                            <td class="record-row-action"><button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Remove row">×</button></td>
+                                            <td class="record-row-action"><button type="button" class="btn btn-sm remove-row" aria-label="Remove row" title="Remove row">×</button></td>
                                         <?php endif ?>
                                     </tr>
                                 <?php endforeach ?>
@@ -277,7 +286,7 @@ $globalRow = 0;
                             <tr data-record-row>
                                 <td class="row-no"></td>
                                 <?php $renderCells($fields, $prefix, '__ROW__', Schema::defaults($fields, [], ['user_id' => $user->id])); ?>
-                                <td class="record-row-action"><button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Remove row">×</button></td>
+                                <td class="record-row-action"><button type="button" class="btn btn-sm remove-row" aria-label="Remove row" title="Remove row">×</button></td>
                             </tr>
                         </template>
                         <div class="record-table-footer record-row-action">
@@ -315,7 +324,20 @@ $globalRow = 0;
     <div class="document-fullscreen-hint" aria-hidden="true">Scroll to zoom · Drag to pan · Double-click to fit</div>
 </section>
 <script type="application/json" id="document-schema"><?= json_encode($schema,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
-<?php if(!$readonly): ?><section class="panel mt-3"><h2>Submit production data</h2><p>Submission validates the saved document and posts inventory and traceability together. Optional reviews can follow afterward.</p><form method="post" action="<?= site_url('production/submit/'.$record['id']) ?>" id="submit-record"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><button class="btn btn-primary" <?= $record['version']<1?'disabled':'' ?>>Submit saved record</button></form></section><?php endif ?>
+<?php if (!$readonly): ?>
+    <section class="panel record-submit mt-3" aria-labelledby="record-submit-title">
+        <div>
+            <h2 id="record-submit-title">Submit production data</h2>
+            <p>Submission validates the saved document and posts inventory and traceability together. Optional reviews can follow afterward.</p>
+        </div>
+        <form method="post" action="<?= site_url('production/submit/' . $record['id']) ?>" id="submit-record">
+            <?= csrf_field() ?>
+            <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
+            <input type="hidden" name="operation_id" value="<?= Values::uuid() ?>">
+            <button class="btn btn-primary" <?= $record['version'] < 1 ? 'disabled' : '' ?>>Submit saved record</button>
+        </form>
+    </section>
+<?php endif ?>
 <?php if($outputs): ?><section class="panel mt-3"><h2>Generated lots</h2><div class="table-responsive"><table class="table"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Quantity</th><th>Quality</th></tr></thead><tbody><?php foreach($outputs as $o): ?><tr><td><?= esc($o['row_index']) ?></td><td><a href="<?= site_url('traceability').'?root='.rawurlencode($o['id']) ?>"><?= esc($o['code']) ?></a></td><td><?= esc($o['material']) ?></td><td><?= esc($o['quantity'].' '.$o['unit']) ?></td><td><?= esc($o['quality_status']) ?></td></tr><?php endforeach ?></tbody></table></div></section><?php endif ?>
 <?php if($record['status']==='submitted'): ?><section class="panel mt-3"><h2>Optional follow-up</h2><p><?= $template['review_enabled']?'Review is enabled for this revision.':'Review is not enabled for this revision.' ?> Production data remains submitted.</p>
 <?php foreach($reviews as $r): ?><div class="review-row"><strong><?= esc(ucfirst($r['action'])) ?></strong><span><?= esc($r['reviewer_name'].' · '.$r['reviewer_position'].' · '.$r['created_at'].' UTC') ?> · <?= $r['record_version']!==null?'Record version '.(int)$r['record_version']:'Version not recorded' ?></span><p><?= esc($r['remarks']) ?></p></div><?php endforeach ?>

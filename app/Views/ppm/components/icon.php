@@ -22,6 +22,9 @@ $paths = [
     'chevron'=>'M9 5l7 7-7 7',
     'check'=>'M5 12l4 4L19 6',
     'clock'=>'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 7v5l3 2',
+    'back'=>'M15 5l-7 7 7 7',
+    'print'=>'M7 9V3h10v6 M7 18H3V9h18v9h-4 M7 14h10v7H7z',
+    'expand'=>'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
 ];
 ?>
 <svg class="icon <?= esc($class ?? '', 'attr') ?>" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<?= $paths[$name ?? 'dashboard'] ?? $paths['dashboard'] ?>"/></svg>

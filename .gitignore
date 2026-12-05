@@ -24,3 +24,7 @@
 /test-results/
 
 !/app/Config/Autoload.php
+
+# Private product information sheet: kept on the installation, never in this public repository.
+/app/Modules/Forms/Sheets/pi-*.json
+/public/assets/images/pi-flow-diagram.png

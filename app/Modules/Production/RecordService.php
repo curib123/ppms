@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace App\Modules\Production;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
-use App\Modules\Forms\{PaperLayout,Schema};
+use App\Modules\Forms\{PaperLayout,Schema,SheetLayout};
 use App\Modules\Traceability\Graph;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Quality\QualityService;
@@ -70,6 +70,7 @@ final class RecordService
         $ordered=[];foreach(array_keys($definitions) as $key)foreach($rows as $row)if(($row['_table']??'main')===$key)$ordered[]=$row;
         $paper = PaperLayout::load($t['schema']['paper_layout'] ?? null);
         $rows = $paper ? PaperLayout::placeRows($paper, $definitions, $ordered) : $ordered;
+        if(SheetLayout::forSchema($t['schema']))$rows=SheetLayout::trimRows($definitions,$rows);
         $header=Schema::defaults($t['schema']['header'],$header,['user_id'=>$user->id]);
         foreach($rows as &$row)$row=Schema::defaults($definitions[$row['_table']??'main']['columns'],$row,['user_id'=>$user->id]);unset($row);
         $preview=$this->preview($t['schema'],$header,$rows,(int)$user->id);
@@ -116,7 +117,7 @@ final class RecordService
                     $count=$counts[$key]??0;
                     if($count<($definition['min_rows']??0)||$count>($definition['max_rows']??500))throw new DomainException('Check the number of rows in '.$definition['label'].'.');
                 }
-                $rows=[];$process=null;
+                $rows=[];$process=null;$sheet=SheetLayout::forSchema($schema)!==null;
                 if($t['process_version_id']){
                     $p=$this->db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray();
                     $process=Values::decode($p['definition']);
@@ -124,6 +125,8 @@ final class RecordService
                 foreach($r['rows'] as $i=>$row){
                     $key=$row['_table']??'main';
                     if(!isset($definitions[$key]))throw new DomainException('Record contains an unknown table.');
+                    // An unused printed line between entries is not a production row.
+                    if($sheet&&SheetLayout::blank($definitions[$key]['columns'],$row))continue;
                     $row=Schema::values($definitions[$key]['columns'],$row,$this->db,$header+['user_id'=>$user->id]);$rows[]=$row+['_table'=>$key];
                     $this->db->table('form_record_rows')->where(['record_id'=>$id,'row_index'=>$i+1])->update(['values_json'=>Values::json($row)]);
                     if($process!==null){
@@ -131,6 +134,7 @@ final class RecordService
                         if($mapped['inputs']||$mapped['outputs'])$this->postRow($r,$i+1,$row,(int)$t['process_version_id'],$mapped,$key);
                     }
                 }
+                if($sheet&&!$rows&&SheetLayout::blank($schema['header'],$header))throw new DomainException('Enter at least one value before submitting.');
                 $summary=Schema::summarize($schema['summary'],$rows,$header);$version=(int)$r['version']+1;
                 $this->db->table('form_records')->where('id',$id)->update(['status'=>'submitted','version'=>$version,'header_json'=>Values::json($header),'summary_json'=>Values::json($summary),'submitted_at'=>gmdate('Y-m-d H:i:s')]);
                 if($process!==null)$this->db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');

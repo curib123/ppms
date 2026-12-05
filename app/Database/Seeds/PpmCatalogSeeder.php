@@ -5,9 +5,9 @@ use App\Modules\Core\Values;
 use App\Modules\Forms\Schema;
 
 /**
- * Draft-only migration catalog based on the supplied document inventory and
- * column headings. Source layout text preserves document structure; named
- * reviewers, private product data and unverified stock mappings are excluded.
+ * Draft-only catalog reproduced from the supplied Word forms. Each form's sheet
+ * layout keeps the printed grid; signature blocks, named personnel and
+ * unverified stock mappings are excluded.
  */
 final class PpmCatalogSeeder extends Seeder
 {
@@ -42,8 +42,9 @@ final class PpmCatalogSeeder extends Seeder
             if($exists)continue;
             $revision=1+(int)($versions[0]['revision']??0);
             // Import a new draft: existing published revisions and their records remain unchanged.
-            $this->db->table('form_versions')->insert(['template_id'=>$id,'revision'=>$revision,'schema_json'=>Values::json($schema),'document_revision'=>$item['document_revision'],'effective_on'=>$item['effective_on'],'series_number'=>$item['series_number'],'status'=>'draft','review_enabled'=>0,'created_by'=>0]);
+            // A reserved document number is not in use, so its form arrives archived.
+            $this->db->table('form_versions')->insert(['template_id'=>$id,'revision'=>$revision,'schema_json'=>Values::json($schema),'document_revision'=>$item['document_revision'],'effective_on'=>$item['effective_on'],'series_number'=>$item['series_number'],'status'=>empty($item['reserved'])?'draft':'archived','review_enabled'=>0,'created_by'=>0]);
         }
-        echo "Seeded 28 production form drafts and PI-001 with source metadata, grouped layouts and separate tables. Configure authorized material mappings and specifications before publishing.\n";
+        echo "Seeded 24 production form drafts, each drawn as its source sheet; reserved PPM-005 and PPM-006 are archived. Configure authorized material mappings and specifications before publishing.\n";
     }
 }

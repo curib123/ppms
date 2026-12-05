@@ -82,7 +82,7 @@ Automated acceptance proves the exercised software behavior. Manufacturing confi
 ## Implemented capability inventory
 
 - Shared light/dark interface, black/white/red design, Chart.js dashboards, server-side searchable tables and reference selectors.
-- Visual template/process builder; **29 draft source templates, 45 tables, 472 header/table fields and 27 summaries**; grouped layouts, defaults, conditions and safe server-side calculations.
+- Visual template/process builder; **26 draft source templates, 46 tables, 522 header/table fields and 38 calculations** drawn as 49 source sheets; grouped layouts, defaults, conditions and safe server-side calculations. The verification runs above predate the source sheets.
 - Immediate official posting after validation, optional review, exact decimal stock/genealogy, controlled amendments and compensating reversals.
 - Versioned QA specifications, inspections, corrective actions, controlled reviewer roles, account/department maintenance and master-data archiving.
 - Location stock, reservations, multi-line dispatch, recall history/holds, device registration/revocation, scoped pull/push synchronization and conflict tracking.
@@ -100,7 +100,7 @@ These capabilities are implemented and verified as recorded above. Flutter and p
 | Attendance sheets contain signatures, not absence classifications | Supply an explicit approved attendance rule/source; do not infer AWOL/LOA from missing entries. |
 | Egg-white/yolk breaking sheets may describe the same eggs | Approve the authoritative egg-count source and mappings to prevent double counting. |
 | Three PR-003 workbooks use Excel serial `44287` | Source extraction resolves this to **1 April 2021**; the earlier 1 May hardcoding is corrected. Verify mapping semantics, monthly totals and native output against plant expectations. |
-| Source forms and printed output | Verify all 28 PPM documents plus PI-001, grouped fields and reference layouts. Exact print fidelity has not been certified. |
+| Source forms and printed output | Verify the 24 forms in use, and any locally held PI-001, against their source documents, on screen and on paper. PPM-005 and PPM-006 are reserved. Exact print fidelity has not been certified. |
 
 ## Remaining plant/deployment acceptance
 

@@ -41,7 +41,18 @@ Web and API controllers call the same domain services. Database constraints, cur
 
 ### Template lifecycle
 
-The extracted source catalog contains **29 draft templates: 28 PPM documents and PI-001, with 45 repeatable tables, 472 header/table fields and 27 summaries**. `app/Database/Seeds/source-forms.json` preserves source identifiers, controlled metadata, grouped headings and a condensed merged-cell reference layout. Repeated blank paper rows are compressed. Private filled-in product/personnel content is not a manufacturing configuration supplied by the seed.
+The source catalog contains **26 draft templates: 25 numbered monitoring forms and the unnumbered special peanut hopia mixing form, with 46 tables, 522 header/table fields and 38 calculations on 49 sheets**. `app/Database/Seeds/source-forms.json` holds the identifiers, controlled metadata and field definitions. Printed signature blocks are not reproduced. The PI-001 product information sheet holds private product data and is kept out of this repository; an installation that uses it keeps its sheet locally.
+
+PPM-005 (peanut blanching) and PPM-006 (pre-roasted sorting) are **reserved numbers that are not in use**: raw peanut sorting (PPM-004) goes directly to final roasting (PPM-007). Their definitions carry `reserved` in the catalog, so the seeder imports them archived. No other form is renumbered.
+
+### Source sheets
+
+A schema may name a `sheet`, stored in `app/Modules/Forms/Sheets/`. A sheet carries the printed grid of its Word original (column widths, merged cells and wording) and says which cell receives which field. `app/Views/ppm/sheet.php` draws it; the same server contract validates and posts it.
+
+- A table's row order is its line number on the sheet. Unused lines between entries are kept so positions hold, unused trailing lines are not stored, and an unused line is neither validated nor posted.
+- A sheet is used only while the schema holds exactly the inputs and line counts it draws (`SheetLayout::fits`). A revision that adds or removes a field, drops a printed total or changes a row limit is entered on the standard worksheet instead, so nothing can be hidden by an outdated drawing. Material mappings and review settings do not affect the sheet.
+- Printing follows the source paper size. Unused continuation sheets are left out. PPM-003 prints only entered releases and omits its remarks.
+- Pasting from a spreadsheet fills printed lines downward, with columns in printed order.
 
 The seeder adds an unseen schema as a draft and leaves existing published revisions and historical records intact. A document controller can create, modify, validate, publish and archive templates through the visual builder. Published revisions remain the reference for records created from them. Stock mappings are deliberately empty in the source drafts until verified.
 

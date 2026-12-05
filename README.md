@@ -8,7 +8,7 @@ PPMS implements the PPMTS v1.2 web application and REST backend for production r
 
 - A shared black, white and red interface with light/dark modes, responsive navigation, searchable tables, filters and reference dropdowns.
 - A visual form/process builder, versioned templates, grouped and multiple tables, defaults, conditional fields, safe calculations, draft recovery and document entry/print views.
-- A source catalog of **29 draft templates, 46 tables and 484 header/table fields**, with 27 additional summary definitions. Source layouts and controlled metadata are retained for verification.
+- A source catalog of **26 forms**, reproduced from the supplied Word documents as **49 paper sheets** with 46 tables, 522 header/table fields and 38 calculations. Each is filled in on screen and printed in its source layout. PPM-005 and PPM-006 are reserved and not in use: raw peanut sorting (PPM-004) goes directly to final roasting (PPM-007).
 - Atomic production posting, exact decimal quantities, lot codes, genealogy, inventory movements, reservations, multi-line dispatch, recall investigations and follow-up actions.
 - Versioned quality specifications, inspections, corrective actions, controlled review roles, account/department administration and master-data archiving.
 - Controlled PR-003 monthly summaries, inventory/yield/quality/review reports, native XLSX/PDF exports, device registration and permission-scoped synchronization.

@@ -60,7 +60,7 @@ async function liftAtRest(page, touch, point) {
 function worksheetBounds(viewport) {
     return viewport.evaluate(element => {
         const sheet = element.querySelector('.record-sheet');
-        const table = sheet.querySelector('.production-table table').getBoundingClientRect();
+        const table = sheet.querySelector('.production-table table, .sheet-page').getBoundingClientRect();
         const paper = sheet.getBoundingClientRect();
         const view = element.getBoundingClientRect();
         return {
@@ -220,7 +220,7 @@ test('fullscreen viewport zoom and pan leave worksheet typing and draft saving i
 
 test('fullscreen fits a wide production table inside its worksheet', async ({page}) => {
     await page.setViewportSize({width:1280,height:880});
-    await openWorksheet(page, /PPM-002/);
+    await openWorksheet(page, /TEST-BROWSER-5/);
     const headerCells = page.locator('.production-table thead th');
     await expect(headerCells.first()).toHaveCSS('position', 'sticky');
     await enterFullscreen(page);
@@ -298,7 +298,7 @@ test.describe('touch worksheet', () => {
         const original = await paper.boundingBox();
         const box = await viewport.boundingBox();
         const x = box.x + box.width / 2;
-        const heading = await paper.locator('.record-sheet-heading').boundingBox();
+        const heading = await paper.locator('.record-sheet-heading, .sheet-letterhead').first().boundingBox();
         const y = heading.y + heading.height / 2;
         const touch = await touchGesture(page);
         const left = async () => (await paper.boundingBox()).x;
@@ -316,7 +316,7 @@ test.describe('touch worksheet', () => {
 
         await page.locator('#zoom-fit').tap();
         await expect.poll(left).toBeCloseTo(original.x, 0);
-        const row = await paper.locator('.production-table tbody tr').first().boundingBox();
+        const row = await paper.locator('.sheet-table tr[data-sheet-lines]').first().boundingBox();
         const rowY = row.y + row.height / 2;
         const points = radius => [[x - radius, rowY], [x + radius, rowY]];
         await touch('touchStart', points(44));
@@ -344,7 +344,7 @@ test.describe('touch worksheet', () => {
 
         const touch = await touchGesture(page);
         const box = await viewport.boundingBox();
-        const row = await viewport.locator('.production-table tbody tr').first().boundingBox();
+        const row = await viewport.locator('.sheet-table tr[data-sheet-lines]').first().boundingBox();
         const x = box.x + box.width / 2;
         const rowY = row.y + row.height / 2;
         const points = (radius, y) => [[x - radius, y], [x + radius, y]];

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/vendor/autoload.php';
-use App\Modules\Forms\{EggFormPresentation,Formula,PaperLayout,Schema};
+use App\Modules\Forms\{Formula,PaperLayout,Schema,SheetLayout};
 function verify(bool $ok,string $message):void{if(!$ok)throw new RuntimeException($message);}
 function reject(callable $work):void{try{$work();throw new RuntimeException('Invalid form input accepted.');}catch(DomainException){}}
 verify((new Formula('(1.25 + 2.75) * 3 / 2'))->calculate([])==='6.000000','Arithmetic precedence failed.');
@@ -38,35 +38,14 @@ reject(fn()=>Schema::definition(['columns'=>[['key'=>'a','label'=>'A','type'=>'d
 reject(fn()=>Schema::definition(['tables'=>[['key'=>'x','label'=>'X','min_rows'=>5,'max_rows'=>2,'columns'=>[['key'=>'a','label'=>'A','type'=>'text']]]]]));
 reject(fn()=>Schema::definition(['tables'=>[['key'=>'x','label'=>'X','columns'=>[['key'=>'a','label'=>'A','type'=>'decimal']]],['key'=>'y','label'=>'Y','columns'=>[['key'=>'a','label'=>'A','type'=>'decimal']]]]]));
 $catalog=json_decode(file_get_contents(dirname(__DIR__).'/app/Database/Seeds/source-forms.json'),true,512,JSON_THROW_ON_ERROR);
-verify(count($catalog)===29,'Source catalog must contain 28 production forms and PI-001.');
-foreach($catalog as $key=>$item){$definition=Schema::definition($item['schema']);verify(count(Schema::tables($definition))>0,'Missing source tables: '.$key);}
-$eggSections = [
-    'egg_preparation'=>['Whole egg receiving', 'Egg white production', 'Egg yolk production', 'Egg breaking crew'],
-    'egg_whites'=>['Egg white releases'],
-    'egg_yolk'=>['RIC releases', 'WIC releases'],
-    'frozen_eggyolk'=>['Frozen egg yolk batches'],
-];
-foreach ($eggSections as $key => $sections) {
-    $schema = $catalog[$key]['schema'];
-    $display = EggFormPresentation::apply($key, $schema);
-    $tables = Schema::tables($display);
-    if ($tables[0]['key'] === 'main') {
-        $tables[0]['label'] = EggFormPresentation::mainTableLabel($key);
-    }
-    verify(array_column($tables, 'label') === $sections, 'Missing Egg Preparation section titles: ' . $key);
-    $dataFields = static fn (array $fields): array => array_map(
-        static fn (array $field): array => array_diff_key($field, array_flip(['label', 'group', 'unit'])),
-        $fields
-    );
-    verify($dataFields(Schema::columns($display)) === $dataFields(Schema::columns($schema))
-        && $dataFields($display['header']) === $dataFields($schema['header'])
-        && $dataFields($display['summary']) === $dataFields($schema['summary']),
-        'Egg Preparation display metadata must keep field order, data, and formulas: ' . $key);
+verify(count($catalog)===26,'Source catalog must contain the 26 production forms.');
+foreach($catalog as $key=>$item){
+    $definition=Schema::definition($item['schema']);
+    verify(SheetLayout::forSchema($definition)!==null,'Source form is not drawn by its sheet: '.$key);
+    verify($definition===Schema::definition($definition),'Publishing a source form must not change its definition: '.$key);
 }
-$authored = ['columns'=>[['key'=>'qty', 'label'=>'Custom quantity', 'type'=>'decimal', 'group'=>'Custom group', 'unit'=>'my unit']]];
-verify(EggFormPresentation::apply('egg_whites', $authored) === $authored
-    && EggFormPresentation::apply('unrelated_form', $catalog['egg_yolk']['schema']) === $catalog['egg_yolk']['schema'],
-    'Egg Preparation display defaults must respect authored labels, groups, units, and unrelated forms.');
+verify(array_column(array_filter($catalog,static fn($item)=>!empty($item['reserved'])),'document_number')===['PPM-005','PPM-006'],
+    'PPM-005 and PPM-006 are reserved numbers and must not be seeded for use.');
 $eggPreparation = array_column(Schema::tables(Schema::definition($catalog['egg_preparation']['schema'])), 'columns', 'key');
 $eggWhiteFields = array_column($eggPreparation['eggwhites'], null, 'key');
 $eggYolkFields = array_column($eggPreparation['eggyolks'], null, 'key');
@@ -77,7 +56,36 @@ verify(Schema::values($eggPreparation['eggwhites'], ['white_damaged'=>'0.25'], n
     && Schema::values($eggPreparation['eggyolks'], ['yolk_damaged'=>'0.50'], null)['yolk_damaged'] === '0.50'
     && $eggWhiteFields['white_damaged']['unit'] === 'kg' && $eggYolkFields['yolk_damaged']['unit'] === 'kg',
     'PPM-001 waste weights must accept fractions of a kilogram.');
-$eggYolk = Schema::definition($catalog['egg_yolk']['schema']);
+
+// A sheet is only used while it still draws every input and line of its form.
+$sugar = Schema::definition($catalog['sugar']['schema']);
+$added = $sugar;
+$added['tables'][0]['columns'][] = ['key'=>'batch_note', 'label'=>'Batch note', 'type'=>'text'];
+$removed = $sugar;
+array_pop($removed['tables'][0]['columns']);
+$longer = $sugar;
+$longer['tables'][0]['max_rows']++;
+verify(SheetLayout::forSchema($added) === null && SheetLayout::forSchema($removed) === null && SheetLayout::forSchema($longer) === null,
+    'A revision with different inputs or lines must use the standard worksheet.');
+reject(fn () => Schema::definition(array_replace($sugar, ['sheet'=>'../source-forms'])));
+$tables = array_column(Schema::tables($sugar), null, 'key');
+$entry = ['_table'=>'releases', 'qty'=>'12.5'];
+$unused = ['_table'=>'releases', 'qty'=>' ', 'code'=>''];
+verify(SheetLayout::trimRows($tables, [$unused, $entry, $unused, $unused]) === [$unused, $entry],
+    'Unused lines before an entry hold its printed position; the unused tail is dropped.');
+verify(SheetLayout::trimRows($tables, [$unused]) === [], 'An unused sheet stores no lines.');
+
+// Checkmarks on the new Eggyolk sheet route quantities to the right totals.
+$sheetYolk = Schema::definition($catalog['egg_yolk']['schema']);
+$yolkTables = array_column(Schema::tables($sheetYolk), null, 'key');
+$entries = [['_table'=>'ric', 'qty'=>'2.50', 'storage'=>'Chilled'], ['_table'=>'wic', 'wic_qty'=>'3.25', 'wic_storage'=>'Frozen']];
+$checked = array_map(static fn ($row) => Schema::values($yolkTables[$row['_table']]['columns'], $row, null) + ['_table'=>$row['_table']], $entries);
+verify(Schema::summarize($sheetYolk['summary'], $checked) === ['total_chilled'=>'2.500000', 'total_frozen'=>'3.250000'],
+    'Egg yolk totals must follow the storage checkmarks.');
+
+// Records made on the earlier artwork layout of PPM-003 remain supported.
+$legacy = json_decode(file_get_contents(__DIR__.'/fixtures/legacy-egg-yolk.json'),true,512,JSON_THROW_ON_ERROR);
+$eggYolk = Schema::definition($legacy['schema']);
 $temperatureFields = array_column(Schema::columns($eggYolk), 'type', 'key');
 verify(($temperatureFields['ric_temp'] ?? null) === 'decimal' && ($temperatureFields['wic_temp'] ?? null) === 'decimal', 'PPM-003 must capture both chilled storage temperatures.');
 $paper = PaperLayout::load($eggYolk['paper_layout']);
@@ -119,4 +127,4 @@ verify($withLineSummary['tables'][0]['columns'][0]['key'] === 'ric_line' && !iss
     'A legacy line used in a calculation must survive the worksheet conversion.');
 reject(fn () => Schema::definition(array_replace($customEggYolk, ['paper_columns'=>['ric'=>['qty','qty']]])));
 reject(fn () => Schema::definition(array_replace($eggYolk, ['paper_layout'=>'../source-forms'])));
-echo "Form schema, decimal formula, conditions, scoped summaries and amendment protections passed.\n";
+echo "Form schema, source sheets, decimal formula, conditions, scoped summaries and amendment protections passed.\n";

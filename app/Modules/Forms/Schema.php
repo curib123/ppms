@@ -99,6 +99,13 @@ final class Schema
             }
             $result['reference_layout']=$schema['reference_layout'];
         }
+        if (array_key_exists('sheet', $schema)) {
+            if (!is_string($schema['sheet'])) {
+                throw new DomainException('Unknown sheet layout.');
+            }
+            SheetLayout::load($schema['sheet']);
+            $result['sheet'] = $schema['sheet'];
+        }
         if (array_key_exists('paper_layout', $schema)) {
             if (!is_string($schema['paper_layout'])) {
                 throw new DomainException('Invalid paper layout.');

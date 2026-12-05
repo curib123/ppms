@@ -1,0 +1,467 @@
+{
+ "document_number": "PPM-003",
+ "title": "Egg yolk",
+ "department": "egg",
+ "document_revision": "004",
+ "effective_on": "2021-05-01",
+ "series_number": null,
+ "schema": {
+  "header": [
+   {
+    "key": "ending_inventory",
+    "label": "Eggyolk Ending Inventory (kg)",
+    "type": "decimal",
+    "required": false,
+    "unit": "kg"
+   },
+   {
+    "key": "remarks",
+    "label": "Remarks",
+    "type": "text",
+    "required": false
+   }
+  ],
+  "columns": [],
+  "tables": [
+   {
+    "key": "ric",
+    "label": "RIC entries",
+    "min_rows": 0,
+    "max_rows": 18,
+    "columns": [
+     {
+      "key": "ric_line",
+      "label": "Printed RIC line",
+      "type": "number",
+      "required": true
+     },
+     {
+      "key": "time",
+      "label": "Time",
+      "type": "time",
+      "required": false
+     },
+     {
+      "key": "qty",
+      "label": "Qty (kg)",
+      "type": "decimal",
+      "required": true,
+      "unit": "kg"
+     },
+     {
+      "key": "code",
+      "label": "Code",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "storage",
+      "label": "Storage",
+      "type": "select",
+      "required": true,
+      "options": [
+       "Chilled",
+       "Frozen"
+      ]
+     },
+     {
+      "key": "ric_temp",
+      "label": "RIC Temp",
+      "type": "decimal",
+      "required": false
+     },
+     {
+      "key": "freezer_temp",
+      "label": "Chest Freezer Temp",
+      "type": "decimal",
+      "required": false
+     },
+     {
+      "key": "released_by",
+      "label": "Released by",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "customer",
+      "label": "Customer",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "document_ref",
+      "label": "SI/OR/DR/SD no.",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "chilled",
+      "label": "Chilled quantity (kg)",
+      "type": "decimal",
+      "required": false,
+      "formula": "qty",
+      "visible_when": {
+       "field": "storage",
+       "operator": "eq",
+       "value": "Chilled"
+      }
+     },
+     {
+      "key": "frozen",
+      "label": "Frozen quantity (kg)",
+      "type": "decimal",
+      "required": false,
+      "formula": "qty",
+      "visible_when": {
+       "field": "storage",
+       "operator": "eq",
+       "value": "Frozen"
+      }
+     }
+    ]
+   },
+   {
+    "key": "wic",
+    "label": "WIC entries",
+    "min_rows": 0,
+    "max_rows": 26,
+    "columns": [
+     {
+      "key": "wic_line",
+      "label": "Printed WIC line",
+      "type": "number",
+      "required": true
+     },
+     {
+      "key": "wic_time",
+      "label": "Time",
+      "type": "time",
+      "required": false
+     },
+     {
+      "key": "wic_qty",
+      "label": "Qty (kg)",
+      "type": "decimal",
+      "required": true,
+      "unit": "kg"
+     },
+     {
+      "key": "wic_code",
+      "label": "Code",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "wic_storage",
+      "label": "Storage",
+      "type": "select",
+      "required": true,
+      "options": [
+       "Chilled",
+       "Frozen"
+      ]
+     },
+     {
+      "key": "wic_temp",
+      "label": "WIC Temp",
+      "type": "decimal",
+      "required": false
+     },
+     {
+      "key": "wic_freezer_temp",
+      "label": "Chest Freezer Temp",
+      "type": "decimal",
+      "required": false
+     },
+     {
+      "key": "wic_released_by",
+      "label": "Released by",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "wic_customer",
+      "label": "Customer",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "wic_document_ref",
+      "label": "SI/OR/DR/SD no.",
+      "type": "text",
+      "required": false
+     },
+     {
+      "key": "wic_chilled",
+      "label": "Chilled quantity (kg)",
+      "type": "decimal",
+      "required": false,
+      "formula": "wic_qty",
+      "visible_when": {
+       "field": "wic_storage",
+       "operator": "eq",
+       "value": "Chilled"
+      }
+     },
+     {
+      "key": "wic_frozen",
+      "label": "Frozen quantity (kg)",
+      "type": "decimal",
+      "required": false,
+      "formula": "wic_qty",
+      "visible_when": {
+       "field": "wic_storage",
+       "operator": "eq",
+       "value": "Frozen"
+      }
+     }
+    ]
+   }
+  ],
+  "summary": [
+   {
+    "key": "total_chilled",
+    "label": "Total Chilled Eggyolk Released (kg)",
+    "formula": "SUM(ric.chilled) + SUM(wic.wic_chilled)"
+   },
+   {
+    "key": "total_frozen",
+    "label": "Total Frozen Eggyolk Released (kg)",
+    "formula": "SUM(ric.frozen) + SUM(wic.wic_frozen)"
+   }
+  ],
+  "paper_layout": "ppm-003-paper",
+  "source": {
+   "file": "Production Process Monitoring - Eggyolk.docx",
+   "sha256": "c97d4b00ba4c47f7011ee84408b8888fbee69f0ccd6e7d9acaa987c8c87365f5",
+   "note": "Includes both RIC and WIC sheets from the supplied Word document."
+  },
+  "reference_layout": [
+   [
+    [
+     {
+      "text": "",
+      "rowspan": 5
+     },
+     {
+      "text": "Document Number"
+     },
+     {
+      "text": "PPM-003"
+     }
+    ],
+    [
+     {
+      "text": "Revision Number"
+     },
+     {
+      "text": "004"
+     }
+    ],
+    [
+     {
+      "text": "Effectivity Date"
+     },
+     {
+      "text": "01-May-21"
+     }
+    ],
+    [
+     {
+      "text": "Series Number"
+     },
+     {
+      "text": "-"
+     }
+    ],
+    [
+     {
+      "text": "Page Number"
+     },
+     {
+      "text": "1 of 1"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "text": "PRODUCTION PROCESS MONITORING – EGGYOLK"
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "text": "Date: _____/_____/_____                                                                    \n              dd       mm      yy\n\n*uom-kilos",
+      "colspan": 16
+     }
+    ],
+    [
+     {
+      "text": "Time",
+      "rowspan": 2
+     },
+     {
+      "text": "Qty",
+      "rowspan": 2
+     },
+     {
+      "text": "Code",
+      "colspan": 3,
+      "rowspan": 2
+     },
+     {
+      "text": "Chilled"
+     },
+     {
+      "text": "RIC Temp",
+      "colspan": 2,
+      "rowspan": 2
+     },
+     {
+      "text": "Frozen",
+      "colspan": 2
+     },
+     {
+      "text": "Chest Freezer Temp",
+      "rowspan": 2
+     },
+     {
+      "text": "Released by",
+      "colspan": 2,
+      "rowspan": 2
+     },
+     {
+      "text": "Customer",
+      "colspan": 2,
+      "rowspan": 2
+     },
+     {
+      "text": "SI/OR/DR\n/SD no.",
+      "rowspan": 2
+     }
+    ],
+    [
+     {
+      "text": ""
+     },
+     {
+      "text": "",
+      "colspan": 2
+     }
+    ],
+    [
+     {
+      "text": "Total Chilled Eggyolk Released",
+      "colspan": 4
+     },
+     {
+      "text": "",
+      "colspan": 5
+     },
+     {
+      "text": "Eggyolk Ending Inventory",
+      "colspan": 5,
+      "rowspan": 2
+     },
+     {
+      "text": "",
+      "colspan": 2,
+      "rowspan": 2
+     }
+    ],
+    [
+     {
+      "text": "Total Frozen Eggyolk Released",
+      "colspan": 4
+     },
+     {
+      "text": "",
+      "colspan": 5
+     }
+    ],
+    [
+     {
+      "text": "Remarks:",
+      "colspan": 16
+     }
+    ],
+    [
+     {
+      "text": "Evaluated by:\n\n____________________\nFS&QA Officer",
+      "colspan": 3
+     },
+     {
+      "text": "Checked by:\n\n____________________\nJr. Supervisor",
+      "colspan": 4
+     },
+     {
+      "text": "Reviewed and Confirmed by:\n\n_____________________\nSr. Supervisor",
+      "colspan": 5
+     },
+     {
+      "text": "Noted by:\n\n\nPlant Manager",
+      "colspan": 4
+     }
+    ]
+   ],
+   [
+    [
+     {
+      "text": "Date: _____/_____/_____                                                                    \n              dd       mm      yy\n\n*uom-kilos",
+      "colspan": 10
+     }
+    ],
+    [
+     {
+      "text": "Time",
+      "rowspan": 2
+     },
+     {
+      "text": "Qty",
+      "rowspan": 2
+     },
+     {
+      "text": "Code",
+      "rowspan": 2
+     },
+     {
+      "text": "Chilled"
+     },
+     {
+      "text": "WIC Temp",
+      "rowspan": 2
+     },
+     {
+      "text": "Frozen"
+     },
+     {
+      "text": "Chest Freezer Temp",
+      "rowspan": 2
+     },
+     {
+      "text": "Released by",
+      "rowspan": 2
+     },
+     {
+      "text": "Customer",
+      "rowspan": 2
+     },
+     {
+      "text": "SI/OR/DR\n/SD no.",
+      "rowspan": 2
+     }
+    ],
+    [
+     {
+      "text": ""
+     },
+     {
+      "text": ""
+     }
+    ]
+   ]
+  ]
+ }
+}

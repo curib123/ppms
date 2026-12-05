@@ -32,7 +32,7 @@ final class BrowserFixture extends BaseCommand
             $service->publish($actor,['template_key'=>'browser_transform','document_number'=>'TEST-BROWSER-2','title'=>'Browser transformation','department_id'=>$dept,'schema'=>['header'=>$header,'columns'=>[$lot,$qty,$code],'summary'=>$summary],'process'=>['inputs'=>[['material_id'=>$raw,'lot_field'=>'source','quantity_field'=>'qty']],'outputs'=>[['material_id'=>$finished,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]],'review_enabled'=>true]);
             $service->publish($actor,['template_key'=>'browser_restricted','document_number'=>'TEST-BROWSER-3','title'=>'Browser restricted department','department_id'=>$other,'schema'=>['columns'=>[$qty]]]);
             $catalog = Values::decode(file_get_contents(APPPATH . 'Database/Seeds/source-forms.json'));
-            $legacy = $catalog['egg_yolk']['schema'];
+            $legacy = Values::decode(file_get_contents(ROOTPATH . 'tests/fixtures/legacy-egg-yolk.json'))['schema'];
             $service->publish($actor, [
                 'template_key' => 'browser_legacy_eggyolk',
                 'document_number' => 'TEST-BROWSER-4',

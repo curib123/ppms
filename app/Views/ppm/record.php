@@ -1,13 +1,10 @@
 <?php
 use App\Modules\Core\Values;
-use App\Modules\Forms\{EggFormPresentation, PaperLayout, Schema};
+use App\Modules\Forms\{PaperLayout, Schema, SheetLayout};
 
 $schema = $template['schema'];
-$templateKey = (string) ($template['template_key'] ?? '');
-$printFilledOnly = $templateKey === 'egg_yolk';
-$displaySchema = EggFormPresentation::apply($templateKey, $schema);
-$tables = Schema::tables($displaySchema);
-$mainLabel = EggFormPresentation::mainTableLabel($templateKey);
+$sheet = SheetLayout::forSchema($schema);
+$tables = Schema::tables($schema);
 $legacyTables = array_column(PaperLayout::load($schema['paper_layout'] ?? null)['pages'] ?? [], null, 'table');
 $legacyLineFields = array_column($legacyTables, 'line_field');
 $multilineHeaders = ['remarks' => true, 'final_remarks' => true];
@@ -43,8 +40,7 @@ $renderPasteHelp = static function () use ($legacyTables): void { ?>
         <p>Use Tab to move across fields and Enter to move down a column. Choose lots and other lookup values in their own fields.</p>
     </details>
 <?php };
-$tableLabel = static fn (array $definition): string => $definition['key'] === 'main' && $mainLabel !== null
-    ? $mainLabel : $definition['label'];
+$tableLabel = static fn (array $definition): string => $definition['label'];
 $header = Schema::defaults($schema['header'], $record['header'], ['user_id' => $user->id]);
 $tableRows = $record['tables'] ?? [];
 if (!$tableRows) {
@@ -78,7 +74,9 @@ $globalRow = 0;
             </div>
         </div>
         <div class="document-view-controls d-flex flex-wrap align-items-center" role="group" aria-label="Worksheet view controls">
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="entry-mode" aria-pressed="false">Simplified entry</button>
+            <?php if (!$sheet): ?>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="entry-mode" aria-pressed="false">Simplified entry</button>
+            <?php endif ?>
             <div class="record-zoom">
                 <button type="button" class="btn btn-sm btn-outline-secondary" id="zoom-out" aria-label="Zoom out">−</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary document-zoom-label" id="zoom-fit-label" aria-label="Fit worksheet to screen" title="Fit worksheet to screen">
@@ -98,16 +96,20 @@ $globalRow = 0;
     <p class="visually-hidden" id="document-viewport-help">In fullscreen, focus the worksheet. Use plus and minus to zoom, 0 to fit, 1 for actual size, and the arrow keys or Page Up and Page Down to pan. Focus a cell to type.</p>
     <div class="document-scroll" id="document-scroll" tabindex="0" aria-label="Worksheet viewport" aria-describedby="document-viewport-help">
         <div class="document-stage" id="document-stage">
-        <div class="document record-sheet" id="document" <?= $printFilledOnly ? 'data-print-filled-only' : '' ?>>
-            <header class="record-sheet-heading">
-                <div class="record-sheet-eyebrow" data-status="<?= esc($reversed ? 'reversed' : $record['status'], 'attr') ?>"><?= esc($reversed ? 'Reversed record' : ucfirst($record['status']) . ' record') ?></div>
-                <h1 class="record-sheet-title"><?= esc($template['title']) ?></h1>
-                <dl class="record-sheet-meta">
-                    <?php foreach ($metadata as $label => $value): ?>
-                        <div><dt><?= esc($label) ?></dt><dd><?= esc((string) $value) ?></dd></div>
-                    <?php endforeach ?>
-                </dl>
-            </header>
+        <div class="document record-sheet<?= $sheet ? ' sheet-document' : '' ?>" id="document"<?= $sheet ? ' data-sheet="' . esc($schema['sheet'], 'attr') . '"' : '' ?><?= !empty($sheet['print']['filled_rows_only']) ? ' data-sheet-filled-only' : '' ?>>
+            <?php if ($sheet): ?>
+                <div class="record-sheet-eyebrow d-print-none" data-status="<?= esc($reversed ? 'reversed' : $record['status'], 'attr') ?>"><?= esc($reversed ? 'Reversed record' : ucfirst($record['status']) . ' record') ?></div>
+            <?php else: ?>
+                <header class="record-sheet-heading">
+                    <div class="record-sheet-eyebrow" data-status="<?= esc($reversed ? 'reversed' : $record['status'], 'attr') ?>"><?= esc($reversed ? 'Reversed record' : ucfirst($record['status']) . ' record') ?></div>
+                    <h1 class="record-sheet-title"><?= esc($template['title']) ?></h1>
+                    <dl class="record-sheet-meta">
+                        <?php foreach ($metadata as $label => $value): ?>
+                            <div><dt><?= esc($label) ?></dt><dd><?= esc((string) $value) ?></dd></div>
+                        <?php endforeach ?>
+                    </dl>
+                </header>
+            <?php endif ?>
             <?php if (!$readonly): ?>
                 <form action="<?= site_url('production/save') ?>" method="post" id="record-form" data-user="<?= esc($user->id, 'attr') ?>">
                     <?= csrf_field() ?>
@@ -116,6 +118,9 @@ $globalRow = 0;
                     <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
                     <input type="hidden" name="operation_id" value="<?= Values::uuid() ?>">
             <?php endif ?>
+            <?php if ($sheet): ?>
+                <?= view('ppm/sheet', ['layout' => $sheet] + compact('schema', 'template', 'record', 'header', 'tableRows', 'readonly', 'canAmend', 'renderField'), ['saveData' => false]) ?>
+            <?php else: ?>
             <section class="record-section" aria-labelledby="record-details-title">
                 <div class="record-section-heading"><h2 id="record-details-title">Production details</h2></div>
                 <div class="record-fields">
@@ -127,7 +132,7 @@ $globalRow = 0;
                             <input class="form-control" name="production_date" id="production-date" type="date" required value="<?= esc($record['production_date'], 'attr') ?>">
                         <?php endif ?>
                     </div>
-                    <?php foreach ($displaySchema['header'] as $field):
+                    <?php foreach ($schema['header'] as $field):
                         $full = ($field['span'] ?? null) === 12;
                         $wide = $full || isset($multilineHeaders[$field['key']]); ?>
                         <div class="record-detail-field<?= $wide ? ' record-detail-field-wide' : '' ?><?= $full ? ' record-detail-field-full' : '' ?>" data-header-field
@@ -182,24 +187,12 @@ $globalRow = 0;
                 $prefix = $key === 'main' ? 'rows' : 'tables[' . $key . ']';
                 $sectionId = 'record-table-' . $key;
                 $titleId = $sectionId . '-title';
-                $label = $tableLabel($table);
-                $printLabel = $printFilledOnly ? match ($label) {
-                    'RIC releases' => 'RIC',
-                    'WIC releases' => 'WIC',
-                    default => $label,
-                } : $label; ?>
+                $label = $tableLabel($table); ?>
                 <section class="record-section record-table-section" id="<?= esc($sectionId, 'attr') ?>"
                          data-document-table="<?= esc($key, 'attr') ?>" data-max-rows="<?= (int) ($table['max_rows'] ?? 500) ?>"
                          aria-labelledby="<?= esc($titleId, 'attr') ?>" <?= !$readonly && $fields ? 'data-entry-grid' : '' ?>>
                     <div class="record-section-heading">
-                        <h3 id="<?= esc($titleId, 'attr') ?>">
-                            <?php if ($printLabel !== $label): ?>
-                                <span class="d-print-none"><?= esc($label) ?></span>
-                                <span class="d-none d-print-inline"><?= esc($printLabel) ?></span>
-                            <?php else: ?>
-                                <?= esc($label) ?>
-                            <?php endif ?>
-                        </h3>
+                        <h3 id="<?= esc($titleId, 'attr') ?>"><?= esc($label) ?></h3>
                         <span class="record-row-count d-print-none" data-row-count><?= count($rows) ?> <?= count($rows) === 1 ? 'row' : 'rows' ?></span>
                         <?php if (!$readonly && count($tables) === 1) $renderPasteHelp(); ?>
                     </div>
@@ -244,14 +237,6 @@ $globalRow = 0;
                                     <?php endforeach ?>
                                     <?php if ($dynamicRows && !$grouped): ?><th scope="col" class="record-row-action"><span class="visually-hidden">Action</span></th><?php endif ?>
                                 </tr>
-                                <?php if ($printFilledOnly): ?>
-                                    <tr class="record-print-column-headings d-none d-print-table-row">
-                                        <th scope="col">Line</th>
-                                        <?php foreach ($fields as $field): ?>
-                                            <th scope="col"><?= esc($field['label']) ?><?= !empty($field['unit']) ? ' (' . esc($field['unit']) . ')' : '' ?></th>
-                                        <?php endforeach ?>
-                                    </tr>
-                                <?php endif ?>
                             </thead>
                             <tbody data-table-rows="<?= esc($key, 'attr') ?>" <?= $key === 'main' ? 'id="record-rows"' : '' ?>
                                    <?= $lineField !== null && !$readonly ? 'data-legacy-line="' . esc($lineField, 'attr') . '"' : '' ?>>
@@ -295,15 +280,16 @@ $globalRow = 0;
                     <?php endif ?>
                 </section>
             <?php endforeach ?>
-            <?php if ($displaySchema['summary']): ?>
+            <?php if ($schema['summary']): ?>
                 <section class="record-section" aria-labelledby="record-totals-title">
                     <div class="record-section-heading"><h2 id="record-totals-title">Totals</h2></div>
                     <div class="record-totals">
-                        <?php foreach ($displaySchema['summary'] as $total): ?>
+                        <?php foreach ($schema['summary'] as $total): ?>
                             <div class="summary-cell"><span><?= esc($total['label']) ?></span><strong data-summary="<?= esc($total['key'], 'attr') ?>"><?= esc((string) ($record['summary'][$total['key']] ?? 'Calculated when saved')) ?></strong></div>
                         <?php endforeach ?>
                     </div>
                 </section>
+            <?php endif ?>
             <?php endif ?>
             <?php if (!$readonly): ?>
                 <div class="record-sheet-actions">

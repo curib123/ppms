@@ -75,6 +75,9 @@ $settings = ['fields'=>'Field settings', 'calculations'=>'Calculations', 'proces
     <?php endforeach ?>
 </div>
 <div role="alert" id="builder-errors" class="alert alert-danger" hidden></div>
+<?php if (!empty($initialSchema['sheet'])): ?>
+    <div class="alert alert-info small" role="note">This form is drawn as its source paper sheet. Material tracking and review settings can change and the sheet is kept. Adding or removing fields, removing a printed total, or changing a table's row limits switches the new revision to the standard worksheet.</div>
+<?php endif ?>
 <div id="builder-pane-details" role="tabpanel" aria-labelledby="builder-tab-details" data-builder-pane="details" <?= $initialTab === 'details' ? '' : 'hidden' ?>>
     <div class="template-stage-heading"><h2>Identify this form</h2><p>Choose the department whose team will use it in Production.</p></div>
     <div class="row g-3">

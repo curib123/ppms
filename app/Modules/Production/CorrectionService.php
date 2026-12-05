@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace App\Modules\Production;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
-use App\Modules\Forms\{PaperLayout,Schema};
+use App\Modules\Forms\{PaperLayout,Schema,SheetLayout};
 use App\Modules\Inventory\InventoryService;
 use DomainException;
 
@@ -64,7 +64,12 @@ final class CorrectionService
                     else $rows[$index-1][$key]=$validated;
                 }
                 $h=Schema::values($schema['header'],$h,$this->db,['user_id'=>$r['user_id'],'_allow_inactive_refs'=>true]);
-                foreach($rows as &$row){$table=$row['_table']??'main';$row=Schema::values($definitions[$table]['columns'],$row,$this->db,$h+['user_id'=>$r['user_id'],'_allow_inactive_refs'=>true])+['_table'=>$table];}unset($row);
+                $sheet=SheetLayout::forSchema($schema)!==null;
+                foreach($rows as &$row){
+                    $table=$row['_table']??'main';
+                    if($sheet&&SheetLayout::blank($definitions[$table]['columns'],$row))continue; // unused printed line
+                    $row=Schema::values($definitions[$table]['columns'],$row,$this->db,$h+['user_id'=>$r['user_id'],'_allow_inactive_refs'=>true])+['_table'=>$table];
+                }unset($row);
                 $summary=Schema::summarize($schema['summary'],$rows,$h);
                 // Audit the values actually persisted, including dependent fields cleared
                 // by visibility rules and calculated fields changed by their inputs.

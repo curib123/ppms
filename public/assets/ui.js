@@ -57,6 +57,9 @@
             if (previous?.tagName === 'LABEL' && !previous.htmlFor) previous.htmlFor = select.id;
             const config = {
                 create:false, allowEmptyOption:!select.required, maxOptions:100,
+                // Filter as the user types. A delayed refresh reopens the list when an option is
+                // picked before it runs; server lookups are still rate limited by loadThrottle.
+                refreshThrottle:0,
                 placeholder:select.dataset.placeholder || 'Search or select…',
                 plugins:select.multiple ? ['remove_button'] : ['dropdown_input','clear_button'],
                 onInitialize() { this.control_input.setAttribute('aria-label', label); },

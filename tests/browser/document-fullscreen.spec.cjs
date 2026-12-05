@@ -47,6 +47,16 @@ async function touchGesture(page) {
     });
 }
 
+// A finger that lifts while still moving flings the scroller, and Chrome spends the next tap
+// on stopping the fling: no click or focus follows. Rest the finger before lifting it.
+async function liftAtRest(page, touch, point) {
+    for (let sample = 0; sample < 2; sample++) {
+        await page.waitForTimeout(100);
+        await touch('touchMove', [point]);
+    }
+    await touch('touchEnd', []);
+}
+
 function worksheetBounds(viewport) {
     return viewport.evaluate(element => {
         const sheet = element.querySelector('.record-sheet');
@@ -300,7 +310,7 @@ test.describe('touch worksheet', () => {
         await touch('touchMove', [[x, y]]);
         await touch('touchMove', [[x + 112, y]]);
         await expect.poll(left).toBeGreaterThan(original.x + 20);
-        await touch('touchEnd', []);
+        await liftAtRest(page, touch, [x + 112, y]);
         await expect.poll(() => zoomPercentage(page)).toBe(fit);
         await expect.poll(() => worksheetBounds(viewport)).toMatchObject({tableInsideSheet:true, pageOverflow:0});
 
@@ -393,7 +403,7 @@ test.describe('touch worksheet', () => {
         await touch('touchStart', [[middle + 90, top]]);
         await touch('touchMove', [[middle + 45, top]]);
         await touch('touchMove', [[middle - 35, top]]);
-        await touch('touchEnd', []);
+        await liftAtRest(page, touch, [middle - 35, top]);
         await expect.poll(() => offset(viewport, 'scrollLeft')).toBeGreaterThan(0);
 
         const remarks = page.locator('[name="header[remarks]"]');

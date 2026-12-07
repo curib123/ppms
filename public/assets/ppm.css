@@ -130,11 +130,17 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .recent-table td strong {font-size:.8125rem;font-weight:600}
 .cell-secondary {display:block;color:var(--muted);font-size:.75rem;margin-top:3px;max-width:280px}
 .status-badge {display:inline-flex;align-items:center;border:1px solid var(--line);background:var(--panel-soft);color:var(--muted);border-radius:5px;padding:3px 8px;font-size:.6875rem;font-weight:550;white-space:nowrap;text-transform:capitalize}
-.status-submitted,.status-released,.status-published,.status-completed,.status-closed,.status-active {border-color:var(--line-strong);color:var(--ink);background:var(--panel-soft)}
+.status-submitted,.status-released,.status-published,.status-completed,.status-closed,.status-active,.status-available,.status-passed,.status-current,.status-verified {border-color:var(--line-strong);color:var(--ink);background:var(--panel-soft)}
 .status-held,.status-rejected,.status-failed,.status-reversed,.status-overdue {border-color:color-mix(in srgb,var(--accent) 25%,var(--line));color:var(--accent);background:var(--accent-soft)}
-.status-pending,.status-draft,.status-open {background:var(--panel-soft)}
+.status-pending,.status-draft,.status-open,.status-not_inspected,.status-scheduled,.status-superseded {background:var(--panel-soft)}
+.status-not_inspected,.status-superseded {color:var(--muted)}
+.status-in_progress,.status-resolved {border-color:var(--line-strong);color:var(--ink);background:var(--panel)}
+.status-passed::before,.status-verified::before,.status-current::before,.status-available::before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px;opacity:.75}
+.status-held::before,.status-rejected::before,.status-failed::before,.status-overdue::before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px}
 .form-label {display:block;font-size:.8125rem;font-weight:550;margin-bottom:7px;color:var(--ink)}
 .form-control,.form-select {font-size:.875rem;border-color:var(--line-strong);border-radius:7px;background-color:var(--panel);color:var(--ink);min-height:40px;padding:9px 12px}
+/* Radio buttons and checkboxes need a clearly visible outline (3:1 against the panel) in both themes. */
+.form-check-input:not(:checked) {border-color:var(--muted)}
 .form-select {padding-right:34px;cursor:pointer}
 .form-control:focus,.form-select:focus {background:var(--panel);color:var(--ink);border-color:var(--accent);box-shadow:var(--focus)}
 .form-control::placeholder {color:var(--muted);opacity:.7}
@@ -175,6 +181,8 @@ textarea.form-control {line-height:1.65}
 .dt-container .dt-paging .active>.page-link {background:#b42332;border-color:#b42332;color:#fff}
 .dt-container .dt-paging .disabled>.page-link {color:var(--muted);opacity:.55;background:var(--panel-soft)}
 .dt-container table.dataTable {margin:0!important;border:1px solid var(--line);border-collapse:separate;border-spacing:0;border-radius:8px;overflow:hidden}
+/* A grid wider than its panel scrolls inside the panel; it must never push the whole page sideways. */
+.dt-container .dt-layout-table {overflow-x:auto}
 .dt-container td.dt-empty {padding:35px!important;color:var(--muted);text-align:center;font-size:.875rem}
 .grid-tools {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 .grid-tools .btn {font-size:.75rem;padding:6px 9px}
@@ -188,6 +196,45 @@ textarea.form-control {line-height:1.65}
 .alert-warning {color:var(--ink);background:var(--panel-soft);border-color:var(--line-strong);border-left:3px solid var(--muted)}
 .alert-danger {color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}
 .alert-info {color:var(--ink);background:var(--panel-soft);border-color:var(--line)}
+/* Quality assurance: tabs over one set of records, summary chips, lot facts and history lists. */
+.page-tabs {display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:13px;margin:0 0 22px;flex-wrap:wrap}
+.page-tab {display:inline-flex;align-items:center;gap:8px;background:transparent;border:1px solid transparent;border-radius:7px;padding:9px 14px;font-size:.875rem;font-weight:550;color:var(--muted);cursor:pointer}
+.page-tab:hover {background:var(--panel-soft);color:var(--ink)}
+.page-tab[aria-selected=true] {background:var(--accent-soft);color:var(--accent)}
+.page-tab:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.tab-count {display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:#fff;font-size:.6875rem;font-weight:650;font-variant-numeric:tabular-nums}
+[data-bs-theme=dark] .tab-count {color:#1a0b0e}
+.qa-summary {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.qa-stat {display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);color:var(--ink);cursor:pointer;transition:border-color .15s,background .15s}
+.qa-stat:hover {border-color:var(--accent);background:var(--panel-soft)}
+.qa-stat strong {font-size:1.5rem;line-height:1.2;font-weight:650;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.qa-stat span {font-size:.75rem;color:var(--muted)}
+.grid-tools .grid-date {width:auto;min-width:140px;min-height:34px;padding:5px 9px;font-size:.75rem}
+.lot-info {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px;margin:18px 0 6px;padding:15px 17px;background:var(--panel-soft);border:1px solid var(--line);border-radius:9px}
+.lot-info dt {font-size:.6875rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 3px}
+.lot-info dd {margin:0;font-size:.875rem;color:var(--ink);overflow-wrap:anywhere}
+.detail-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px 20px;margin:0 0 20px}
+.detail-list dt {font-size:.6875rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 3px}
+.detail-list dd {margin:0;font-size:.875rem;overflow-wrap:anywhere}
+.history-list {list-style:none;margin:0 0 18px;padding:0;border-left:2px solid var(--line)}
+.history-list li {position:relative;padding:2px 0 14px 16px;font-size:.8125rem}
+.history-list li::before {content:'';position:absolute;left:-6px;top:7px;width:10px;height:10px;border-radius:50%;background:var(--panel);border:2px solid var(--line-strong)}
+.history-list .when {display:block;color:var(--muted);font-size:.75rem}
+.history-list .note {display:block;margin-top:3px;color:var(--ink);overflow-wrap:anywhere}
+.history-empty {color:var(--muted);font-size:.8125rem}
+.criteria-table td,.criteria-table th {font-size:.8125rem;padding:8px 10px}
+.measurement-card {border:1px solid var(--line);border-radius:9px;padding:13px 14px;background:var(--panel)}
+.measurement-card .form-label {margin-bottom:4px}
+.measurement-limits {display:block;font-size:.75rem;color:var(--muted);margin-bottom:8px}
+.result-choices {display:flex;flex-wrap:wrap;gap:6px 22px}
+.result-choices .form-check-inline {margin:0}
+fieldset legend.form-label {float:none;width:auto;padding:0}
+.row-actions {display:flex;flex-wrap:wrap;gap:6px}
+.lot-link {font-weight:600;color:var(--ink);text-decoration:none}
+.lot-link:hover {color:var(--accent);text-decoration:underline}
+.row-actions .btn {font-size:.75rem;padding:5px 9px;white-space:nowrap}
+@media(max-width:1023px) {.qa-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:575px) {.qa-summary{grid-template-columns:1fr 1fr;gap:10px}.page-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.page-tab{flex:none}.lot-info{grid-template-columns:1fr 1fr}}
 /* Builder: progressive sections, field cards, and visual mappings. */
 .builder-tabs {display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:13px;margin:25px 0 22px;flex-wrap:wrap}
 .builder-tab {background:transparent;border:1px solid transparent;border-radius:7px;padding:9px 14px;font-size:.875rem;font-weight:550;color:var(--muted)}

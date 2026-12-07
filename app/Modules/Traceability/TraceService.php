@@ -3,24 +3,38 @@ declare(strict_types=1);
 namespace App\Modules\Traceability;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict};
+use App\Modules\Inventory\InventoryService;
+use App\Modules\Quality\QualityService;
 use DomainException;
 use SplQueue;
 
 final class TraceService
 {
     public function __construct(private $db){}
+    /**
+     * A lot as shown in the genealogy: material, remaining balance, the record that produced it, and its
+     * quality picture. Hold state and inspection status are separate; an uninspected lot reads "not_inspected".
+     */
     private function node(string $id): array
     {
-        return $this->db->table('material_lots l')->select('l.id,l.code,l.supplier_code,l.expires_on,l.quality_status,m.name AS material,m.unit,b.quantity')
+        $node=$this->db->table('material_lots l')->select("l.id,l.code,l.supplier_code,l.expires_on,l.quality_status,m.name AS material,m.unit,b.quantity,r.id AS record_id,r.production_date,t.document_number,(SELECT i.result FROM quality_inspections i WHERE i.lot_id=l.id ORDER BY i.sequence_id DESC LIMIT 1) AS latest_inspection",false)
             ->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id')
+            ->join('production_event_outputs o','o.lot_id=l.id','left')->join('production_events e','e.id=o.event_id','left')->join('form_records r','r.id=e.record_id','left')->join('form_versions v','v.id=r.form_version_id','left')->join('form_templates t','t.id=v.template_id','left')
             ->where(['l.id'=>$id,'l.plant_id'=>1])->get()->getRowArray()??throw new DomainException('Unknown lot.');
+        $node['availability']=QualityService::availability($node);
+        $node['inspection_status']=$node['latest_inspection']??'not_inspected';
+        unset($node['latest_inspection']);
+        return $node;
     }
     public function search(object $user,string $code): array
     {
         Access::require($user,'ppm.read');$code=Values::text($code,160);
-        return $this->db->table('material_lots l')->distinct()->select('l.id,l.code,l.supplier_code,m.name AS material,l.quality_status')
+        $rows=$this->db->table('material_lots l')->distinct()->select('l.id,l.code,l.supplier_code,m.name AS material,l.quality_status')
             ->join('materials m','m.id=l.material_id')->join('lot_codes c','c.lot_id=l.id','left')
             ->where('l.plant_id',1)->groupStart()->where('l.id',$code)->orWhere('l.code',$code)->orWhere('l.supplier_code',$code)->orWhere('c.code',$code)->groupEnd()->limit(100)->get()->getResultArray();
+        foreach($rows as &$row)$row['availability']=QualityService::availability($row);
+        unset($row);
+        return $rows;
     }
 
     public function page(object $user,string $root,string $direction,int $limit=100,?string $cursor=null): array
@@ -87,7 +101,9 @@ final class TraceService
             $vertices=array_column($this->db->table('material_lots')->select('id')->where('plant_id',1)->get()->getResultArray(),'id');
             $edges=array_map(static fn($e)=>[$e['parent_lot_id'],$e['child_lot_id']],$this->db->table('lot_trace_edges')->select('parent_lot_id,child_lot_id')->get()->getResultArray());
             $remaining=Graph::remaining($vertices,$edges);
-            return ['acyclic'=>!$remaining,'unprocessed_vertices'=>$remaining,'nodes'=>count($vertices),'edges'=>count($edges),'graph_revision'=>$plant['graph_revision']];
+            // Material balances are derived from production records; the same audit confirms they still add up.
+            $balances=(new InventoryService($this->db))->reconciliation();
+            return ['acyclic'=>!$remaining,'unprocessed_vertices'=>$remaining,'nodes'=>count($vertices),'edges'=>count($edges),'graph_revision'=>$plant['graph_revision'],'balances_reconciled'=>$balances['reconciled'],'balance_errors'=>$balances['balance_errors'],'ledger_errors'=>$balances['ledger_errors']];
         });
     }
 }

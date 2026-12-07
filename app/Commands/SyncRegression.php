@@ -3,9 +3,9 @@ namespace App\Commands;
 
 use App\Modules\Administration\AdministrationService;
 use App\Modules\Core\{Forbidden,Values};
-use App\Modules\Distribution\DistributionService;
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\RecordService;
+use App\Modules\Quality\QualityService;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Synchronization\SyncService;
 use CodeIgniter\CLI\{BaseCommand,CLI};
@@ -15,7 +15,7 @@ final class SyncRegression extends BaseCommand
 {
     protected $group='PPMS';
     protected $name='ppm:sync-regression';
-    protected $description='Verify inventory and personnel synchronization without exposing restricted event details.';
+    protected $description='Verify lot, quality and personnel synchronization without exposing restricted event details.';
 
     private function check(bool $ok,string $message): void
     {
@@ -33,16 +33,18 @@ final class SyncRegression extends BaseCommand
         return $changes;
     }
 
-    private function inventoryRefresh(array $changes,string $message): void
-    {
-        $this->refresh($changes,'lots',$message);
-    }
-
     private function refresh(array $changes,string $resource,string $message): void
     {
         $this->check(count($changes)===1,$message.': expected one resource invalidation.');
         $change=$changes[0];
         $this->check($change['resource']===$resource && $change['id']==='*' && $change['action']==='refresh',$message.': restricted event details leaked.');
+        $this->check(array_keys($change)===['sequence','resource','id','action','changed_at'] && $change['sequence']>0,$message.': unexpected invalidation payload.');
+    }
+
+    /** One named change to a specific lot, with nothing else attached. */
+    private function lotEvent(array $change,string $lot,string $action,string $message): void
+    {
+        $this->check($change['resource']==='lots' && $change['id']===$lot && $change['action']===$action,$message.': unexpected invalidation.');
         $this->check(array_keys($change)===['sequence','resource','id','action','changed_at'] && $change['sequence']>0,$message.': unexpected invalidation payload.');
     }
 
@@ -57,7 +59,7 @@ final class SyncRegression extends BaseCommand
 
     private function lot(QueryService $queries,object $user,string $id): array
     {
-        return $queries->lots($user)->where('l.id',$id)->get()->getRowArray()??throw new \RuntimeException('Authorized inventory refetch omitted the lot.');
+        return $queries->lots($user)->where('l.id',$id)->get()->getRowArray()??throw new \RuntimeException('Authorized lot refetch omitted the lot.');
     }
 
     public function run(array $params)
@@ -72,7 +74,7 @@ final class SyncRegression extends BaseCommand
             if(!$users->save(new User(['username'=>$prefix.'_admin','email'=>$prefix.'_admin@example.test','password'=>$password,'active'=>1])))throw new \RuntimeException('Could not create the test administrator.');
             $admin=$users->findById($users->getInsertID());$admin->addGroup('admin');
             $configuration=new ConfigurationService($db);$administration=new AdministrationService($db);
-            $records=new RecordService($db);$distribution=new DistributionService($db);$queries=new QueryService($db);$sync=new SyncService($db);
+            $records=new RecordService($db);$quality=new QualityService($db);$queries=new QueryService($db);$sync=new SyncService($db);
             $departmentA=$configuration->master($admin,'departments',['code'=>$prefix.'_a','name'=>'Sync reader department']);
             $departmentB=$configuration->master($admin,'departments',['code'=>$prefix.'_b','name'=>'Sync producer department']);
             $createUser=function(string $suffix,string $role,array $departments=[])use($administration,$admin,$users,$prefix,$password){
@@ -82,71 +84,102 @@ final class SyncRegression extends BaseCommand
             $personnel=$createUser('reader','personnel',[$departmentA]);
             $producer=$createUser('producer','personnel',[$departmentB]);
             $warehouse=$createUser('warehouse','warehouse');$qa=$createUser('qa','qa');
-            $this->check($personnel->can('ppm.read') && !$personnel->can('ppm.dispatch') && !$personnel->can('ppm.recall'),'The personnel fixture has unexpected permissions.');
-            $this->check($warehouse->can('ppm.dispatch') && !$warehouse->can('ppm.recall'),'The warehouse fixture has unexpected permissions.');
-            $material=$configuration->master($admin,'materials',['code'=>$prefix.'_product','name'=>'Sync test product','unit'=>'kg','dispatchable'=>true]);
+            $this->check($personnel->can('ppm.read') && !$personnel->can('ppm.qa'),'The personnel fixture has unexpected permissions.');
+            $this->check($warehouse->can('ppm.read') && !$warehouse->can('ppm.qa') && !$warehouse->can('ppm.submit'),'The warehouse fixture has unexpected permissions.');
+            $this->check($qa->can('ppm.qa') && $qa->can('ppm.specify'),'The quality fixture has unexpected permissions.');
+            $material=$configuration->master($admin,'materials',['code'=>$prefix.'_product','name'=>'Sync test product','unit'=>'kg']);
             $output=$configuration->master($admin,'materials',['code'=>$prefix.'_output','name'=>'Sync transformed product','unit'=>'kg']);
-            $customer=$configuration->master($admin,'customers',['code'=>$prefix.'_customer','name'=>'Sync test customer']);
             $quantity=['key'=>'qty','label'=>'Quantity','type'=>'decimal','required'=>true];
             $code=['key'=>'code','label'=>'Lot code','type'=>'text','required'=>true];
             $receipt=$configuration->publish($admin,['template_key'=>$prefix.'_receipt','document_number'=>'TEST-SYNC-RECEIPT','title'=>'Sync receipt','department_id'=>$departmentB,
                 'schema'=>['header'=>[],'columns'=>[$quantity,$code],'summary'=>[]],
-                'process'=>['outputs'=>[['material_id'=>$material,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]]]);
+                'process'=>['outputs'=>[['material_id'=>$material,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]]);
             $transform=$configuration->publish($admin,['template_key'=>$prefix.'_transform','document_number'=>'TEST-SYNC-TRANSFORM','title'=>'Sync transform','department_id'=>$departmentB,
                 'schema'=>['header'=>[],'columns'=>[$quantity,$code,['key'=>'source','label'=>'Input lot','type'=>'lot_reference','required'=>true]],'summary'=>[]],
                 'process'=>['inputs'=>[['material_id'=>$material,'quantity_field'=>'qty','lot_field'=>'source']],
-                    'outputs'=>[['material_id'=>$output,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]]]);
-            $today=(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
+                    'outputs'=>[['material_id'=>$output,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]]);
+            $today=QualityService::today();
             $post=function(int $template,array $rows)use($records,$producer,$today){
                 $draft=$records->saveDraft($producer,['id'=>Values::uuid(),'operation_id'=>Values::uuid(),'form_version_id'=>$template,'production_date'=>$today,'header'=>[],'rows'=>$rows]);
                 return $records->submit($producer,$draft['id'],['operation_id'=>Values::uuid(),'version'=>$draft['version']]);
             };
             $post($receipt,[['qty'=>'10','code'=>$prefix.'_root']]);
             $root=$db->table('material_lots')->where('code',$prefix.'_root')->get()->getRowArray()['id'];
-            $this->check(bccomp($this->lot($queries,$personnel,$root)['quantity'],'10',6)===0,'Personnel could not read the initial inventory.');
-            $personnelDevice=Values::uuid();$warehouseDevice=Values::uuid();
-            $sync->register($personnel,['id'=>$personnelDevice,'name'=>'Personnel sync regression']);
-            $sync->register($warehouse,['id'=>$warehouseDevice,'name'=>'Warehouse sync regression']);
-            $personnelCursor=null;$warehouseCursor=null;
-            $this->changes($sync,$personnel,$personnelDevice,$personnelCursor);
-            $this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor);
+            $this->check(bccomp($this->lot($queries,$personnel,$root)['quantity'],'10',6)===0,'Personnel could not read the initial balance.');
 
-            // A shipment is private to dispatch roles, but its stock change is visible to personnel.
-            $distribution->dispatch($warehouse,['operation_id'=>Values::uuid(),'reference'=>$prefix.'_shipment','customer_id'=>$customer,'shipped_on'=>$today,
-                'items'=>[['lot_id'=>$root,'location_id'=>1,'quantity'=>'3']]]);
-            $this->inventoryRefresh($this->changes($sync,$personnel,$personnelDevice,$personnelCursor),'Shipment to personnel');
-            $this->check(bccomp($this->lot($queries,$personnel,$root)['quantity'],'7',6)===0,'Personnel inventory refetch missed the shipment quantity.');
-            $this->check($this->changes($sync,$personnel,$personnelDevice,$personnelCursor)===[],'Shipment cursor did not advance.');
+            // One device per observer; each poll advances that observer's own cursor.
+            $observers=['personnel'=>$personnel,'warehouse'=>$warehouse,'qa'=>$qa];$devices=[];$cursors=[];
+            foreach($observers as $name=>$observer){
+                $devices[$name]=Values::uuid();$cursors[$name]=null;
+                $sync->register($observer,['id'=>$devices[$name],'name'=>ucfirst($name).' sync regression']);
+            }
+            $poll=function(string $name)use($sync,$observers,$devices,&$cursors){
+                return $this->changes($sync,$observers[$name],$devices[$name],$cursors[$name]);
+            };
+            foreach(array_keys($observers) as $name)$poll($name);
 
             // A different department's record stays private while both changed lots are refreshed.
             $production=$post($transform,[['source'=>$root,'qty'=>'2','code'=>$prefix.'_child']]);
             try{$records->get($personnel,$production['id']);throw new \RuntimeException('The other department record was readable.');}catch(Forbidden){}
-            $this->inventoryRefresh($this->changes($sync,$personnel,$personnelDevice,$personnelCursor),'Other-department production to personnel');
+            $this->refresh($poll('personnel'),'lots','Other-department production to personnel');
             $child=$db->table('material_lots')->where('code',$prefix.'_child')->get()->getRowArray()['id'];
-            $this->check(bccomp($this->lot($queries,$personnel,$root)['quantity'],'5',6)===0 && bccomp($this->lot($queries,$personnel,$child)['quantity'],'2',6)===0,'Personnel inventory refetch missed production input/output quantities.');
-            $this->check($this->changes($sync,$personnel,$personnelDevice,$personnelCursor)===[],'Production cursor did not advance.');
-            $this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor);
+            $this->check(bccomp($this->lot($queries,$personnel,$root)['quantity'],'8',6)===0 && bccomp($this->lot($queries,$personnel,$child)['quantity'],'2',6)===0,'Personnel lot refetch missed production input/output quantities.');
+            $this->check($poll('personnel')===[],'Production cursor did not advance.');
+            // Warehouse and quality read every department, so they are also told about the record itself.
+            foreach(['warehouse'=>'Production to read-only warehouse staff','qa'=>'Production to quality'] as $name=>$message){
+                $seen=$poll($name);
+                $recordChanges=array_values(array_filter($seen,fn(array $c)=>$c['resource']==='records'));
+                $lotChanges=array_values(array_filter($seen,fn(array $c)=>$c['resource']==='lots'));
+                $this->check($recordChanges!==[]&&count($recordChanges)+count($lotChanges)===count($seen)&&array_unique(array_column($recordChanges,'id'))===[$production['id']],$message.': an authorized plant-wide reader was not told about exactly the producer record.');
+                $this->check(count($lotChanges)===1&&$lotChanges[0]['id']==='*'&&$lotChanges[0]['action']==='refresh',$message.': lots were not refreshed exactly once.');
+            }
 
-            // The recall ID, reason and affected-customer details remain hidden from warehouse staff.
-            $case=$distribution->recall($qa,['operation_id'=>Values::uuid(),'lot_id'=>$root,'reason'=>'Private QA recall regression details.']);
-            $this->check($this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor)===[],'Recall snapshot leaked to a warehouse device.');
-            $distribution->followup($qa,$case['id'],['version'=>1,'action'=>'hold_stock','notes'=>'Private QA containment regression details.']);
-            $this->inventoryRefresh($this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor),'Recall hold to warehouse');
-            $this->inventoryRefresh($this->changes($sync,$personnel,$personnelDevice,$personnelCursor),'Recall hold to personnel');
-            $this->check($this->lot($queries,$warehouse,$root)['quality_status']==='held' && $this->lot($queries,$warehouse,$child)['quality_status']==='held','Warehouse inventory refetch missed recall holds.');
-            $this->check($this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor)===[] && $this->changes($sync,$personnel,$personnelDevice,$personnelCursor)===[],'Recall cursors did not advance.');
+            // Specifications belong to quality; nobody else is told they changed.
+            $quality->publish($qa,['material_id'=>$material,'document_number'=>'PI-SYNC','document_revision'=>'001','title'=>'Private sync specification','effective_on'=>$today,'description'=>'Private specification text.','criteria'=>[['key'=>'moisture','label'=>'Moisture','type'=>'decimal','unit'=>'%','min'=>'1','max'=>'5']]]);
+            $specificationChanges=$poll('qa');
+            $this->check(count($specificationChanges)===1&&$specificationChanges[0]['resource']==='quality','The specification change was not announced to quality.');
+            $this->check($poll('personnel')===[]&&$poll('warehouse')===[],'A specification change leaked to non-quality devices.');
+
+            // An inspection is announced as a change to that lot only. Results, measurements and findings never travel with it.
+            $quality->inspect($qa,['operation_id'=>Values::uuid(),'lot_id'=>$root,'result'=>'pending','findings'=>'Private inspection findings.','notes'=>'Private inspection remarks.']);
+            foreach(array_keys($observers) as $name){
+                $seen=$poll($name);
+                $this->check(count($seen)===1,'An inspection was not announced exactly once to '.$name.'.');
+                $this->lotEvent($seen[0],$root,'quality.inspect','Inspection to '.$name);
+                $this->check(!str_contains(json_encode($seen),'Private'),'Inspection details leaked through synchronization to '.$name.'.');
+            }
+            $reported=$this->lot($queries,$warehouse,$root);
+            $this->check($reported['inspection_status']==='pending' && QualityService::availability($reported)==='available' && $this->lot($queries,$warehouse,$child)['inspection_status']==='not_inspected','Lot refetch did not report inspection status honestly.');
+
+            // A QA hold cascades. Every reader refreshes lots, yet the reason stays inside quality.
+            $quality->setStatus($qa,$root,['status'=>'held','reason'=>'Private QA hold reason.','cascade'=>'1']);
+            foreach(array_keys($observers) as $name){
+                $seen=$poll($name);
+                $this->check(count($seen)===2,'A cascading hold was not announced as the lot plus a lot refresh for '.$name.'.');
+                $this->lotEvent($seen[0],$root,'quality.held','Hold to '.$name);
+                $this->check($seen[1]['resource']==='lots' && $seen[1]['id']==='*' && $seen[1]['action']==='refresh','The cascade did not invalidate the other lots for '.$name.'.');
+                $this->check(!str_contains(json_encode($seen),'Private'),'The hold reason leaked through synchronization to '.$name.'.');
+            }
+            $this->check($this->lot($queries,$warehouse,$root)['quality_status']==='held' && $this->lot($queries,$warehouse,$child)['quality_status']==='held','Lot refetch missed the cascading hold.');
+            $this->check($poll('warehouse')===[] && $poll('personnel')===[],'Hold cursors did not advance.');
+            $quality->setStatus($qa,$root,['status'=>'released','reason'=>'Private QA release reason.']);
+            $seen=$poll('personnel');
+            $this->check(count($seen)===1,'A release was not announced exactly once.');
+            $this->lotEvent($seen[0],$root,'quality.released','Release to personnel');
+            $poll('warehouse');$poll('qa');
 
             // Another account changes the personnel reference list without changing
             // either observer's own permissions or cursor scope.
             $referenceData=['username'=>$prefix.'_reference','email'=>$prefix.'_reference@example.test','password'=>$password,'groups'=>['auditor'],'department_ids'=>[],'enabled'=>true];
             $created=$administration->createUser($admin,$referenceData);$referenceId=(int)$created['id'];$referenceVersion=$created['version'];
-            $assertReference=function(bool $present,?string $name,string $context)use($sync,$personnel,$personnelDevice,&$personnelCursor,$warehouse,$warehouseDevice,&$warehouseCursor,$queries,&$referenceId){
-                $this->refresh($this->changes($sync,$personnel,$personnelDevice,$personnelCursor),'master-data',$context.' to personnel');
-                $this->refresh($this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor),'master-data',$context.' to warehouse');
+            $assertReference=function(bool $present,?string $name,string $context)use($poll,$personnel,$queries,&$referenceId){
+                $this->refresh($poll('personnel'),'master-data',$context.' to personnel');
+                $this->refresh($poll('warehouse'),'master-data',$context.' to warehouse');
                 $references=array_column($queries->references($personnel)['personnel'],'name','id');
                 $this->check(array_key_exists($referenceId,$references)===$present && (!$present || $references[$referenceId]===$name),$context.': personnel refetch is stale.');
-                $this->check($this->changes($sync,$personnel,$personnelDevice,$personnelCursor)===[] && $this->changes($sync,$warehouse,$warehouseDevice,$warehouseCursor)===[],$context.': cursor did not advance.');
+                $this->check($poll('personnel')===[] && $poll('warehouse')===[],$context.': cursor did not advance.');
             };
+            $poll('qa');
             $assertReference(true,$referenceData['username'],'Account creation');
             foreach([
                 ['username'=>$prefix.'_renamed','enabled'=>true,'label'=>'Account rename'],
@@ -162,7 +195,7 @@ final class SyncRegression extends BaseCommand
             $this->provision($cliEmail,$cliName,$password);
             $referenceId=(int)$users->findByCredentials(['email'=>$cliEmail])->id;
             $assertReference(true,$cliName,'CLI account provisioning');
-            CLI::write('Restricted-role synchronization passed: inventory changes, personnel create/rename/suspend/re-enable/provision, cursor advancement and private event filtering.','green');
+            CLI::write('Restricted-role synchronization passed: lot changes, private quality events, cascading holds, personnel create/rename/suspend/re-enable/provision, cursor advancement and private event filtering.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){
             CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;

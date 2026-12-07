@@ -2,7 +2,7 @@ const {test,expect}=require('./fixtures.cjs');
 const {randomUUID}=require('node:crypto');
 const password=process.env.PPMS_BROWSER_PASSWORD;
 
-test('quality inspections, independent corrective verification and account administration',async({page,request})=>{
+test('account administration creates, suspends and protects accounts',async({page,request})=>{
     if(!password)throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable accounts.');
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     page.on('dialog',dialog=>dialog.accept());
@@ -14,61 +14,9 @@ test('quality inspections, independent corrective verification and account admin
     const adminHeaders=await tokenFor('admin@example.test');
     const operatorHeaders=await tokenFor('operator@example.test');
     const me=(await (await request.get('/api/v1/auth/me',{headers:adminHeaders})).json()).data;
-    const operator=(await (await request.get('/api/v1/auth/me',{headers:operatorHeaders})).json()).data;
-    const templates=(await (await request.get('/api/v1/templates',{headers:adminHeaders})).json()).data;
-    const receipt=templates.find(template=>template.title==='QA test receipt');
-    expect(receipt,'Run ppm:quality-smoke before browser acceptance.').toBeTruthy();
-    const record=randomUUID();const code='BROWSER-QA-'+randomUUID();
-    const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const draftResponse=await request.post('/api/v1/records',{headers:adminHeaders,data:{id:record,operation_id:randomUUID(),form_version_id:Number(receipt.id),production_date:date,header:{},rows:[{qty:'4',code}]}});
-    expect(draftResponse.ok(),await draftResponse.text()).toBeTruthy();
-    const draft=(await draftResponse.json()).data;
-    const submit=await request.post(`/api/v1/records/${record}/submit`,{headers:adminHeaders,data:{operation_id:randomUUID(),version:draft.version}});
-    expect(submit.ok(),await submit.text()).toBeTruthy();
-    const found=(await (await request.get('/api/v1/traceability/search',{headers:adminHeaders,params:{code}})).json()).data;
-    expect(found).toHaveLength(1);const lot=found[0].id;
-    expect(found[0].quality_status).toBe('pending');
 
     await page.goto('/login');await page.locator('#email').fill('admin@example.test');await page.locator('#password').fill(password);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
-    await page.goto('/quality?lot='+encodeURIComponent(lot));
-    await expect(page.getByRole('heading',{name:'Quality assurance',exact:true})).toBeVisible();
-    await page.locator('#measurement-moisture').fill('7');await page.locator('#measurement-appearance').fill('Conforming');
-    await page.locator('#inspection-disposition').selectOption('released');await page.locator('#inspection-notes').fill('Browser acceptance: observed out-of-limit sample.');
-    await page.getByRole('button',{name:'Save inspection',exact:true}).click();
-    await expect(page.locator('.alert[role="status"]')).toContainText('A check failed and the lot is held.');
-    let detail=(await (await request.get('/api/v1/quality',{headers:adminHeaders,params:{lot}})).json()).data;
-    expect(detail.selectedLot.quality_status).toBe('held');expect(Number(detail.inspections[0].passed)).toBe(0);
-    const actionId=randomUUID();const actionTitle='Browser corrective action '+randomUUID().slice(0,8);
-    const createAction=await request.post('/api/v1/quality/actions',{headers:adminHeaders,data:{id:actionId,lot_id:lot,inspection_id:detail.inspections[0].id,title:actionTitle,description:'Investigate the failed measurement and document the cause.',assigned_to:operator.id,due_on:date}});
-    expect(createAction.ok(),await createAction.text()).toBeTruthy();
-    await page.goto('/quality?lot='+encodeURIComponent(lot));
-    await page.locator('#measurement-moisture').fill('3');await page.locator('#measurement-appearance').fill('Conforming');
-    await page.locator('#inspection-notes').fill('Browser acceptance: retained sample meets the current specification.');
-    await page.getByRole('button',{name:'Save inspection',exact:true}).click();
-    await expect(page.locator('.alert[role="status"]')).toContainText('Inspection saved. Lot disposition: held.');
-    const blocked=await request.post('/api/v1/quality/'+lot,{headers:adminHeaders,data:{status:'released',reason:'Verify open action blocks release.'}});
-    expect(blocked.status()).toBe(409);
-    const work=await request.post('/api/v1/quality/actions/'+actionId,{headers:operatorHeaders,data:{version:1,status:'in_progress',remarks:'Investigation started.'}});
-    expect(work.ok(),await work.text()).toBeTruthy();
-    const resolved=await request.post('/api/v1/quality/actions/'+actionId,{headers:operatorHeaders,data:{version:2,status:'resolved',remarks:'Root cause and corrective work recorded; retained sample conforms.'}});
-    expect(resolved.ok(),await resolved.text()).toBeTruthy();
-    const selfVerify=await request.post('/api/v1/quality/actions/'+actionId,{headers:operatorHeaders,data:{version:3,status:'verified',remarks:'Attempt unauthorized self-verification.'}});
-    expect(selfVerify.status()).toBe(403);
-    await page.goto('/quality?lot='+encodeURIComponent(lot));
-    const actionRow=page.locator('#corrective-actions tbody tr').filter({hasText:actionTitle});
-    await actionRow.locator('summary').filter({hasText:'Open action'}).click();
-    await actionRow.locator('select[name="status"]').selectOption('verified');
-    await actionRow.locator('textarea[name="remarks"]').fill('Evidence independently reviewed by quality administration.');
-    await actionRow.getByRole('button',{name:'Update action',exact:true}).click();
-    await expect(page.locator('.alert[role="status"]')).toContainText('Lot release remains a separate QA decision.');
-    await page.locator('#measurement-moisture').fill('3');await page.locator('#measurement-appearance').fill('Conforming');
-    await page.locator('#inspection-disposition').selectOption('released');await page.locator('#inspection-notes').fill('Verified corrective action and conforming inspection; release authorized.');
-    await page.getByRole('button',{name:'Save inspection',exact:true}).click();
-    await expect(page.locator('.alert[role="status"]')).toContainText('Inspection saved. Lot disposition: released.');
-    detail=(await (await request.get('/api/v1/quality',{headers:adminHeaders,params:{lot}})).json()).data;
-    expect(detail.selectedLot.quality_status).toBe('released');expect(detail.actions[0].status).toBe('verified');
-
     const accountName='ui_auditor_'+randomUUID().slice(0,8);const accountEmail=accountName+'@example.test';
     await page.goto('/administration#account-editor');
     await expect(page.getByRole('heading',{name:'People & master data',exact:true})).toBeVisible();
@@ -97,7 +45,6 @@ test('quality inspections, independent corrective verification and account admin
     await expect(page.getByRole('alert')).toContainText('Keep your own administrator access.');
     await expect(page.getByLabel('Administrator',{exact:true})).toBeChecked();
     expect((await request.get('/api/v1/administration',{headers:operatorHeaders})).status()).toBe(403);
-    expect((await request.post('/api/v1/quality/specifications',{headers:operatorHeaders,data:{material_id:1}})).status()).toBe(403);
     expect(errors).toEqual([]);
 });
 
@@ -124,26 +71,27 @@ test('account changes revoke existing browser sessions and suspended accounts lo
         version=(await response.json()).data.version;
         Object.assign(account,changes);
     };
+    // Warehouse personnel work assigned corrective actions, so the quality page is theirs; an auditor's is not.
     await signIn(password);
-    await expect(page.getByRole('link',{name:'Stock operations',exact:true})).toBeVisible();
-    const protectedPage=await page.goto('/stock');
+    await expect(page.getByRole('link',{name:'Quality assurance',exact:true})).toBeVisible();
+    const protectedPage=await page.goto('/quality');
     expect(protectedPage.headers()['cache-control']).toContain('no-store');
     await update({password:changedPassword});
     // The old cookie is still in this browser; the next protected request must revoke it.
-    await page.goto('/stock');
+    await page.goto('/quality');
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('alert')).toContainText('Your account changed. Please sign in again.');
     const oldPassword=await request.post('/api/v1/auth/login',{data:{email:account.email,password}});
     expect(oldPassword.status()).toBe(401);
     await signIn(changedPassword);
-    await expect(page.getByRole('link',{name:'Stock operations',exact:true})).toBeVisible();
+    await expect(page.getByRole('link',{name:'Quality assurance',exact:true})).toBeVisible();
 
     await update({groups:['auditor']});
-    await page.goto('/stock');
+    await page.goto('/quality');
     await expect(page).toHaveURL(/\/login$/);
     await signIn(changedPassword);
-    await expect(page.getByRole('link',{name:'Stock operations',exact:true})).toHaveCount(0);
-    expect((await page.request.get('/stock')).status()).toBe(403);
+    await expect(page.getByRole('link',{name:'Quality assurance',exact:true})).toHaveCount(0);
+    expect((await page.request.get('/quality')).status()).toBe(403);
 
     await update({enabled:false});
     await page.goto('/reports');

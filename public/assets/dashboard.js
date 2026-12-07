@@ -4,7 +4,9 @@ document.addEventListener('DOMContentLoaded',() => {
     if(!source || typeof Chart==='undefined')return;
     let data;try{data=JSON.parse(source.textContent);}catch{return;}
     const charts=[];
-    const qualityColors={released:'#aaaab5',pending:'#656571',held:'#b42332',rejected:'#d95b69'};
+    // Latest inspection result per lot. Not inspected is neutral on purpose: it is not a pass and not a problem.
+    const qualityColors={not_inspected:'#aaaab5',pending:'#656571',passed:'#4a7fb5',failed:'#b42332'};
+    const qualityLabel=status=>({not_inspected:'Not inspected',pending:'Pending',passed:'Passed',failed:'Failed'}[status]||status.charAt(0).toUpperCase()+status.slice(1));
     const theme=()=>{
         const css=getComputedStyle(document.documentElement);
         return {ink:css.getPropertyValue('--muted').trim(),line:css.getPropertyValue('--line').trim(),panel:css.getPropertyValue('--panel').trim()};
@@ -30,12 +32,12 @@ document.addEventListener('DOMContentLoaded',() => {
     const quality=data.quality||[];const lotCount=quality.reduce((sum,item)=>sum+Number(item.lots||0),0);
     showEmpty('quality-chart',!lotCount);
     if(lotCount)charts.push(new Chart(document.getElementById('quality-chart'),{
-        type:'doughnut',data:{labels:quality.map(item=>item.status.charAt(0).toUpperCase()+item.status.slice(1)),datasets:[{data:quality.map(item=>Number(item.lots)),backgroundColor:quality.map(item=>qualityColors[item.status]||'#656571'),borderColor:theme().panel,borderWidth:4,hoverOffset:4}]},options:options({cutout:'76%',scales:{}})
+        type:'doughnut',data:{labels:quality.map(item=>qualityLabel(item.status)),datasets:[{data:quality.map(item=>Number(item.lots)),backgroundColor:quality.map(item=>qualityColors[item.status]||'#656571'),borderColor:theme().panel,borderWidth:4,hoverOffset:4}]},options:options({cutout:'76%',scales:{}})
     }));
     const legend=document.getElementById('quality-legend');
     quality.forEach(item=>{
         const row=PPMS.create('div',null,'legend-item'),swatch=PPMS.create('span',null,'legend-swatch');swatch.style.backgroundColor=qualityColors[item.status]||'#656571';
-        row.append(swatch,PPMS.create('span',item.status.charAt(0).toUpperCase()+item.status.slice(1)),PPMS.create('strong',Number(item.lots).toLocaleString()));legend.append(row);
+        row.append(swatch,PPMS.create('span',qualityLabel(item.status)),PPMS.create('strong',Number(item.lots).toLocaleString()));legend.append(row);
     });
     const departments=data.departments||[];showEmpty('department-chart',!departments.some(item=>Number(item.records)>0));
     if(departments.some(item=>Number(item.records)>0))charts.push(new Chart(document.getElementById('department-chart'),{

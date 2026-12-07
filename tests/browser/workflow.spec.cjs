@@ -1,5 +1,8 @@
 const {test,expect}=require('./fixtures.cjs');
 const password=process.env.PPMS_BROWSER_PASSWORD;
+// Modules that were folded into production records and quality assurance. Nothing may link to them.
+const RETIRED_LINKS=['Inventory & quality','Stock operations','Dispatch & recalls'];
+const RETIRED_PAGES=['/inventory','/stock','/stock/reconcile','/distribution','/recall'];
 test('authenticated browser production, genealogy, reporting and permission acceptance',async({page})=>{
     if(!password)throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable test users.');
     const errors=[];
@@ -47,32 +50,44 @@ test('authenticated browser production, genealogy, reporting and permission acce
     await expect(page.locator('#trace-list')).toContainText('BROWSER-FINISHED-001');
     await expect(page.locator('#trace-graph canvas').first()).toBeVisible();
     await page.locator('#trace-list').getByRole('button',{name:/BROWSER-RAW-001/}).click();
-    await expect(page.locator('#trace-detail')).toContainText('Balance: 6.250000 kg');
+    await expect(page.locator('#trace-detail')).toContainText('Remaining: 6.25 kg');
+    await expect(page.locator('#trace-detail')).toContainText('Not inspected');
     await page.getByRole('link',{name:'Reports',exact:true}).click();
     await expect(page.locator('#report-grid')).toContainText('Browser receipt');
     await expect(page.locator('#report-grid')).toContainText('Browser transformation');
-    await page.getByRole('link',{name:'Inventory & quality',exact:true}).click();
+
+    // Lots are browsed beside the genealogy; no separate inventory module exists.
+    await page.getByRole('link',{name:'Traceability',exact:true}).click();
     await expect(page.locator('#lots-grid')).toBeVisible();
     const search=page.locator('#lots-grid_wrapper input[type="search"]');
     await search.fill('BROWSER-RAW-001');
-    await expect(page.locator('#lots-grid tbody')).toContainText('BROWSER-RAW-001');
-    await expect(page.locator('#lots-grid tbody')).toContainText('6.250000');
+    const lotRow=page.locator('#lots-grid tbody tr').filter({hasText:'BROWSER-RAW-001'});
+    await expect(lotRow).toHaveCount(1);
+    await expect(lotRow).toContainText('6.25 kg');
+    await expect(lotRow).toContainText('TEST-BROWSER-1'); // the record that made the lot
+    await expect(lotRow).toContainText('Available');
+    await expect(lotRow).toContainText('Not inspected');
+    // Production personnel cannot inspect lots, configure forms or reach retired pages.
+    await expect(lotRow.getByRole('link',{name:'Trace',exact:true})).toBeVisible();
+    await expect(lotRow.getByRole('link',{name:'Inspect',exact:true})).toHaveCount(0);
+    for(const label of RETIRED_LINKS)await expect(page.getByRole('link',{name:label,exact:true})).toHaveCount(0);
     await expect(page.getByRole('link',{name:'Forms & configuration',exact:true})).toHaveCount(0);
     const restricted=await page.request.get('/configuration');
     expect(restricted.status()).toBe(403);
+    for(const path of RETIRED_PAGES)expect((await page.request.get(path)).status(),path).toBe(404);
     await page.getByRole('button',{name:'Sign out'}).click();
     await expect(page.locator('#email')).toBeVisible();
     await page.locator('#email').fill('admin@example.test');
     await page.locator('#password').fill(password);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Production dashboard'})).toBeVisible();
-    await page.getByRole('link',{name:'Stock operations',exact:true}).click();
-    await expect(page.getByRole('heading',{name:'Stock operations',exact:true})).toBeVisible();
-    const ledger=await page.request.get('/stock/reconcile');
-    expect(ledger.ok()).toBeTruthy();
-    expect((await ledger.json()).reconciled).toBe(true);
-    await page.getByRole('link',{name:'Dispatch & recalls',exact:true}).click();
-    await expect(page.getByRole('heading',{name:'Create recall investigation'})).toBeVisible();
+    for(const label of RETIRED_LINKS)await expect(page.getByRole('link',{name:label,exact:true})).toHaveCount(0);
+    for(const path of RETIRED_PAGES)expect((await page.request.get(path)).status(),path).toBe(404);
+    await page.getByRole('link',{name:'Quality assurance',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Quality assurance',exact:true})).toBeVisible();
+    await expect(page.getByRole('tab')).toHaveText([/^Specifications$/,/^Inspections$/,/^Corrective actions/]);
+    await page.getByRole('tab',{name:'Inspections'}).click();
+    await expect(page.locator('#inspections-grid')).toBeVisible();
     await page.getByRole('link',{name:'Audit history',exact:true}).click();
     await expect(page.locator('#audit-grid tbody')).toContainText('record.submit');
     await page.setViewportSize({width:390,height:844});
@@ -93,7 +108,11 @@ test('REST API authentication rejects anonymous access and validates a Shield to
     const templates=await request.get('/api/v1/templates',{headers});
     expect(templates.ok()).toBeTruthy();
     expect((await templates.json()).data.map(t=>t.template_key)).not.toContain('browser_restricted');
-    expect((await request.get('/api/v1/stock/reconcile',{headers})).status()).toBe(403);
+    // The stock, shipment and recall interfaces no longer exist; lots and quality are what remain.
+    for(const path of ['/api/v1/stock/reconcile','/api/v1/inventory'])expect((await request.get(path,{headers})).status(),path).toBe(404);
+    for(const path of ['/api/v1/stock/operations','/api/v1/inventory/transfers','/api/v1/shipments','/api/v1/recalls'])expect((await request.post(path,{headers,data:{}})).status(),path).toBe(404);
+    expect((await request.get('/api/v1/lots',{headers})).ok()).toBeTruthy();
+    expect((await request.get('/api/v1/quality/specifications',{headers})).status()).toBe(403);
     expect((await request.post('/api/v1/auth/logout',{headers})).ok()).toBeTruthy();
     expect((await request.get('/api/v1/auth/me',{headers})).status()).toBe(401);
 });

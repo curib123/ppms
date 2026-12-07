@@ -63,7 +63,6 @@ jobs:
           php spark ppm:system-smoke
           php spark ppm:concurrency-smoke
           php spark ppm:operational-smoke
-          php spark ppm:recall-regression
           php spark ppm:review-regression
           php spark ppm:amendment-regression
           php spark ppm:password-regression

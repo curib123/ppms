@@ -100,7 +100,7 @@ final class CorrectionService
 
     public function reverse(object $user,string $id,array $data): array
     {
-        Access::require($user,'ppm.amend');Access::require($user,'ppm.adjust');
+        Access::require($user,'ppm.amend');Access::require($user,'ppm.reverse');
         $id=Values::uuid($id);$operation=Values::uuid((string)($data['operation_id']??''));
         $reason=Values::text($data['reason']??null,500);$stock=new InventoryService($this->db);
         return Transaction::run($this->db,function()use($user,$id,$data,$operation,$reason,$stock){
@@ -108,7 +108,7 @@ final class CorrectionService
             return $stock->once($user,$operation,['action'=>'reverse','record_id'=>$id]+$data,function()use($user,$id,$data,$operation,$reason,$stock){
                 $r=$this->record($user,$id,$data);$actor=(int)$user->id;
                 $events=$this->db->table('production_events')->where('record_id',$id)->get()->getResultArray();
-                // Reject dependent usage, dispatch, adjustments, active reservations,
+                // Reject dependent usage, earlier dispatch or stock changes, active reservations,
                 // or legacy events lacking their original location allocations.
                 $outputs=[];$restores=[];
                 foreach($events as $e){
@@ -120,7 +120,7 @@ final class CorrectionService
                             ||$this->db->table('shipment_items')->where('lot_id',$lot)->countAllResults()
                             ||$this->db->table('stock_reservations')->where(['lot_id'=>$lot,'status'=>'active'])->countAllResults()
                             ||$this->db->table('stock_ledger')->where('lot_id',$lot)->whereNotIn('movement_type',['production','transfer_in','transfer_out'])->countAllResults())
-                            throw new Conflict('Output has downstream use, dispatch, reservation or other stock changes. Reversal requires a separate investigation.');
+                            throw new Conflict('Output has downstream use, earlier dispatch, a reservation or other stock changes. Reversal requires a separate investigation.');
                         $outputs[]=['lot'=>$lot,'event'=>$e['id'],'quantity'=>$o['quantity'],'quality'=>$actual['quality_status']];
                     }
                     foreach($this->db->table('production_event_inputs')->where('event_id',$e['id'])->get()->getResultArray() as $i){

@@ -7,14 +7,14 @@ use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
 
-/** Operational reports read the same posted facts used by stock, QA and production. */
+/** Operational reports read the same posted facts: production records, their lots, and optional QA activity. */
 final class OperationalReportService
 {
     private const LIMIT=10000;
     public const MODES=[
-        'inventory'=>'Inventory movements & balances',
+        'inventory'=>'Material balances & movements',
         'yield'=>'Material flows & production yield',
-        'quality'=>'Quality checks & deviations',
+        'quality'=>'Quality inspections, holds & corrective actions',
         'reviews'=>'Document review activity',
     ];
     public function __construct(private $db) {}
@@ -115,7 +115,7 @@ final class OperationalReportService
         ],'rows'=>$rows,'notes'=>[
             'Each row is one lot, storage location, and material base unit. Quantities from different materials or units are never added together.',
             'Movement columns retain their sign: additions are positive and removals are negative. Closing balance equals opening balance plus all movements within the selected plant-local dates.',
-            'Produced / received quantities come from posted production outputs. Adjustments / baseline includes controlled adjustments and migration opening entries.',
+            'Produced / received and Consumption come from submitted production records, and Reversals from controlled record reversals. Transfers, Adjustments / baseline, Wastage and Dispatch show entries made before manual stock operations and dispatch were retired; they are kept so that earlier balances still reconcile.',
             'Current ledger difference compares the current location balance with all ledger movements at report generation. Zero means they match; this is separate from the historical closing balance.',
         ]];
     }
@@ -163,26 +163,35 @@ final class OperationalReportService
     private function quality(array $range):array
     {
         $rows=[];
+        $state=static fn(string $status):string=>['held'=>'on hold','rejected'=>'rejected','released'=>'released by QA'][$status]??'available';
         $inspections=$this->db->table('quality_inspections q')
-            ->select('q.id,q.created_at,q.results_json,q.disposition,q.notes,q.inspected_by,l.id AS lot_id,l.code AS lot_code,m.name AS material,s.document_number,s.document_revision,s.revision,s.criteria_json,u.username')
+            ->select('q.id,q.created_at,q.results_json,q.result,q.disposition,q.notes,q.findings,q.inspected_by,l.id AS lot_id,l.code AS lot_code,m.name AS material,s.document_number,s.document_revision,s.revision,s.criteria_json,u.username')
             ->join('material_lots l','l.id=q.lot_id')->join('materials m','m.id=l.material_id')
-            ->join('quality_specifications s','s.id=q.specification_id')->join('users u','u.id=q.inspected_by','left')
+            ->join('quality_specifications s','s.id=q.specification_id','left')->join('users u','u.id=q.inspected_by','left')
             ->where('l.plant_id',1)->where('q.created_at >=',$range['start_utc'])->where('q.created_at <',$range['end_utc'])
             ->orderBy('q.created_at')->orderBy('q.id')->limit(self::LIMIT+1)->get()->getResultArray();
         $this->bounded($inspections);
         foreach($inspections as $inspection){
-            $criteria=array_column(Values::decode($inspection['criteria_json']),null,'key');
-            foreach(Values::decode($inspection['results_json']) as $result){
+            $criteria=$inspection['criteria_json']!==null?array_column(Values::decode($inspection['criteria_json']),null,'key'):[];
+            $specification=$inspection['document_number']!==null?$inspection['document_number'].' / '.$inspection['document_revision'].' (version '.$inspection['revision'].')':'No specification';
+            $remarks=trim(($inspection['findings']!==null?$inspection['findings'].'. ':'').$inspection['notes']);
+            $base=['recorded_at'=>self::localTime($inspection['created_at']),'activity'=>'Inspection','reference'=>$inspection['id'],
+                'material'=>$inspection['material'],'lot_code'=>$inspection['lot_code'],'_lot_id'=>$inspection['lot_id'],'specification'=>$specification,
+                'actor'=>$inspection['username']??('User '.$inspection['inspected_by'])];
+            $results=Values::decode($inspection['results_json']);
+            // An inspection without measurements (pending, or recorded without a specification) is one row.
+            if(!$results){
+                $rows[]=$base+['outcome'=>ucfirst($inspection['result']).' · lot '.$state($inspection['disposition']),'details'=>$remarks!==''?$remarks:'No measurements recorded.'];
+                $this->bounded($rows);
+                continue;
+            }
+            foreach($results as $result){
                 $criterion=$criteria[$result['key']]??[];
                 $limit=($criterion['type']??'')==='decimal'
                     ? 'Allowed '.($criterion['min']??'no lower limit').' to '.($criterion['max']??'no upper limit').' '.($criterion['unit']??'')
                     : 'Accepted: '.implode(', ',$criterion['options']??[]);
-                $rows[]=['recorded_at'=>self::localTime($inspection['created_at']),'activity'=>'Inspection','reference'=>$inspection['id'],
-                    'material'=>$inspection['material'],'lot_code'=>$inspection['lot_code'],'_lot_id'=>$inspection['lot_id'],
-                    'specification'=>$inspection['document_number'].' / '.$inspection['document_revision'].' (version '.$inspection['revision'].')',
-                    'outcome'=>($result['passed']?'Passed':'Failed').' · '.$inspection['disposition'],
-                    'details'=>$result['label'].': '.$result['value'].' '.($criterion['unit']??'').'. '.$limit.'. '.$inspection['notes'],
-                    'actor'=>$inspection['username']??('User '.$inspection['inspected_by'])];
+                $rows[]=$base+['outcome'=>($result['passed']?'Passed':'Failed').' · lot '.$state($inspection['disposition']),
+                    'details'=>$result['label'].': '.$result['value'].' '.($criterion['unit']??'').'. '.$limit.'. '.$remarks];
                 $this->bounded($rows);
             }
         }
@@ -192,22 +201,23 @@ final class OperationalReportService
             ->orderBy('q.created_at')->orderBy('q.id')->limit(self::LIMIT+1)->get()->getResultArray();
         $this->bounded($checks);
         foreach($checks as $check){
-            $rows[]=['recorded_at'=>self::localTime($check['created_at']),'activity'=>'Disposition','reference'=>'Quality check '.$check['id'],
+            $rows[]=['recorded_at'=>self::localTime($check['created_at']),'activity'=>'Hold / release','reference'=>'Quality check '.$check['id'],
                 'material'=>$check['material'],'lot_code'=>$check['lot_code'],'_lot_id'=>$check['lot_id'],'specification'=>'',
-                'outcome'=>$check['previous_status'].' → '.$check['new_status'],'details'=>$check['reason'],'actor'=>$check['username']??('User '.$check['user_id'])];
+                'outcome'=>$state($check['previous_status']).' → '.$state($check['new_status']),'details'=>$check['reason'],'actor'=>$check['username']??('User '.$check['user_id'])];
         }
         $this->bounded($rows);
-        $history=$this->db->table('corrective_action_history h')->select('h.id,h.created_at,h.action_id,h.previous_status,h.new_status,h.remarks,h.actor_id,h.snapshot_json,c.title,c.due_on,l.id AS lot_id,l.code AS lot_code,m.name AS material,u.username')
-            ->join('corrective_actions c','c.id=h.action_id')->join('material_lots l','l.id=c.lot_id')->join('materials m','m.id=l.material_id')->join('users u','u.id=h.actor_id','left')
-            ->where('l.plant_id',1)->where('h.created_at >=',$range['start_utc'])->where('h.created_at <',$range['end_utc'])
+        $history=$this->db->table('corrective_action_history h')->select('h.id,h.created_at,h.action_id,h.previous_status,h.new_status,h.remarks,h.actor_id,h.snapshot_json,c.title,c.due_on,l.id AS lot_id,l.code AS lot_code,m.name AS material,t.document_number AS record_document,u.username')
+            ->join('corrective_actions c','c.id=h.action_id')->join('material_lots l','l.id=c.lot_id','left')->join('materials m','m.id=l.material_id','left')
+            ->join('form_records r','r.id=c.record_id','left')->join('form_versions v','v.id=r.form_version_id','left')->join('form_templates t','t.id=v.template_id','left')->join('users u','u.id=h.actor_id','left')
+            ->where('h.created_at >=',$range['start_utc'])->where('h.created_at <',$range['end_utc'])
             ->orderBy('h.created_at')->orderBy('h.id')->limit(self::LIMIT+1)->get()->getResultArray();
         $this->bounded($history);
         foreach($history as $item){
             $snapshot=Values::decode($item['snapshot_json']);
             $rows[]=['recorded_at'=>self::localTime($item['created_at']),'activity'=>'Corrective action','reference'=>$item['action_id'],
-                'material'=>$item['material'],'lot_code'=>$item['lot_code'],'_lot_id'=>$item['lot_id'],'specification'=>'',
+                'material'=>$item['material']??'','lot_code'=>$item['lot_code']??'','_lot_id'=>$item['lot_id'],'specification'=>'',
                 'outcome'=>($item['previous_status']?$item['previous_status'].' → ':'').$item['new_status'],
-                'details'=>($snapshot['title']??$item['title']).'. Due '.($snapshot['due_on']??$item['due_on']).'. '.$item['remarks'],
+                'details'=>($snapshot['title']??$item['title']).($item['record_document']?' (record '.$item['record_document'].')':'').'. Due '.($snapshot['due_on']??$item['due_on']).'. '.$item['remarks'],
                 'actor'=>$item['username']??('User '.$item['actor_id'])];
         }
         $this->bounded($rows);usort($rows,static fn($a,$b)=>[$a['recorded_at'],$a['activity'],$a['reference']]<=>[$b['recorded_at'],$b['activity'],$b['reference']]);
@@ -215,8 +225,8 @@ final class OperationalReportService
             'specification'=>'Specification revision','outcome'=>'Result / status','details'=>'Evidence / remarks','actor'=>'Recorded by'],
             'rows'=>$rows,'notes'=>[
                 'Inspection measurements are compared with the exact specification revision used at inspection time. Each criterion is one report row.',
-                'Quality dispositions and corrective-action transitions are retained as separate activities. A later passing inspection does not erase an earlier deviation.',
-                'Activity timestamps are converted from UTC to Asia/Manila. This is a history report; current lot release status may have changed after the selected period.',
+                'Inspections, holds and releases, and corrective-action transitions are retained as separate activities. A later passing inspection does not erase an earlier deviation. An inspection without a specification or measurements is one row.',
+                'Inspection is optional: a lot with no inspection in this report was not inspected, which is different from passing. Activity timestamps are converted from UTC to Asia/Manila. This is a history report; a lot’s current hold status may have changed after the selected period.',
             ]];
     }
 
@@ -237,7 +247,7 @@ final class OperationalReportService
             'reviewer'=>'Reviewer','position'=>'Position','remarks'=>'Remarks'],
             'rows'=>$rows,'notes'=>[
                 'The date filter applies to review activity time, not the production date. Access follows each user’s permitted departments.',
-                'Reviews are optional follow-up records. They never delay official posting, inventory movement, or reporting.',
+                'Reviews are optional follow-up records. They never delay official posting, material movement, or reporting.',
                 'Review history remains visible when a production record is subsequently reversed; its current status is shown explicitly.',
             ]];
     }

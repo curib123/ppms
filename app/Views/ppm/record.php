@@ -314,7 +314,7 @@ $globalRow = 0;
     <section class="panel record-submit mt-3" aria-labelledby="record-submit-title">
         <div>
             <h2 id="record-submit-title">Submit production data</h2>
-            <p>Submission validates the saved document and posts inventory and traceability together. Optional reviews can follow afterward.</p>
+            <p>Submission validates the saved document. Once it succeeds the record is official and its material movement and traceability are worked out from it. No inspection or approval is needed first; optional reviews and quality inspections can follow afterward.</p>
         </div>
         <form method="post" action="<?= site_url('production/submit/' . $record['id']) ?>" id="submit-record">
             <?= csrf_field() ?>
@@ -324,12 +324,53 @@ $globalRow = 0;
         </form>
     </section>
 <?php endif ?>
-<?php if($outputs): ?><section class="panel mt-3"><h2>Generated lots</h2><div class="table-responsive"><table class="table"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Quantity</th><th>Quality</th></tr></thead><tbody><?php foreach($outputs as $o): ?><tr><td><?= esc($o['row_index']) ?></td><td><a href="<?= site_url('traceability').'?root='.rawurlencode($o['id']) ?>"><?= esc($o['code']) ?></a></td><td><?= esc($o['material']) ?></td><td><?= esc($o['quantity'].' '.$o['unit']) ?></td><td><?= esc($o['quality_status']) ?></td></tr><?php endforeach ?></tbody></table></div></section><?php endif ?>
+<?php if($outputs || $consumed):
+    // Everything below is derived from the posted record; remaining quantities move as later records use these lots.
+    $plain = static fn($value): string => $value === null || $value === '' ? '—' : (string) preg_replace('/(\.\d*?[1-9])0+$|\.0+$/', '$1', (string) $value);
+    $availabilityLabel = ['available'=>'Available','held'=>'On hold','rejected'=>'Rejected'];
+    $inspectionLabel = ['not_inspected'=>'Not inspected','pending'=>'Pending','passed'=>'Passed','failed'=>'Failed'];
+    $canQa = $user->can('ppm.qa');
+    $recordId = rawurlencode((string) $record['id']);
+?>
+<section class="panel mt-3" aria-labelledby="movement-title">
+    <div class="panel-heading">
+        <div><h2 id="movement-title">Material movement</h2><p>Worked out from this record, so nothing is entered twice. Inspection is optional; only a hold or rejection stops a lot being used.</p></div>
+        <?php if ($canQa): ?><div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-secondary" href="<?= site_url('quality') ?>?tab=inspections&amp;record=<?= $recordId ?>">Inspections for this record</a><a class="btn btn-sm btn-outline-secondary" href="<?= site_url('quality') ?>?new_action=1&amp;record=<?= $recordId ?>">Raise corrective action</a></div><?php endif ?>
+    </div>
+    <?php if ($outputs): ?>
+    <h3 class="fs-6">Produced</h3>
+    <div class="table-responsive mb-3"><table class="table align-middle"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Produced</th><th>Remaining</th><th>Availability</th><th>Inspection</th><?php if ($canQa): ?><th>Quality</th><?php endif ?></tr></thead><tbody>
+    <?php foreach ($outputs as $o): ?><tr>
+        <td><?= esc($o['row_index']) ?></td>
+        <td><a href="<?= site_url('traceability').'?root='.rawurlencode($o['id']) ?>"><?= esc($o['code']) ?></a></td>
+        <td><?= esc($o['material']) ?></td>
+        <td><?= esc($plain($o['quantity']).' '.$o['unit']) ?></td>
+        <td><?= esc($plain($o['remaining']).' '.$o['unit']) ?></td>
+        <td><span class="status-badge status-<?= esc($o['availability'],'attr') ?>"><?= esc($availabilityLabel[$o['availability']] ?? $o['availability']) ?></span></td>
+        <td><span class="status-badge status-<?= esc($o['inspection_status'],'attr') ?>"><?= esc($inspectionLabel[$o['inspection_status']] ?? $o['inspection_status']) ?></span></td>
+        <?php if ($canQa): ?><td><a class="btn btn-sm btn-outline-secondary" href="<?= site_url('quality') ?>?lot=<?= rawurlencode($o['id']) ?>">Inspect</a></td><?php endif ?>
+    </tr><?php endforeach ?>
+    </tbody></table></div>
+    <?php endif ?>
+    <?php if ($consumed): ?>
+    <h3 class="fs-6">Used</h3>
+    <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Used</th><th>Remaining on lot</th></tr></thead><tbody>
+    <?php foreach ($consumed as $c): ?><tr>
+        <td><?= esc($c['row_index']) ?></td>
+        <td><a href="<?= site_url('traceability').'?root='.rawurlencode($c['id']) ?>"><?= esc($c['code']) ?></a></td>
+        <td><?= esc($c['material']) ?></td>
+        <td><?= esc($plain($c['quantity']).' '.$c['unit']) ?></td>
+        <td><?= esc($plain($c['remaining']).' '.$c['unit']) ?></td>
+    </tr><?php endforeach ?>
+    </tbody></table></div>
+    <?php endif ?>
+</section>
+<?php endif ?>
 <?php if($record['status']==='submitted'): ?><section class="panel mt-3"><h2>Optional follow-up</h2><p><?= $template['review_enabled']?'Review is enabled for this revision.':'Review is not enabled for this revision.' ?> Production data remains submitted.</p>
 <?php foreach($reviews as $r): ?><div class="review-row"><strong><?= esc(ucfirst($r['action'])) ?></strong><span><?= esc($r['reviewer_name'].' · '.$r['reviewer_position'].' · '.$r['created_at'].' UTC') ?> · <?= $r['record_version']!==null?'Record version '.(int)$r['record_version']:'Version not recorded' ?></span><p><?= esc($r['remarks']) ?></p></div><?php endforeach ?>
 <?php if(empty($record['reversed_at'])&&$template['review_enabled']&&$user->can('ppm.review')): ?><form method="post" action="<?= site_url('production/review/'.$record['id']) ?>"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><div class="row g-2"><div class="col-md-4"><label class="form-label">Action</label><select name="action" class="form-select"><?php foreach(['evaluated','checked','reviewed','approved','note','correction_requested'] as $a): if(!$user->can(match($a){'evaluated'=>'ppm.evaluate','checked'=>'ppm.check','approved'=>'ppm.approve',default=>'ppm.review'}))continue; ?><option><?= esc($a) ?></option><?php endforeach ?></select></div><div class="col-md-4"><label class="form-label">Position (reference)</label><input name="position" required class="form-control"></div><div class="col-md-4"><label class="form-label">Remarks</label><input name="remarks" required class="form-control"></div></div><button class="btn btn-outline-primary mt-3">Record follow-up</button></form><?php endif ?></section><?php endif ?>
 
-<?php if($record['status']==='submitted'): ?><section class="panel mt-3"><h2>Corrections and history</h2><p class="small text-secondary">Original submissions cannot be silently replaced. Corrections retain prior values and a reason. Stock-related fields require reversal and resubmission; reversal is blocked if the output has downstream usage or shipment history.</p>
+<?php if($record['status']==='submitted'): ?><section class="panel mt-3"><h2>Corrections and history</h2><p class="small text-secondary">Original submissions cannot be silently replaced. Corrections retain prior values and a reason. Fields that move material require reversal and resubmission; reversal is blocked once an output lot has been used by another record or was sent out under the earlier dispatch module.</p>
 <?php foreach($amendments as $a): ?><details class="mb-2"><summary><?= esc($a['created_at'].' UTC · Actor '.$a['user_id'].' · '.$a['reason']) ?></summary><pre class="small text-wrap"><?= esc(json_encode(json_decode($a['changes_json'],true),JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)) ?></pre></details><?php endforeach ?>
 <?php if(empty($record['reversed_at'])&&$user->can('ppm.amend')): ?><form action="<?= site_url('production/amend/'.$record['id']) ?>" method="post" class="mb-3"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><div class="row g-2"><div class="col-md-2"><label class="form-label">Section</label><select name="scope" class="form-select"><option value="header">Header</option><option value="row">Row</option></select></div><div class="col-md-2"><label class="form-label">Row number</label><input type="number" class="form-control" name="row_index" min="1" value="1"></div><div class="col-md-4"><label class="form-label">Field key</label><select name="key" class="form-select"><?php foreach(array_merge($schema['header'],Schema::columns($schema)) as $f): if (in_array($f['key'], $legacyLineFields, true)) continue; ?><option value="<?= esc($f['key'],'attr') ?>"><?= esc($f['label'].' ('.$f['key'].')') ?></option><?php endforeach ?></select></div><div class="col-md-4"><label class="form-label">Corrected value</label><input name="value" class="form-control"></div><div class="col-12"><label class="form-label">Reason</label><input required name="reason" class="form-control"></div></div><button class="btn btn-outline-primary mt-3">Record amendment</button></form><?php endif ?>
-<?php if(empty($record['reversed_at'])&&$user->can('ppm.amend')&&$user->can('ppm.adjust')): ?><details><summary class="text-danger">Controlled reversal</summary><form action="<?= site_url('production/reverse/'.$record['id']) ?>" method="post" class="mt-2"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><div class="alert alert-warning">Only intact, unused output lots can be reversed automatically. This posts compensating ledger movements and retires outputs permanently.</div><label class="form-label">Reason</label><input class="form-control" required name="reason"><label class="form-label mt-2">Type REVERSE to confirm</label><input class="form-control" required name="confirm" autocomplete="off"><button class="btn btn-outline-danger mt-3">Reverse record</button></form></details><?php endif ?></section><?php endif ?>
+<?php if(empty($record['reversed_at'])&&$user->can('ppm.amend')&&$user->can('ppm.reverse')): ?><details><summary class="text-danger">Controlled reversal</summary><form action="<?= site_url('production/reverse/'.$record['id']) ?>" method="post" class="mt-2"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><div class="alert alert-warning">Only intact, unused output lots can be reversed automatically. The record's material movements are cancelled by compensating entries (history is kept) and its output lots are retired permanently.</div><label class="form-label">Reason</label><input class="form-control" required name="reason"><label class="form-label mt-2">Type REVERSE to confirm</label><input class="form-control" required name="confirm" autocomplete="off"><button class="btn btn-outline-danger mt-3">Reverse record</button></form></details><?php endif ?></section><?php endif ?>

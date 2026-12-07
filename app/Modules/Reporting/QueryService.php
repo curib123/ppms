@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace App\Modules\Reporting;
 use App\Modules\Core\{Access,Values};
+use App\Modules\Quality\QualityService;
 use DomainException;
 
 final class QueryService
@@ -32,17 +33,35 @@ final class QueryService
         }
         return $q->orderBy('t.document_number')->orderBy('v.revision','DESC')->limit(1000)->get()->getResultArray();
     }
+    /**
+     * Lots as they were made and used in production records. The remaining balance, the record that
+     * produced the lot and its inspection status are derived, never typed in. A lot that has not been
+     * inspected reads "not_inspected"; it is not treated as passed.
+     */
     public function lots(object $user)
     {
         Access::require($user,'ppm.read');
-        return $this->db->table('material_lots l')->select('l.id,l.code,l.supplier_code,l.expires_on,l.quality_status,m.name AS material,m.unit,b.quantity,l.created_at')
-            ->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id')->where('l.plant_id',1);
+        return $this->db->table('material_lots l')->select("l.id,l.code,l.supplier_code,l.expires_on,l.quality_status,l.created_at,m.name AS material,m.unit,b.quantity,r.id AS record_id,r.production_date,t.document_number,COALESCE(i.result,'not_inspected') AS inspection_status",false)
+            ->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id')
+            ->join('production_event_outputs o','o.lot_id=l.id','left')->join('production_events e','e.id=o.event_id','left')->join('form_records r','r.id=e.record_id','left')->join('form_versions v','v.id=r.form_version_id','left')->join('form_templates t','t.id=v.template_id','left')
+            ->join('quality_inspections i','i.sequence_id=(SELECT MAX(x.sequence_id) FROM quality_inspections x WHERE x.lot_id=l.id)','left',false)
+            ->where('l.plant_id',1);
+    }
+    /** One lot with its balances, source record and quality picture, for any authorized reader. */
+    public function lot(object $user,string $id): array
+    {
+        $lot=$this->lots($user)->select('l.retired_at,m.code AS material_code')->where('l.id',Values::uuid($id))->get()->getRowArray()??throw new DomainException('Unknown lot.');
+        $lot['availability']=QualityService::availability($lot);
+        $lot['produced']=$this->db->table('production_event_outputs')->selectSum('quantity','quantity')->where('lot_id',$lot['id'])->get()->getRowArray()['quantity']??null;
+        $lot['consumed']=bcadd((string)($this->db->table('production_event_inputs')->selectSum('quantity','quantity')->where('lot_id',$lot['id'])->get()->getRowArray()['quantity']??'0'),'0',6);
+        $lot['locations']=$this->db->table('location_balances b')->select('b.location_id,s.name,b.quantity')->join('storage_locations s','s.id=b.location_id')->where('b.lot_id',$lot['id'])->get()->getResultArray();
+        return $lot;
     }
     public function grid(object $user,string $kind,array $p): array
     {
         $q=match($kind){'records'=>$this->records($user),'lots'=>$this->lots($user),default=>throw new DomainException('Unknown grid.')};
-        $columns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','b.quantity','m.unit','l.quality_status','l.expires_on'];
-        $textColumns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','l.supplier_code','l.quality_status','l.id'];
+        $columns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','t.document_number','b.quantity','l.quality_status','inspection_status','l.expires_on'];
+        $textColumns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','l.supplier_code','t.document_number'];
         $total=(clone $q)->countAllResults();
         if($kind==='records'){
             if(!empty($p['department_id']))$q->where('t.department_id',(int)$p['department_id']);
@@ -53,6 +72,14 @@ final class QueryService
             foreach(['from'=>'>=','to'=>'<='] as $key=>$op)if(!empty($p[$key]))$q->where('r.production_date '.$op,Values::date($p[$key]));
         }else{
             if(!empty($p['quality_status'])&&in_array($p['quality_status'],['pending','released','held','rejected'],true))$q->where('l.quality_status',$p['quality_status']);
+            if(!empty($p['availability'])){
+                if($p['availability']==='available')$q->whereIn('l.quality_status',['pending','released']);
+                elseif(in_array($p['availability'],['held','rejected'],true))$q->where('l.quality_status',$p['availability']);
+            }
+            if(!empty($p['inspection_status'])){
+                if($p['inspection_status']==='not_inspected')$q->where('i.sequence_id IS NULL',null,false);
+                elseif(in_array($p['inspection_status'],['pending','passed','failed'],true))$q->where('i.result',$p['inspection_status']);
+            }
             if(!empty($p['material_id']))$q->where('l.material_id',(int)$p['material_id']);
             if(!empty($p['available_only']))$q->where('b.quantity >',0)->where('l.retired_at',null);
         }
@@ -65,6 +92,8 @@ final class QueryService
         $dir=($p['order'][0]['dir']??'asc')==='desc'?'DESC':'ASC';
         $start=max(0,(int)($p['start']??0));$length=min(100,max(1,(int)($p['length']??25)));
         $data=$q->orderBy($columns[$sort]??$columns[0],$dir)->orderBy($kind==='records'?'r.id':'l.id')->limit($length,$start)->get()->getResultArray();
+        if($kind==='lots')foreach($data as &$lotRow)$lotRow['availability']=QualityService::availability($lotRow);
+        unset($lotRow);
         return ['draw'=>max(0,(int)($p['draw']??0)),'recordsTotal'=>$total,'recordsFiltered'=>$filtered,'data'=>$data];
     }
     public function dashboard(object $user): array
@@ -73,8 +102,9 @@ final class QueryService
         $submitted=(clone $records)->where('r.status','submitted')->where('r.reversed_at',null)->countAllResults();
         $drafts=(clone $records)->where('r.status','draft')->countAllResults();
         $lots=$this->lots($user)->where('l.retired_at',null);$lotCount=(clone $lots)->countAllResults();
-        $held=(clone $lots)->whereIn('l.quality_status',['pending','held','rejected'])->countAllResults();
-        return ['submitted'=>$submitted,'drafts'=>$drafts,'lots'=>$lotCount,'quality_pending'=>$held];
+        // Only explicit holds and rejections need attention; an uninspected lot is available.
+        $held=(clone $lots)->whereIn('l.quality_status',['held','rejected'])->countAllResults();
+        return ['submitted'=>$submitted,'drafts'=>$drafts,'lots'=>$lotCount,'on_hold'=>$held];
     }
     public function reports(object $user,string $from,string $to): array
     {
@@ -97,7 +127,9 @@ final class QueryService
         // Build aggregate queries separately: record projections contain non-grouped columns.
         $departments=$this->db->table('form_records r')->select('d.name,COUNT(*) AS records',false)->join('form_versions v','v.id=r.form_version_id')->join('form_templates t','t.id=v.template_id')->join('departments d','d.id=t.department_id')->where(['r.status'=>'submitted','r.reversed_at'=>null,'r.production_date >='=>$from,'r.production_date <='=>$today->format('Y-m-d')]);
         $this->scope($departments,$user,'t.department_id');
-        $quality=$this->db->table('material_lots l')->select('l.quality_status AS status,COUNT(*) AS lots',false)->where('l.plant_id',1)->where('l.retired_at',null)->groupBy('l.quality_status')->get()->getResultArray();
+        $quality=$this->db->table('material_lots l')->select("COALESCE(i.result,'not_inspected') AS status,COUNT(*) AS lots",false)
+            ->join('quality_inspections i','i.sequence_id=(SELECT MAX(x.sequence_id) FROM quality_inspections x WHERE x.lot_id=l.id)','left',false)
+            ->where('l.plant_id',1)->where('l.retired_at',null)->groupBy("COALESCE(i.result,'not_inspected')",false)->get()->getResultArray();
         return ['days'=>$days,'departments'=>$departments->groupBy('d.id,d.name')->orderBy('records','DESC')->limit(8)->get()->getResultArray(),'quality'=>$quality,'recent'=>$this->records($user)->where('r.status','submitted')->where('r.reversed_at',null)->orderBy('r.created_at','DESC')->limit(6)->get()->getResultArray()];
     }
 
@@ -109,8 +141,13 @@ final class QueryService
         if($type==='lots'){
             $q=$this->lots($user);$idColumn='l.id';$searchCols=['l.code','l.supplier_code','m.name'];
             if(!empty($params['material_id']))$q->where('l.material_id',(int)$params['material_id']);
-            if(!empty($params['usable']))$q->where('l.quality_status','released')->where('l.retired_at',null)->where('b.quantity >',0)->groupStart()->where('l.expires_on',null)->orWhere('l.expires_on >=',(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'))->groupEnd();
+            // Usable means not on hold, not rejected, not retired, in stock and unexpired. An uninspected lot is usable.
+            if(!empty($params['usable']))$q->whereNotIn('l.quality_status',QualityService::HOLDS)->where('l.retired_at',null)->where('b.quantity >',0)->groupStart()->where('l.expires_on',null)->orWhere('l.expires_on >=',QualityService::today())->groupEnd();
             $q->orderBy('l.expires_on IS NULL','ASC',false)->orderBy('l.expires_on')->orderBy('l.created_at')->orderBy('l.id');
+        }elseif($type==='records'){
+            // Submitted, un-reversed production records, for linking quality work to its source record.
+            $q=$this->records($user)->where('r.status','submitted')->where('r.reversed_at',null);$idColumn='r.id';$searchCols=['t.document_number','t.title','r.production_date'];
+            $q->orderBy('r.production_date','DESC')->orderBy('r.id');
         }elseif($type==='personnel'){
             $q=$this->db->table('users')->select('id,username AS name')->where('active',1)->where('deleted_at',null)->groupStart()->where('status',null)->orWhere('status !=','banned')->groupEnd();$idColumn='id';$searchCols=['username'];$q->orderBy('username');
         }elseif(in_array($type,['departments','materials','suppliers','equipment','storage_locations','customers'],true)){
@@ -122,7 +159,13 @@ final class QueryService
         if($id!==null&&$id!=='')$q->where($idColumn,$id);
         elseif($search!==''){$q->groupStart();foreach($searchCols as $i=>$c)$i===0?$q->like($c,$search):$q->orLike($c,$search);$q->groupEnd();}
         $rows=$q->limit(26,($page-1)*25)->get()->getResultArray();$more=count($rows)>25;
-        return ['options'=>array_map(static fn($r)=>['value'=>(string)$r['id'],'label'=>$type==='lots'?$r['code'].' · '.$r['material'].' · '.$r['quantity'].' '.$r['unit'].' · '.$r['quality_status']:($r['name'].(isset($r['code'])?' · '.$r['code']:'').(isset($r['unit'])?' · '.$r['unit']:''))],array_slice($rows,0,25)),'has_more'=>$more];
+        return ['options'=>array_map(static fn($r)=>['value'=>(string)$r['id'],'label'=>$type==='lots'?$r['code'].' · '.$r['material'].' · '.$r['quantity'].' '.$r['unit'].self::lotNote($r):($type==='records'?$r['document_number'].' · '.$r['title'].' · '.$r['production_date']:$r['name'].(isset($r['code'])?' · '.$r['code']:'').(isset($r['unit'])?' · '.$r['unit']:''))],array_slice($rows,0,25)),'has_more'=>$more];
+    }
+    /** A lot's label mentions only what a user needs to know: a hold or rejection, or an inspection outcome. */
+    private static function lotNote(array $lot): string
+    {
+        $note=match(QualityService::availability($lot)){'held'=>' · On hold','rejected'=>' · Rejected',default=>''};
+        return $note.(in_array($lot['inspection_status']??'',['pending','passed','failed'],true)?' · Inspection '.$lot['inspection_status']:'');
     }
     public function references(object $user): array
     {

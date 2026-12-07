@@ -102,7 +102,11 @@
         const node = typeof element === 'string' ? document.querySelector(element) : element;
         if (!node || typeof DataTable === 'undefined') return null;
         if (DataTable.isDataTable(node)) return new DataTable(node);
+        // `filters` describes extra server-side filters for this grid: {name,label,choices} selects or {name,label,type:'date'} inputs.
+        // `baseParams` are sent with every request (for example a record the page was opened for).
+        const {filters: filterDefinitions = [], baseParams = {}, ...tableOptions} = options;
         const filters = {};
+        const named = {};
         const actionColumns = [...(node.tHead?.rows[0]?.cells || [])].map((cell,index)=>/^(actions?|follow.up|record)$/i.test(cell.textContent.trim())?index:null).filter(index=>index!==null);
         const settings = {
             pageLength:25, lengthMenu:[10,25,50,100], autoWidth:false,
@@ -110,9 +114,9 @@
             searchDelay:300,
             layout:{topStart:'pageLength',topEnd:{search:{placeholder:'Search this table…',text:''}},bottomStart:'info',bottomEnd:'paging'},
             language:{emptyTable:'No records yet.',zeroRecords:'No matching records. Try another search or clear the filters.',lengthMenu:'Show _MENU_ rows',info:'_START_–_END_ of _TOTAL_ records',infoEmpty:'0 records',infoFiltered:'(filtered from _MAX_)',loadingRecords:'Loading records…',processing:'Loading…',paginate:{first:'First',previous:'Previous',next:'Next',last:'Last'}},
-            ...options
+            ...tableOptions
         };
-        if(typeof settings.ajax === 'string') settings.ajax = {url:settings.ajax,data:request => Object.assign(request,filters)};
+        if(typeof settings.ajax === 'string') settings.ajax = {url:settings.ajax,data:request => Object.assign(request,baseParams,filters)};
         if(!settings.serverSide && !('order' in options) && actionColumns.includes(0))settings.order=[];
         const api = new DataTable(node,settings);
         const wrapper = node.closest('.dt-container');
@@ -136,10 +140,30 @@
                 if(column !== undefined)api.column(column).search(select.value,{exact:true}).draw();
                 else {filters[name]=select.value;api.ajax.reload();}
             });
+            if(column === undefined && name) named[name] = select;
             filterControls.push(select);tools.insertBefore(select,reset);return select;
         };
+        const addDateFilter = (name,label) => {
+            const input = create('input',null,'form-control form-control-sm grid-date');
+            input.type = 'date';input.title = label;input.setAttribute('aria-label',label);
+            input.addEventListener('change',() => {filters[name]=input.value;api.ajax.reload();});
+            named[name] = input;filterControls.push(input);tools.insertBefore(input,reset);return input;
+        };
         if(node.id==='records-grid') addFilter('status','All statuses',['draft','submitted','reversed']);
-        if(node.id==='lots-grid') addFilter('quality_status','All quality statuses',['pending','released','held','rejected']);
+        // Availability is what production honours; inspection status is what QA recorded. They are separate filters.
+        if(node.id==='lots-grid') {
+            addFilter('availability','All availability',[{value:'available',label:'Available'},{value:'held',label:'On hold'},{value:'rejected',label:'Rejected'}]);
+            addFilter('inspection_status','All inspection results',[{value:'not_inspected',label:'Not inspected'},{value:'pending',label:'Inspection pending'},{value:'passed',label:'Passed'},{value:'failed',label:'Failed'}]);
+        }
+        filterDefinitions.forEach(definition => definition.type === 'date' ? addDateFilter(definition.name,definition.label) : addFilter(definition.name,definition.label,definition.choices || []));
+        // Lets a page (for example a summary chip) set filters from outside, replacing the current ones.
+        api.ppmsFilter = (values = {}) => {
+            for(const key of Object.keys(filters))delete filters[key];
+            filterControls.forEach(control => {control.value = '';});
+            for(const [name,value] of Object.entries(values)) if(named[name]) {named[name].value = value;filters[name] = value;}
+            const box = wrapper?.querySelector('.dt-search input');if(box)box.value = '';
+            api.search('');api.ajax.reload();
+        };
         const clientColumns = (node.dataset.filterColumns || '').split(',').filter(Boolean).map(Number);
         if(!settings.serverSide) clientColumns.forEach(index => {
             const heading=node.tHead?.rows[0]?.cells[index]?.textContent.trim() || 'All values';

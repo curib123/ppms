@@ -1,94 +1,118 @@
-# PPMS v1.2 acceptance and verification log
+# PPMS acceptance and verification log
 
-## December 3 re-audit corrections
+## Simplification and optional quality assurance (December 7, 2026)
 
-The second correction pass addresses complete amendment history after normalization, password byte limits and effective-password reset checks, report source-response ordering, draft recovery across reloads, preservation of rejected builder input, and personnel reference invalidations. It adds `ppm:amendment-regression` and `ppm:password-regression`, extends `ppm:sync-regression`, and expands browser acceptance from 10 to 19 scenarios.
+This pass retired the inventory, stock-operation and dispatch/recall modules, rebuilt quality assurance as an optional layer over production records, and re-verified the whole system. See [Simplified architecture](IMPLEMENTATION.md#simplified-architecture) for what changed.
 
-Runtime commit [`4c88bd03a6c10fb71f2fe7043f7c99ad3178c7fc`](https://github.com/curib123/ppms/commit/4c88bd03a6c10fb71f2fe7043f7c99ad3178c7fc) passed [CI run 47026605993](https://github.com/curib123/ppms/actions/runs/47026605993) with PHP 8.3, MySQL 8.4 and Chromium. **All 19 browser scenarios passed in 1.7 minutes.** All PHP/domain/MySQL suites, concurrent consumption, operational reports and encrypted backup/isolated restore passed. [PR #6](https://github.com/curib123/ppms/pull/6) tracks this correction pass.
+**What this evidence is.** Everything below was run locally on a **clean, disposable MySQL 8.4 database** (migrated from scratch, seeded, then filled by the commands themselves) with PHP 8.4 and Chromium. It has **not yet been run through GitHub Actions**, no backup/restore drill was repeated, nothing has been deployed, and no plant operator or QA officer has signed anything off. The earlier CI evidence further down belongs to the previous architecture.
 
-| Regression | Observed result | Verified behavior |
+### Final run
+
+| Gate | Result | What it shows |
 | --- | --- | --- |
-| `ppm:amendment-regression` | Passed | Conditional field removals and calculated changes appear in normalized history; no-op requests leave versions, audit and operation receipts unchanged; stock protections and current-version review behavior remain enforced. |
-| `ppm:password-regression` | Passed | ASCII/UTF-8 byte limits, Shield login, rejected and accepted resets, legacy verification, unchanged state on rejection and actual CLI provisioning. |
-| Expanded `ppm:sync-regression` | Passed | Personnel create/rename/suspend/re-enable/provision refresh references for authorized roles without exposing private account events; cursor advancement and restricted inventory refreshes remain correct. |
-| Chromium draft recovery | **8 of 8 passed** | Rejected saves, uncertain automatic/native saves across reload, newer local edits, older receipts, cross-record guards, unavailable storage with safe in-page retries and stale-token Save/Submit. |
-| Chromium configuration recovery | **4 of 4 passed** | Rejected template/report submissions retain edits, malformed configuration remains safely editable, stale source responses cannot replace current fields and added report sources inherit aggregation. |
-| Existing browser workflows | **7 of 7 passed** | Production, operational reports, visual builder, responsive interface, QA/admin, session revocation and API authorization. |
+| `tools/lint.php` and the domain, forms and graph-volume scripts (what `composer lint` and `composer test` run) | Passed | PHP syntax, domain rules, all 26 source schemas and 49 sheets, formulas/conditions/protected fields, a 10,000-node chain traversal and cycle audit. |
+| JavaScript syntax | Passed, 9 of 9 scripts | `node --check` on every `public/assets/*.js`. |
+| Fresh migration and seed | Passed | Every migration including the additive `OptionalQualityAssurance`, then the catalog seed, on an empty database. |
+| `ppm:smoke` | Passed | Posting, rollback, idempotency, genealogy, balances derived from records, enforcement of holds and rejections, reviews, corrections, monthly/native reports. |
+| `ppm:form-smoke` | Passed | Multiple tables, generated codes, exact conversions, formula tampering, conditional rollback, protected amendments. |
+| `ppm:quality-smoke` | Passed | The optional-QA rules in the table below, plus account administration. |
+| `ppm:system-smoke` | Passed | Devices, scoped synchronization/conflicts, review queues, dashboard queries, lot lookups. |
+| `ppm:concurrency-smoke` | Passed | Two real connections raced for the same stock: one committed, one was rejected, **4.000000 kg** remained. |
+| `ppm:operational-smoke` | Passed | Manila date boundaries, balance reconciliation including movements from before the retirement, material-safe yield, QA and review history, XLSX/PDF output. |
+| `ppm:review-regression` | Passed | Version-bound optional reviews, reopened queues, stale posts, legacy history, independence from posting and QA. |
+| `ppm:amendment-regression` | Passed | Complete normalized amendment history, no-op rejection, protected stock. |
+| `ppm:password-regression` | Passed | Byte limits, ASCII/UTF-8 boundaries, resets, legacy verification, CLI provisioning. |
+| `ppm:sync-regression` | Passed | Personnel, warehouse and QA roles, other-department production, cascading QA holds, private event filtering, cursors. |
+| Chromium browser acceptance | **46 of 46 passed** in 5.0 minutes (one worker, no retries, none flaky) | See the scenario list below. |
 
-Concurrent consumption again committed one request and rejected the competing request, leaving **4.000000 kg**. The encrypted backup restored into an isolated database with matching record counts and reconciled inventory balances.
+Browser tests assume a freshly built database because they use fixed lot codes. The suite ran against such a database, after a full rebuild.
 
-The first [run 47025038963](https://github.com/curib123/ppms/actions/runs/47025038963), runtime `539beffb67b8dadb931550e5c97509ec2ff245cb`, passed all backend and backup/restore checks and 17 of 18 browser scenarios. The remaining test stopped before product assertions because its 100 ms clock-pause target expired between browser calls. The pause margin was corrected. The final run also includes compact pending-draft storage, truthful storage-failure warnings, an in-page Save fallback, and the additional unavailable-storage regression.
+### Acceptance criteria and evidence
 
-These changes add no database migration. New credentials follow the configured hasher's byte limit (72 UTF-8 bytes with the shipped bcrypt configuration); a replacement equivalent to the existing password is rejected before any account mutation. Existing login verification remains compatible. Immediate official posting, optional document review, material QA and manufacturing acceptance requirements remain independent.
-
-## December 3 audit corrections
-
-The follow-up implements four source-review findings: live recall containment after interleaved production, version-bound review decisions and reopened queues, authorized inventory invalidations across restricted source events, and autosave recovery after rejected or uncertain requests.
-
-Runtime commit [`f43d2623814f9a7abc8743d5c2af6ed7eb05ffd1`](https://github.com/curib123/ppms/commit/f43d2623814f9a7abc8743d5c2af6ed7eb05ffd1) passed [CI run 47018572008](https://github.com/curib123/ppms/actions/runs/47018572008) with PHP 8.3, MySQL 8.4 and Chromium. **All 10 browser scenarios passed**, including all three new autosave cases. All existing PHP/domain/MySQL suites, concurrent consumption, operational reports and encrypted backup/isolated restore passed again. [PR #5](https://github.com/curib123/ppms/pull/5) tracks these corrections.
-
-| Added regression | Observed result | Verified behavior |
+| # | Criterion | Evidence |
 | --- | --- | --- |
-| `ppm:recall-regression` | Passed | Descendants and shipments added after investigation are contained; the original snapshot is preserved, evidence samples are bounded, stale versions are rejected, dispatch/consumption are blocked and hold changes roll back atomically. |
-| `ppm:review-regression` | Passed | Decisions bind to the current record version, corrections and amendments reopen the queue, notes/checks preserve correction state, stale reviews are rejected and legacy history remains visible. Official posting and material QA stay independent. |
-| `ppm:sync-regression` | Passed | Authorized inventory refreshes reach restricted roles after shipment, other-department production and recall events without disclosing the source records; cursors advance and empty replays stay empty. |
-| Chromium autosave recovery | **3 of 3 passed** | Corrected input saves after a real validation rejection; a committed response lost in transit is reconciled idempotently before newer edits save; native Save and official Submit work after another request rotates the token. |
-
-Concurrent stock consumption again committed one request and rejected the competing request, leaving **4.000000 kg**. The encrypted backup restored into an isolated database with matching record counts and reconciled inventory balances. The operational browser scenario also verifies the recall containment summary.
-
-The review migration preserves historical actions with a nullable `record_version`; unknown historical approvals no longer satisfy the current-version queue. Review API callers must include the current record version. These corrections do not change immediate official posting or independent material QA gates.
-
-The first follow-up [run 47017909248](https://github.com/curib123/ppms/actions/runs/47017909248), runtime `5315da424c087b30cdf92f11357596c9e08db519`, passed all PHP/MySQL suites, all three new service regressions, encrypted backup/restore and all three autosave regressions. Browser acceptance was 9/10: an existing operations test requested the fixed date December 2 while its ledger movements were posted on December 3. The test now derives its production/monthly and inventory report windows from Asia/Manila time and retains its stock-row and export assertions; it passed in the complete follow-up run above.
-
-## Earlier verified software implementation
-
-Runtime commit: [`dfa9eea764768a405563bf99a733ad3e9a036761`](https://github.com/curib123/ppms/commit/dfa9eea764768a405563bf99a733ad3e9a036761).
-
-[CI run 46826054578](https://github.com/curib123/ppms/actions/runs/46826054578) completed successfully with PHP 8.3, MySQL 8.4 and Chromium. **All 7 browser scenarios passed.** The runtime's Composer and npm dependencies are locked. [PR #4](https://github.com/curib123/ppms/pull/4) tracks the follow-up delivery and merge; the preceding centralized redesign was merged in [PR #3](https://github.com/curib123/ppms/pull/3).
-
-| Gate | Observed result | Verified behavior |
-| --- | --- | --- |
-| PHP, JavaScript and domain validation | Passed | Syntax, all source schemas, decimal formulas, conditions and protected amendments. |
-| Fresh MySQL migration and catalog seeding | Passed | MySQL 8.4 disposable database with all migrations and draft source catalog. |
-| Production/inventory integration | Passed | Atomic posting/rollback, idempotency, optional review, genealogy, stock, distribution, corrections and native reports. |
-| Multi-table form integration | Passed | Multiple tables, generated codes, conversions, formula protection, conditional validation and reconciliation. |
-| QA and administration | Passed | Specification revisions, inspections, corrective actions, release gates, account changes and permissions. |
-| Synchronization and follow-up | Passed | Device/cursor scope, conflict resolution, reviews and recall follow-up. |
-| Concurrent consumption | Passed | Separate MySQL connections: one stock consumption committed, the competing request was rejected, leaving 4.000000 kg. |
-| Graph traversal and cycle audit | Passed | Iterative traversal and cycle checks over a 10,000-node chain; not a production load benchmark. |
-| Operational reports | Passed | Manila date boundaries, inventory reconciliation, material-safe yield, QA/review history, scopes and native exports. |
-| Encrypted backup and isolated restore | Passed | Encrypted dump, empty test database restore, record-count comparison and reconciled inventory balances. |
-| Chromium browser acceptance | **7 of 7 passed** | Production, visual builder, themes/mobile, QA/admin, session revocation, dispatch/recall/report mapping and API authentication. |
-| Visual/output review | Completed | Light/dark dashboard, builder, document and 390px mobile captures; generated inventory PDF and Excel content. Original-form print certification remains a plant task. |
+| **Removed modules** | | |
+| R1 | Inventory & quality, Stock operations and Dispatch & recalls are absent from navigation, pages, dialogs, web routes, API routes and permissions. | Browser: no such links for production personnel or administrators; `/inventory`, `/stock`, `/stock/reconcile`, `/distribution` and `/recall` answer 404; `/api/v1/inventory`, `/stock/*`, `/shipments` and `/recalls` answer 404. `AuthGroups` no longer defines `ppm.inventory`, `ppm.adjust`, `ppm.dispatch` or `ppm.recall`. A source search finds no remaining use of the removed services or views outside migrations and the historical-data readers below. |
+| R2 | Shared services and historical data needed by records, traceability, reporting and integrity are kept. | A from-scratch migration passes with every table retained. `ppm:operational-smoke` reconciles historical transfers, wastage and adjustments, and `ppm:smoke` confirms balances still reconcile after reversal. The reversal guard that refuses a lot an earlier shipment sent out, and the sync mapping of earlier shipment/recall events to lot refreshes, are retained in the code; nothing can create such data any more, so they are not separately exercised. |
+| **Records as the source of truth** | | |
+| D1 | Lots, balances and genealogy are derived from submitted records, with no manual stock entry. | Browser: a receipt of 10 and a transformation of 5 leave **5** with produced 10 / consumed 5 / remaining 5; forward and backward traces list the right lots and edges; each lot names its source record. `ppm:smoke`. |
+| D2 | A reversal compensates and keeps history. | Browser: reversing a record returns the source quantity (3 → 8 remaining) and retires the lot it made, and both stay traceable. `ppm:amendment-regression`. |
+| D3 | Official posting needs only a successful submission and server validation. | Browser: a record is "official" immediately after submit with review enabled and no inspection. `ppm:smoke`, `ppm:review-regression`. |
+| **Quality assurance** | | |
+| Q1 | Exactly three sections: Specifications, Optional inspections, Corrective actions. | Browser asserts the three tabs in order; QA page tests. |
+| Q2 | Specifications carry criteria, limits, units and acceptable values, with revisions and history. | `ppm:quality-smoke` (revision history, scheduled vs current, stale publication refused, inspections bound to their revision). Browser: publish, view and revise a specification through the dialogs. |
+| Q3 | QA can inspect any submitted lot; the lot's information is retrieved from its record; results are passed, failed, pending or not inspected; nothing uninspected counts as passed. | `ppm:quality-smoke` ("an uninspected lot must read not inspected, never passed", lot detail retrieved from the record, measured failures fail on the server). Browser: the inspection dialog shows the lot, material, source record and current specification without retyping; the "Not inspected" filter lists only uninspected lots; lot grids read "Not inspected", never "Passed". |
+| Q4 | Corrective actions link to records, lots or inspections, have an owner and target date, move open → in progress → resolved → verified and keep full history. | `ppm:quality-smoke` (links, independence of the verifier, stale updates refused, history, scoping to assignees). Browser: a failed inspection → action → resolve → independent verification → re-inspection → release. |
+| **Optional inspection and enforceable holds** | | |
+| O1 | A missing or pending inspection never blocks consumption; a configured specification does not make inspection compulsory. | `ppm:quality-smoke`: with a specification configured, an uninspected lot and a lot with a pending inspection were both consumed. Browser: uninspected and pending lots stay usable and a passing inspection changes nothing. |
+| O2 | Explicit QA holds, holds that followed a failed inspection, and rejections are enforced. | `ppm:quality-smoke` refuses each of the three and leaves the balance unchanged; a failed inspection cannot relax a rejection. Browser: a held lot and a rejected lot are each refused by a real record submission; the held lot is then released by QA and used, and its reason stays in the lot's history. |
+| O3 | Lifting a hold is deliberate. | `ppm:quality-smoke`: expired material, unverified corrective actions and an unacknowledged failed inspection each prevent release; releasing does not silently release downstream lots; a cascade hold reaches every lot made from the held lot. |
+| O4 | Expiry, quantity and data-integrity checks remain. | `ppm:quality-smoke` (over-consumption and expired lots refused), `ppm:concurrency-smoke`, `ppm:form-smoke`, balance reconciliation in `ppm:smoke` and `ppm:operational-smoke`. |
+| **Preserved functions** | | |
+| P1 | Dashboard, production records, dynamic form builder, optional document review, traceability, reports and exports, user and role management, system administration, API and synchronization all still work. | Browser: dashboard charts, record entry and submission, visual builder, draft recovery and printing, reports and native exports, account administration and session revocation, API authentication. `ppm:system-smoke`, `ppm:sync-regression`, `ppm:review-regression`, `ppm:password-regression`. |
+| P2 | Document review stays independent of quality assurance. | `ppm:review-regression` (posting and QA independent of review). The two have separate permissions: `ppm.review` for Document reviews, and `ppm.qa`, `ppm.specify` or `ppm.corrective` for Quality assurance. |
+| **Interface** | | |
+| U1 | Obsolete navigation is gone; Quality assurance uses clean tabs in the existing theme. | Browser navigation and QA tests; visual review of the page in both themes. |
+| U2 | Light and dark modes and responsive behaviour. | Browser: each QA tab shows no page-level horizontal scrolling at 1440, 1280, 1024, 768 and 390 px, and the page and its inspection dialog render in both themes (screenshots captured; contrast was checked by eye during review, not asserted). The shared interface test covers persistent themes and responsive navigation. |
+| U3 | Tables, filters, search, dialogs and buttons are consistent. | The QA page uses the same `PPMS.table` component, filter bar, modal and button styles as Production, Traceability and Reports. |
+| **Data safety** | | |
+| S1 | No destructive migration. | One migration, additive only; fresh and upgrade paths both run. See [IMPLEMENTATION.md](IMPLEMENTATION.md#upgrading-an-existing-installation). |
+| S2 | Permissions are enforced by the server. | Browser and `ppm:quality-smoke`: personnel cannot publish specifications, inspect lots or open actions and see only their own assigned actions; an auditor gets 403 on `/quality`; personnel get 403 on configuration. |
 
 ### Browser acceptance scenarios
 
-1. Multi-lot dispatch, recall follow-up and visual monthly/operational report mapping.
-2. QA inspection failure/hold, corrective action, independent verification, release and account administration.
-3. Existing-session revocation after password reset, role downgrade and suspension; old credentials and forbidden access rejected.
-4. Persistent themes, Chart.js dashboards, table search/filter reset and responsive navigation.
-5. Visual creation, draft saving, publication and immediate submission of a multi-table form; server summary and mobile layout checks.
-6. Authenticated production, genealogy, inventory, reporting, department scope and permission enforcement.
-7. REST authentication and Shield bearer-token behavior.
+| Area | Scenarios | What each proves |
+| --- | --- | --- |
+| Quality assurance (`quality.spec`) | 6 | Specifications are published, viewed and revised through their dialogs. Inspection is optional: uninspected and pending lots stay usable in real record submissions and a passing inspection changes nothing. A failed inspection holds the lot, which stays refused until corrective work is verified by someone else and the lot is re-inspected. Explicit holds and rejections stay enforceable, cascade to downstream lots and can be released. Personnel see and work only their own corrective actions. No tab scrolls the page sideways at 1440, 1280, 1024, 768 or 390 px, and the page and inspection dialog render in light and dark, including on a phone. |
+| Lots, genealogy, reports (`operations.spec`) | 2 | Lots, balances and genealogy come from records (produced, consumed, remaining, source record, forward/backward traces); monthly mapping, operational report and XLSX/PDF exports work; a reversed record retires its lots and returns the source quantity. |
+| Production, permissions, API (`workflow.spec`) | 2 | Sign-in, record entry, save, submit with review enabled, lot lookup in a picker, genealogy page, reports, lot grid with source record and "Not inspected", restricted pages and the retired pages 404, QA tabs, audit history, mobile navigation; REST login, scoped token, retired API routes 404, logout. |
+| Accounts and sessions (`quality-admin.spec`) | 2 | Creating, suspending and protecting accounts; sessions revoked by a password change, role downgrade or suspension. |
+| Shared interface and builder (`ui.spec`, `template-worksheet.spec`, `configuration-recovery.spec`) | 9 | Persistent themes, real charts, table filters, responsive navigation, the visual builder, worksheet headings, rejected template and report configuration recovered, stale report-source responses ignored. |
+| Paper worksheets and entry (`egg-worksheet.spec`, `spreadsheet-entry.spec`, `document-fullscreen.spec`) | 17 | Source sheets drawn, typed, pasted, saved and printed on their own paper; mobile fit for four forms; spreadsheet ranges entered atomically; fullscreen, touch zoom and pan. |
+| Draft recovery (`autosave.spec`) | 8 | Rejected saves, uncertain automatic and manual saves across reload, newer local edits, older receipts, cross-record guards, unavailable storage, stale-token Save and Submit. |
 
-### Verification history
+### Form coverage audit
 
-- [First redesign run 46823388290](https://github.com/curib123/ppms/actions/runs/46823388290), commit `02b6ab57ee0fe63a80966da02d6dba70fb3e854b`: PHP/MySQL passed; 3/5 browser tests passed. The submit handler confirmed the action but sent no POST because it re-entered a canceled submit event. The handler was repaired and both affected scenarios subsequently passed.
-- [Follow-up run 46825070022](https://github.com/curib123/ppms/actions/runs/46825070022), commit `19f8512d5cff5cf70b615e795057ab193e36c3df`: backend/report/backup checks passed; 6/7 browser tests passed. Shield's registrar replaced the application's session-filter alias. The application now uses its own `ppm-session` alias; the unchanged revocation regression passed in the verified run above.
-- [Earlier hardening run 46819368593](https://github.com/curib123/ppms/actions/runs/46819368593), runtime commit `f092e94a986d43b3f038856b40d8f12cbec6cb30`: historical PHP/MySQL and two-browser-test acceptance.
+The brief asks to confirm that production forms capture what the removed modules handled, and to report what is missing instead of silently losing it.
 
-Automated acceptance proves the exercised software behavior. Manufacturing configuration, realistic plant workloads, intended infrastructure and operator/QA sign-off have their own evidence requirements below.
+| What the removed modules handled | Where it lives now | Gap |
+| --- | --- | --- |
+| Lot code, material, quantity, expiry, supplier code | Output rows of a mapped production form | None for mapped forms. **The 26 seeded source forms ship as drafts with no material mappings**, so until a document controller verifies and publishes a mapping they record data but create no lots. |
+| Which lots a step consumed | Input rows (lot reference and quantity) of a mapped form | Same as above. |
+| Quality status, release | Availability and inspection status in Quality assurance | None. |
+| Storage location | Optional location field in a mapping; `MAIN` by default | **Transfers between locations are no longer recorded.** Historical transfers remain in reports. |
+| Wastage and rejects | About 30 source-form fields (Wastage, Rejected, Damaged and similar) hold them as record data | **They do not reduce a lot's balance** unless a process mapping consumes the quantity; the balance report shows wastage only for history. |
+| Manual stock adjustments and counts | Nothing, by design | **A physical-count difference cannot be recorded.** Correct the record by amendment or reversal. |
+| Reservations | Nothing | No new reservations. Existing ones still reduce what can be consumed. |
+| Customers and shipments | A few source forms hold customer and delivery text ("RIC customer", "WIC customer", "Delivery date", "Delivered") | **No structured link from lot to customer**, so there is no customer-level recall scope. |
+| Recall investigation | Forward genealogy plus a QA hold with cascade, and corrective actions | No recall case file and no customer notification. The earlier cases remain in the database. |
 
-## Implemented capability inventory
+If the plant needs customer-level recall scope, it needs a form that records which lots each customer received. Adding that is a configuration and mapping decision, not something to restore as a module.
 
-- Shared light/dark interface, black/white/red design, Chart.js dashboards, server-side searchable tables and reference selectors.
-- Visual template/process builder; **26 draft source templates, 46 tables, 522 header/table fields and 38 calculations** drawn as 49 source sheets; grouped layouts, defaults, conditions and safe server-side calculations. The verification runs above predate the source sheets.
-- Immediate official posting after validation, optional review, exact decimal stock/genealogy, controlled amendments and compensating reversals.
-- Versioned QA specifications, inspections, corrective actions, controlled reviewer roles, account/department maintenance and master-data archiving.
-- Location stock, reservations, multi-line dispatch, recall history/holds, device registration/revocation, scoped pull/push synchronization and conflict tracking.
-- PR-003 monthly mapping and exports; inventory/yield/quality/review operational reports and backup/restore tooling added for the follow-up.
+### Known gaps and decisions
 
-These capabilities are implemented and verified as recorded above. Flutter and production deployment are outside the delivered scope.
+- **`pending` no longer means quarantined.** Under the earlier release a new lot with the `pending` policy could not be used until QA released it; it is now available. Mappings that relied on that must use the explicit `held` policy. Plant QA needs to choose which materials, if any, start held.
+- **Seeded forms create no lots** until their mappings are verified (above). This is unchanged from the earlier release but matters more now that nothing else creates lots.
+- **Retained, unused structures.** The stock ledger, balances by location, reservations, shipments, recall tables, customers and storage locations stay in the schema for history and reconciliation. Nothing writes new shipments, recalls or manual movements. Removing them would be destructive and needs a retention decision.
+- **No API aliases** for the retired routes; clients must move to `lots` and `quality/lots/{id}/status`.
+- **Phones.** Wide tables scroll horizontally inside their panel at phone widths instead of collapsing into cards.
+- **Not re-run in this pass:** the encrypted backup and isolated restore drill (it needs `age` and the CI database), GitHub Actions, realistic plant volumes and printers. The restore check still compares location and global balances, which the retained tables keep valid.
+
+### Browser scenarios replaced by this pass
+
+The earlier dispatch/recall, stock and inventory scenarios were removed with their modules. Their intent is now covered by: lots, balances and genealogy from records and a reversal (`operations.spec`); retired pages and routes answering 404 (`workflow.spec`); and QA specifications, optional inspection, holds, rejections, cascades, corrective actions, personnel scoping and responsive layout (`quality.spec`).
+
+## Earlier verified history (previous architecture)
+
+These runs verified the release before the simplification. They exercised stock operations, dispatch and recall, which no longer exist; the posting, review, amendment, password, synchronization, draft-recovery and backup behaviour they proved is covered again by the final run above, except the backup drill.
+
+| Date | Runtime commit | CI run | Browser scenarios | Main additions |
+| --- | --- | --- | --- | --- |
+| December 3, second re-audit | [`4c88bd0`](https://github.com/curib123/ppms/commit/4c88bd03a6c10fb71f2fe7043f7c99ad3178c7fc) | [47026605993](https://github.com/curib123/ppms/actions/runs/47026605993) | 19 of 19 | Complete amendment history, password byte limits, report source ordering, draft recovery across reloads, rejected configuration recovery, personnel reference invalidations ([PR #6](https://github.com/curib123/ppms/pull/6)). |
+| December 3, audit | [`f43d262`](https://github.com/curib123/ppms/commit/f43d2623814f9a7abc8743d5c2af6ed7eb05ffd1) | [47018572008](https://github.com/curib123/ppms/actions/runs/47018572008) | 10 of 10 | Live recall containment, version-bound review decisions, restricted inventory invalidations, autosave recovery ([PR #5](https://github.com/curib123/ppms/pull/5)). |
+| Earlier | [`dfa9eea`](https://github.com/curib123/ppms/commit/dfa9eea764768a405563bf99a733ad3e9a036761) | [46826054578](https://github.com/curib123/ppms/actions/runs/46826054578) | 7 of 7 | First complete verified implementation: production, visual builder, themes, QA/admin, session revocation, API tokens ([PR #4](https://github.com/curib123/ppms/pull/4)). |
+
+Those runs also covered the encrypted backup and isolated restore (matching record counts, reconciled balances) and the concurrent-consumption race. Their intermediate failures, all fixed before the runs above, were a re-entered submit event, a session-filter alias replaced by Shield, a fixed test date that crossed midnight in Manila, and a clock-pause margin in an autosave test. The review migration still preserves historical actions with a nullable `record_version`; unknown historical approvals do not satisfy the current-version queue.
 
 ## Source and manufacturing decisions
 
@@ -104,15 +128,18 @@ These capabilities are implemented and verified as recorded above. Flutter and p
 
 ## Remaining plant/deployment acceptance
 
-- [ ] Verify and publish each form's required fields, units, conversion factors, lot codes, expiry rules, input/output allocation and material release policy. Seeded forms remain drafts with no automatic stock mappings.
-- [ ] Resolve the source decisions above and publish authorized material specifications and inspection criteria.
+- [ ] Run the repository's GitHub Actions verification on this change and keep the result with this log.
+- [ ] Verify and publish each form's required fields, units, conversion factors, lot codes, expiry rules and input/output material mappings. Seeded forms remain drafts that create no lots.
+- [ ] Decide, with plant QA, which materials (if any) must start on hold, which need specifications, and what the corrective-action target dates should be. Inspection is optional; nothing here makes it compulsory.
+- [ ] Decide how customer-level recall scope will be captured, if the plant needs it (see the form coverage audit).
+- [ ] Resolve the source decisions above and publish authorized material specifications and inspection criteria for the materials that will be inspected.
 - [ ] Confirm PR-003 source-version/field mappings with production personnel; treat unconfigured or unobserved metrics as blank, not zero.
 - [ ] Validate material-specific yield and any labor-productivity definition; quantities of unlike materials/units cannot be combined into an invented percentage.
-- [ ] Confirm real department/role assignments and operator access; optional review remains separate from official posting and material QA release.
-- [ ] Have plant operators and QA review the configured source forms and reports on their actual devices and printers; retain their acceptance record.
+- [ ] Confirm real department/role assignments and operator access; optional review remains separate from official posting and from quality assurance.
+- [ ] Have plant operators and QA review the configured forms, reports and the Quality assurance page on their actual devices and printers; retain their acceptance record.
 - [ ] Measure realistic plant volume/concurrency, graph depth and response times in the intended hosting environment; complete deployment/security configuration review.
 - [ ] Complete an encrypted backup and restore drill using the intended infrastructure, keys, retention and recovery objectives.
-- [ ] Pilot receiving through dispatch and record a mock recall with operators and QA; obtain documented plant acceptance.
+- [ ] Pilot production-to-traceability with operators and QA, and record a mock trace-and-hold exercise (trace a lot forward, hold it with its downstream lots, release it); obtain documented plant acceptance.
 - [ ] Deploy only through an explicitly authorized release process. No production deployment has been performed in this work.
 
 Keep production data and private source documents out of Git and disposable test databases. Passing software tests, merging a branch and approving manufacturing configuration are separate evidence records.

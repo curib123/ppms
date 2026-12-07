@@ -1,13 +1,11 @@
 <?php
 namespace App\Controllers\Api\V1;
 use App\Controllers\BaseController;
-use App\Modules\Core\{Forbidden,Conflict,Access,Values};
+use App\Modules\Core\{Forbidden,Conflict};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
 use App\Modules\Traceability\TraceService;
 use App\Modules\Reporting\QueryService;
-use App\Modules\Inventory\InventoryService;
-use App\Modules\Distribution\DistributionService;
 use DomainException;
 use Throwable;
 
@@ -42,14 +40,8 @@ final class Ppm extends BaseController
     public function lots(){return $this->run(fn($u,$db)=>(new QueryService($db))->grid($u,'lots',$this->request->getGet()));}
     public function search(){return $this->run(fn($u,$db)=>(new TraceService($db))->search($u,(string)$this->request->getGet('code')));}
     public function trace($id,$direction){return $this->run(fn($u,$db)=>(new TraceService($db))->page($u,$id,$direction,(int)($this->request->getGet('limit')??100),$this->request->getGet('cursor')));}
-    public function quality($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->quality($u,$id,$this->body());return ['updated'=>true];});}
     public function review($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,$this->body());return ['record_status'=>'submitted'];});}
     public function report(){return $this->run(fn($u,$db)=>(new QueryService($db))->reports($u,(string)$this->request->getGet('from'),(string)$this->request->getGet('to')));}
-    public function stockOperation(){return $this->run(fn($u,$db)=>(new InventoryService($db))->operation($u,$this->body()));}
-    public function stockReconcile(){return $this->run(fn($u,$db)=>(new InventoryService($db))->reconcile($u));}
-    public function dispatch(){return $this->run(fn($u,$db)=>(new DistributionService($db))->dispatch($u,$this->body()));}
-    public function recall(){return $this->run(fn($u,$db)=>(new DistributionService($db))->recall($u,$this->body()));}
-    public function recallDetails($id){return $this->run(fn($u,$db)=>(new DistributionService($db))->details($u,$id));}
     public function push(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->push($u,$this->body()));}
     public function pull(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->pull($u,$this->request->getGet()));}
     public function registerDevice(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->register($u,$this->body()));}
@@ -58,13 +50,8 @@ final class Ppm extends BaseController
     public function conflicts(){return $this->run(fn($u,$db)=>(new \App\Modules\Synchronization\SyncService($db))->conflicts($u));}
     public function resolveConflict($id){return $this->run(function($u,$db)use($id){(new \App\Modules\Synchronization\SyncService($db))->resolve($u,(int)$id,$this->body());return ['resolved'=>true];});}
     public function lookup($kind){return $this->run(fn($u,$db)=>(new QueryService($db))->lookup($u,$kind,$this->request->getGet()));}
-    public function lot($id){return $this->run(function($u,$db)use($id){
-        Access::require($u,'ppm.read');$lot=(new InventoryService($db))->lot(Values::uuid($id));
-        $lot['locations']=$db->table('location_balances b')->select('b.location_id,s.name,b.quantity')->join('storage_locations s','s.id=b.location_id')->where('b.lot_id',$id)->get()->getResultArray();
-        return $lot;
-    });}
+    public function lot($id){return $this->run(fn($u,$db)=>(new QueryService($db))->lot($u,$id));}
     public function pendingReviews(){return $this->run(fn($u,$db)=>(new QueryService($db))->reviews($u,$this->request->getGet()));}
     public function reviewApprove($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,['action'=>'approved']+$this->body());return ['record_status'=>'submitted'];});}
     public function reviewReject($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,['action'=>'correction_requested']+$this->body());return ['record_status'=>'submitted'];});}
-    public function recallAction($id){return $this->run(fn($u,$db)=>(new DistributionService($db))->followup($u,$id,$this->body()));}
 }

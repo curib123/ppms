@@ -81,10 +81,14 @@ final class SyncService
                 if($resource!==null){
                     $changes[]=['sequence'=>$after,'resource'=>$resource[0],'id'=>$resource[1],'action'=>$event['action'],'changed_at'=>$event['created_at']];
                 }
-                // Every authorized reader can refetch plant inventory, even when the
-                // source record, shipment or recall is outside that reader's scope.
-                // Invalidate lots independently without exposing the source details.
-                if(in_array($event['action'],['record.submit','record.reverse','recall.hold_stock','shipment.post'],true))$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
+                // Every authorized reader can refetch the plant's lots, even when the source record is
+                // outside that reader's scope. Invalidate lots independently without exposing the source
+                // details. Dispatch and recall events from earlier releases stay in the audit log, so they
+                // still invalidate lots for devices that have not synchronized since.
+                $refreshLots=in_array($event['action'],['record.submit','record.reverse'],true)||in_array(explode('.',$event['action'])[0],['shipment','recall'],true);
+                // A cascading QA hold also changes lots other than the one the event names.
+                if(!$refreshLots&&str_starts_with($event['action'],'quality.')&&$event['payload']!==null&&!empty(Values::decode($event['payload'])['cascaded']))$refreshLots=true;
+                if($refreshLots)$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
                 // Personnel are part of shared reference data. Account payloads,
                 // identities and reasons remain private to account administration.
                 if(in_array($event['action'],['account.create','account.update','account.provision'],true))$changes[]=['sequence'=>$after,'resource'=>'master-data','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
@@ -109,14 +113,15 @@ final class SyncService
             return $user->can('ppm.qa')?['quality',$target]:null;
         }
         if($prefix==='corrective_action'){
+            // An action may be linked to a record or an inspection only, so the lot can be absent.
             $action=$this->db->table('corrective_actions')->select('lot_id')->where('id',$target)->get()->getRowArray();
-            return $action?['lots',$action['lot_id']]:null;
+            if(!$action)return null;
+            return $action['lot_id']!==null?['lots',$action['lot_id']]:($user->can('ppm.qa')?['quality',$target]:null);
         }
+        // Manual stock operations were retired; their earlier events still point at a lot.
         if($prefix==='stock')return ['lots',$target];
         if(in_array($prefix,['master','location'],true))return ['master-data',$target];
         if($prefix==='report')return ['reports',$target];
-        if($prefix==='shipment'&&$user->can('ppm.dispatch'))return ['shipments',$target];
-        if($prefix==='recall'&&$user->can('ppm.recall'))return ['recalls',$target];
         if(in_array($prefix,['specification','inspection','corrective'],true)&&$user->can('ppm.qa'))return ['quality',$target];
         return null;
     }

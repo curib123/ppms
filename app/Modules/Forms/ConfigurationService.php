@@ -11,9 +11,11 @@ final class ConfigurationService
     public function master(object $user,string $type,array $data): int
     {
         Access::require($user,'ppm.configure');
-        if(!in_array($type,['materials','suppliers','equipment','departments','customers'],true)) throw new DomainException('Invalid master-data type.');
+        if(!in_array($type,['materials','suppliers','equipment','departments','customers','storage_locations'],true)) throw new DomainException('Invalid master-data type.');
         $row=['code'=>Values::text($data['code']??null,50),'name'=>Values::text($data['name']??null)];
-        if($type==='materials'){$row['unit']=Values::text($data['unit']??null,24);$row['dispatchable']=!empty($data['dispatchable']);}
+        if($type==='materials')$row['unit']=Values::text($data['unit']??null,24);
+        // Storage locations belong to the single plant and are referenced by form fields.
+        if($type==='storage_locations')$row['plant_id']=1;
         return Transaction::run($this->db,function()use($row,$type,$user){
             Transaction::graphLock($this->db);
             if($this->db->table($type)->where('code',$row['code'])->countAllResults())throw new Conflict('Code already exists.');
@@ -129,7 +131,9 @@ final class ConfigurationService
                         if(!in_array($format,['Ymd','ymd','Ym','none'],true)||$digits<3||$digits>8)throw new DomainException('Invalid production code date or sequence length.');
                         $row['code_rule']=['prefix'=>$prefix,'date_format'=>$format,'digits'=>$digits];
                     }
-                    if(!in_array($row['release_policy'],['pending','released'],true))throw new DomainException('Invalid release policy.');
+                    // pending and released both leave the new lot available (inspection stays optional); held
+                    // is the explicit plant requirement that QA must release a lot before it is used.
+                    if(!in_array($row['release_policy'],['pending','released','held'],true))throw new DomainException('Invalid release policy.');
                     foreach(['supplier_field'=>'supplier_reference','expiry_field'=>'date','supplier_code_field'=>'text'] as $field=>$type){
                         $v=$m[$field]??'';
                         if(!is_string($v)||($v!==''&&($columns[$v]??null)!==$type))throw new DomainException('Invalid output reference mapping.');

@@ -5,15 +5,15 @@ use CodeIgniter\CLI\CLI;
 use App\Modules\Core\{Values,Conflict};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
+use App\Modules\Quality\QualityService;
 use App\Modules\Traceability\TraceService;
 use App\Modules\Inventory\InventoryService;
-use App\Modules\Distribution\DistributionService;
 
 final class Smoke extends BaseCommand
 {
     protected $group='PPMS';
     protected $name='ppm:smoke';
-    protected $description='Run production, graph and inventory integration checks on a disposable MySQL test database.';
+    protected $description='Run production, genealogy, hold-enforcement and balance integration checks on a disposable MySQL test database.';
     private function check(bool $ok,string $message):void{if(!$ok)throw new \RuntimeException($message);}
     public function run(array $params)
     {
@@ -29,21 +29,23 @@ final class Smoke extends BaseCommand
             public function isBanned():bool{return false;}
         };
         try{
-            $config=new ConfigurationService($db);$records=new RecordService($db);$quality=new FollowupService($db);$trace=new TraceService($db);
+            $config=new ConfigurationService($db);$records=new RecordService($db);$followup=new FollowupService($db);$quality=new QualityService($db);$trace=new TraceService($db);
             $prefix='smoke_'.bin2hex(random_bytes(4));
             $dept=$config->master($actor,'departments',['code'=>$prefix,'name'=>'Test department']);
             $raw=$config->master($actor,'materials',['code'=>$prefix.'_raw','name'=>'Test raw','unit'=>'kg']);
             $mid=$config->master($actor,'materials',['code'=>$prefix.'_mid','name'=>'Test intermediate','unit'=>'kg']);
-            $finished=$config->master($actor,'materials',['code'=>$prefix.'_finished','name'=>'Test finished','unit'=>'kg','dispatchable'=>true]);
+            $finished=$config->master($actor,'materials',['code'=>$prefix.'_finished','name'=>'Test finished','unit'=>'kg']);
             $qty=['key'=>'qty','label'=>'Quantity','type'=>'decimal','required'=>true];
             $code=['key'=>'code','label'=>'Lot code','type'=>'text','required'=>true];
             $lot=['key'=>'source','label'=>'Source lot','type'=>'lot_reference','required'=>true];
             $publish=function(string $key,array $columns,array $process,bool $review=false)use($config,$actor,$prefix,$dept){
                 return $config->publish($actor,['template_key'=>$prefix.'_'.$key,'document_number'=>'TEST','title'=>'Test '.$key,'department_id'=>$dept,'schema'=>['header'=>[['key'=>'remarks','label'=>'Remarks','type'=>'text']],'columns'=>$columns,'summary'=>[['key'=>'total','label'=>'Total','op'=>'SUM','column'=>'qty']]],'process'=>$process,'review_enabled'=>$review]);
             };
-            $receipt=$publish('receipt',[$qty,$code],['outputs'=>[['material_id'=>$raw,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]]);
+            // Receipt lots are never inspected and never need to be; the transform keeps the legacy "released" policy.
+            $receipt=$publish('receipt',[$qty,$code],['outputs'=>[['material_id'=>$raw,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]);
             $transform=$publish('transform',[$lot,$qty,$code],['inputs'=>[['material_id'=>$raw,'lot_field'=>'source','quantity_field'=>'qty']],'outputs'=>[['material_id'=>$mid,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]],true);
             $finish=$publish('finish',[$lot,$qty,$code],['inputs'=>[['material_id'=>$mid,'lot_field'=>'source','quantity_field'=>'qty']],'outputs'=>[['material_id'=>$finished,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]);
+            $useFinished=$publish('usefinished',[$lot,$qty],['inputs'=>[['material_id'=>$finished,'lot_field'=>'source','quantity_field'=>'qty']]]);
             $create=function(int $tid,array $rows)use($records,$actor){
                 $payload=['id'=>Values::uuid(),'operation_id'=>Values::uuid(),'form_version_id'=>$tid,'production_date'=>'2026-12-02','header'=>[],'rows'=>$rows];
                 $draft=$records->saveDraft($actor,$payload);
@@ -58,17 +60,20 @@ final class Smoke extends BaseCommand
             };
             $lotId=fn($code)=>$db->table('material_lots')->where('code',$code)->get()->getRowArray()['id'];
             $balance=fn($id)=>$db->table('inventory_balances')->where('lot_id',$id)->get()->getRowArray()['quantity'];
+            $status=fn($id)=>$db->table('material_lots')->where('id',$id)->get()->getRowArray()['quality_status'];
             $a=$submit($create($receipt,[['qty'=>'10.5','code'=>$prefix.'A']]));
             $root=$lotId($prefix.'A');
+            // Submission alone makes the lot available. Nobody inspected it, and the next record may use it.
+            $this->check($status($root)==='pending'&&$db->table('quality_inspections')->where('lot_id',$root)->countAllResults()===0,'The receipt lot should be uninspected and available.');
             $b=$submit($create($transform,[['source'=>$root,'qty'=>'3.25','code'=>$prefix.'B'],['source'=>$root,'qty'=>'2.25','code'=>$prefix.'C']]));
             $bLot=$lotId($prefix.'B');$cLot=$lotId($prefix.'C');
             $this->check(bccomp($balance($root),'5',6)===0,'Balance not reconciled.');
             $this->check($db->table('review_actions')->where('record_id',$b['id'])->countAllResults()===0,'Unexpected required review.');
-            $quality->review($actor,$b['id'],['version'=>$b['version'],'action'=>'checked','position'=>'Test supervisor','remarks'=>'Optional follow-up']);
+            $followup->review($actor,$b['id'],['version'=>$b['version'],'action'=>'checked','position'=>'Test supervisor','remarks'=>'Optional follow-up']);
             $this->check($records->get($actor,$b['id'])['status']==='submitted','Review mutated submission status.');
             $c=$submit($create($finish,[['source'=>$bLot,'qty'=>'1','code'=>$prefix.'D']]));
             $dLot=$lotId($prefix.'D');
-            $this->check($db->table('material_lots')->where('id',$dLot)->get()->getRowArray()['quality_status']==='pending','Release policy ignored.');
+            $this->check($status($dLot)==='pending'&&QualityService::availability(['quality_status'=>$status($dLot)])==='available','Release policy ignored.');
             $bad=$create($transform,[['source'=>$root,'qty'=>'4','code'=>$prefix.'ROLLBACK1'],['source'=>$root,'qty'=>'4','code'=>$prefix.'ROLLBACK2']]);
             try{$submit($bad);throw new \RuntimeException('Insufficient stock was accepted.');}catch(Conflict){}
             $this->check(bccomp($balance($root),'5',6)===0,'Failed submission deducted stock.');
@@ -84,27 +89,20 @@ final class Smoke extends BaseCommand
             $this->check(count($allNodes)===4&&count($allEdges)===3&&isset($allNodes[$cLot],$allNodes[$dLot]),'Forward traversal incorrect.');
             $back=$trace->page($actor,$dLot,'backward',100);
             $this->check(count($back['nodes'])===3&&count($back['edges'])===2,'Backward traversal incorrect.');
+            $this->check($back['nodes'][0]['availability']==='available'&&$back['nodes'][0]['inspection_status']==='not_inspected','Trace nodes must show availability and an honest inspection status.');
             $cursor=$trace->page($actor,$root,'forward',1)['next_cursor'];
-            $quality->quality($actor,$dLot,['status'=>'held','reason'=>'Integration check']);
+            $quality->setStatus($actor,$dLot,['status'=>'held','reason'=>'Integration check']);
             try{$trace->page($actor,$root,'forward',1,$cursor);throw new \RuntimeException('Stale traversal accepted.');}catch(Conflict){}
             $this->check($trace->audit($actor)['acyclic'],'Graph integrity failed.');
-            $stock=new InventoryService($db);$distribution=new DistributionService($db);
-            $destination=$stock->createLocation($actor,['code'=>$prefix.'_store','name'=>'Test warehouse']);
-            $transfer=['operation_id'=>Values::uuid(),'kind'=>'transfer','lot_id'=>$root,'location_id'=>1,'target_location_id'=>$destination,'quantity'=>'2','reason'=>'Test transfer'];
-            $moved=$stock->operation($actor,$transfer);
-            $this->check($stock->operation($actor,$transfer)===$moved&&bccomp($balance($root),'5',6)===0,'Transfer duplicated or changed global balance.');
-            $reserve=['operation_id'=>Values::uuid(),'kind'=>'reserve','lot_id'=>$root,'location_id'=>$destination,'quantity'=>'1.5','reason'=>'Test reservation'];
-            $stock->operation($actor,$reserve);
-            try{$stock->operation($actor,['operation_id'=>Values::uuid(),'kind'=>'transfer','lot_id'=>$root,'location_id'=>$destination,'target_location_id'=>1,'quantity'=>'1','reason'=>'Reserved stock test']);throw new \RuntimeException('Reserved stock was consumed.');}catch(Conflict){}
-            $stock->operation($actor,['operation_id'=>Values::uuid(),'kind'=>'release_reservation','reservation_id'=>$reserve['operation_id'],'lot_id'=>$root,'location_id'=>$destination,'reason'=>'Release test']);
-            $quality->quality($actor,$dLot,['status'=>'released','reason'=>'Test release']);
-            $customer=$config->master($actor,'customers',['code'=>$prefix.'_customer','name'=>'Test customer']);
-            $shipment=['operation_id'=>Values::uuid(),'reference'=>$prefix.'_shipment','customer_id'=>$customer,'shipped_on'=>'2026-12-02','items'=>[['lot_id'=>$dLot,'location_id'=>1,'quantity'=>'0.5']]];
-            $posted=$distribution->dispatch($actor,$shipment);
-            $this->check($distribution->dispatch($actor,$shipment)===$posted&&bccomp($balance($dLot),'0.5',6)===0,'Dispatch was not atomic or idempotent.');
-            $case=$distribution->recall($actor,['operation_id'=>Values::uuid(),'lot_id'=>$root,'reason'=>'Mock recall']);
-            $this->check($case['affected_lots']===4&&$case['shipment_lines']===1,'Recall coverage failed.');
-            $this->check($stock->reconcile($actor)['reconciled'],'Stock ledger reconciliation failed.');
+            // An explicit hold is enforced by the next production record; lifting it restores use.
+            $held=$create($useFinished,[['source'=>$dLot,'qty'=>'0.5']]);
+            try{$submit($held);throw new \RuntimeException('A held lot was consumed.');}catch(Conflict){}
+            $this->check(bccomp($balance($dLot),'1',6)===0,'A refused consumption changed the balance.');
+            $quality->setStatus($actor,$dLot,['status'=>'released','reason'=>'Test release']);
+            $submit($held);
+            $this->check(bccomp($balance($dLot),'0.5',6)===0,'Consumption after release did not reduce the balance.');
+            $stock=new InventoryService($db);
+            $this->check($stock->reconcile($actor)['reconciled'],'Material balance reconciliation failed.');
             $corrections=new CorrectionService($db);
             $amend=['version'=>$b['version'],'operation_id'=>Values::uuid(),'reason'=>'Correct monitoring note','changes'=>[['scope'=>'header','key'=>'remarks','value'=>'Corrected note']]];
             $amended=$corrections->amend($actor,$b['id'],$amend);
@@ -115,7 +113,7 @@ final class Smoke extends BaseCommand
             $unusedLot=$lotId($prefix.'UNUSED');
             $reversed=$corrections->reverse($actor,$unused['id'],['version'=>$unused['version'],'operation_id'=>Values::uuid(),'reason'=>'Duplicate test receipt']);
             $this->check($reversed['status']==='reversed'&&bccomp($balance($unusedLot),'0',6)===0&&$records->get($actor,$unused['id'])['reversed_at']!==null,'Controlled reversal failed.');
-            $this->check($stock->reconcile($actor)['reconciled'],'Ledger mismatch after reversal.');
+            $this->check($stock->reconcile($actor)['reconciled'],'Balance mismatch after reversal.');
             $reports=new \App\Modules\Reporting\SummaryReportService($db);
             $reports->publish($actor,'egg',['accepted'=>[['form_version_id'=>$receipt,'section'=>'rows','field'=>'qty','op'=>'SUM','factor'=>'1']]]);
             $report=$reports->monthly($actor,'egg','2026-12');
@@ -123,7 +121,7 @@ final class Smoke extends BaseCommand
             $xlsx=\App\Modules\Reporting\NativeExport::bytes('xlsx','Test report',['Month'=>'2026-12'],['Metric','Value'],[['Test','10.500000']]);
             $pdf=\App\Modules\Reporting\NativeExport::bytes('pdf','Test report',['Month'=>'2026-12'],['Metric','Value'],[['Test','10.500000']]);
             $this->check(str_starts_with($xlsx,'PK')&&str_starts_with($pdf,'%PDF-'),'Native report export failed.');
-            CLI::write('MySQL production, review, idempotency, rollback, graph, cursor, stock, recall, corrections and native report smoke checks passed.','green');
+            CLI::write('MySQL production, optional review, idempotency, rollback, genealogy, cursor, hold enforcement, record-derived balances, corrections and native report smoke checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $e){CLI::error($e->getMessage());CLI::error($e->getTraceAsString());return EXIT_ERROR;}
     }

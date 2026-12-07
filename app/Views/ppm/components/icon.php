@@ -6,7 +6,6 @@ $paths = [
     'inventory'=>'M3 7l9-4 9 4v13H3z M3 8h18 M8 12h8v8 M12 12v8',
     'reports'=>'M5 3h10l4 4v14H5z M15 3v5h4 M8 17v-4 M12 17v-7 M16 17v-3',
     'stock'=>'M4 7h16 M16 3l4 4-4 4 M20 17H4 M8 13l-4 4 4 4',
-    'dispatch'=>'M3 5h11v12H3z M14 9h4l3 4v4h-7 M8 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0 M20 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
     'audit'=>'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
     'forms'=>'M4 3h16v18H4z M8 7h8 M8 11h3 M8 15h3 M14 11h2 M14 15h2',
     'quality'=>'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z M8 12l3 3 5-6',

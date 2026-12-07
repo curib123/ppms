@@ -27,22 +27,4 @@ final class FollowupService
             Transaction::audit($this->db,(int)$user->id,'review.'.$action,$id,['record_version'=>$version]);
         });
     }
-    public function quality(object $user,string $lot,array $data): void
-    {
-        Access::require($user,'ppm.qa');$lot=Values::uuid($lot);
-        $status=$data['status']??'';$reason=Values::text($data['reason']??null,2000);
-        if(!in_array($status,['released','held','rejected','pending'],true))throw new DomainException('Invalid quality status.');
-        Transaction::run($this->db,function()use($user,$lot,$status,$reason){
-            Transaction::graphLock($this->db);
-            $old=$this->db->query('SELECT quality_status,expires_on,retired_at FROM material_lots WHERE id=? AND plant_id=1 FOR UPDATE',[$lot])->getRowArray();
-            if(!$old)throw new DomainException('Lot not found.');
-            if($old['retired_at']!==null)throw new DomainException('Retired lots cannot be released or reclassified.');
-            if($status==='released'&&$old['expires_on']!==null&&$old['expires_on']<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'))throw new DomainException('Expired material cannot be released.');
-            if($status==='released')(new \App\Modules\Quality\QualityService($this->db))->assertReleaseAllowed($lot);
-            $this->db->table('material_lots')->where('id',$lot)->update(['quality_status'=>$status]);
-            $this->db->table('quality_checks')->insert(['lot_id'=>$lot,'user_id'=>$user->id,'previous_status'=>$old['quality_status'],'new_status'=>$status,'reason'=>$reason]);
-            $this->db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');
-            Transaction::audit($this->db,(int)$user->id,'quality.'.$status,$lot,['reason'=>$reason]);
-        });
-    }
 }

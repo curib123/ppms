@@ -187,7 +187,7 @@ final class AdministrationService
             if ((int)$old['version']!==$version) throw new Conflict('This master record changed. Reload before saving.');
             if ($type==='storage_locations' && !$enabled) {
                 if ($id===1) throw new Conflict('The default storage location must remain active.');
-                if ($this->db->table('location_balances')->where('location_id',$id)->where('quantity >',0)->countAllResults()) throw new Conflict('Transfer all stock before archiving this location.');
+                if ($this->db->table('location_balances')->where('location_id',$id)->where('quantity >',0)->countAllResults()) throw new Conflict('Material is still recorded at this location, so it cannot be archived.');
             }
             if ($type==='departments' && !$enabled && $this->db->table('department_members')->where('department_id',$id)->countAllResults()) throw new Conflict('Reassign the department’s personnel before archiving it.');
             if ($type==='departments' && !$enabled && $this->db->table('form_templates t')->join('form_versions v','v.template_id=t.id')->where(['t.department_id'=>$id,'v.status'=>'published'])->countAllResults()) throw new Conflict('Archive the department’s published form revisions before archiving it.');
@@ -195,7 +195,6 @@ final class AdministrationService
             if ($type==='materials') {
                 // Codes and stock units are identities: correcting them must never reinterpret historical quantities.
                 if (isset($data['unit']) && $data['unit']!==$old['unit']) throw new Conflict('A material stock unit is immutable. Create a new material for a different unit.');
-                $update['dispatchable']=!empty($data['dispatchable']);
             }
             $this->db->table($type)->where('id',$id)->update($update);
             Transaction::audit($this->db,(int)$actor->id,'master.update',"$type:$id",['before'=>array_intersect_key($old,$update),'after'=>$update,'reason'=>$reason]);

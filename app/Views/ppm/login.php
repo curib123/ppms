@@ -13,10 +13,10 @@
 <main class="login-layout">
     <section class="login-intro">
         <p class="login-headline">Connected production.<br>Confident decisions.</p>
-        <p class="login-description">Keep production records, inventory, quality checks, and material history together in one shared workspace.</p>
+        <p class="login-description">Keep production records, material lots, optional quality checks, and traceability together in one shared workspace.</p>
         <div class="login-feature"><?= view('ppm/components/icon', ['name' => 'production']) ?><span>Simple production capture</span></div>
-        <div class="login-feature"><?= view('ppm/components/icon', ['name' => 'trace']) ?><span>Traceable from source to dispatch</span></div>
-        <div class="login-feature"><?= view('ppm/components/icon', ['name' => 'quality']) ?><span>Clear, accountable quality control</span></div>
+        <div class="login-feature"><?= view('ppm/components/icon', ['name' => 'trace']) ?><span>Traceable from source material to finished lot</span></div>
+        <div class="login-feature"><?= view('ppm/components/icon', ['name' => 'quality']) ?><span>Clear, accountable quality assurance</span></div>
     </section>
     <section class="login-card" aria-labelledby="login-title">
         <div class="login-card-brand">

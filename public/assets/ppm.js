@@ -9,7 +9,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (className) e.className = className;
         return e;
     };
-
+    // Display names for lot states. "Available" covers lots nobody has held; QA inspection is optional.
+    const AVAILABILITY={available:'Available',held:'On hold',rejected:'Rejected'};
+    const INSPECTION={not_inspected:'Not inspected',pending:'Inspection pending',passed:'Passed',failed:'Failed'};
+    const plain=value=>value===null||value===undefined||value===''?'—':String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1');
 
     // DataTables is for management grids, not editable production documents.
     if (typeof DataTable !== 'undefined') {
@@ -26,30 +29,40 @@ document.addEventListener('DOMContentLoaded', () => {
             ]
         });
         if ($('lots-grid')) {
+            // Lots are browsed here, next to the genealogy. Availability is what production honours;
+            // the inspection result is optional QA information and "not inspected" is never a pass.
             const table=$('lots-grid');
+            const text=(value,className)=>create('span',value,className).outerHTML;
+            const stamp=(value,labels)=>create('span',labels[value]||String(value||'—').replaceAll('_',' '),'status-badge status-'+String(value||'').replace(/[^a-z0-9_-]/gi,'')).outerHTML;
             PPMS.table(table,{
-                processing:true,serverSide:true,ajax:url('grid/lots'),pageLength:25,
+                processing:true,serverSide:true,ajax:url('grid/lots'),pageLength:25,order:[[0,'asc']],
                 columns:[
-                    {data:'code',render:safe},{data:'material',render:safe},{data:'quantity',render:safe},
-                    {data:'unit',render:safe},{data:'quality_status',render:(value,type)=>type==='display'?PPMS.badge(value):value},{data:'expires_on',defaultContent:'—',render:safe},
+                    {data:'code',render:(value,type,row)=>{
+                        if(type!=='display')return value;
+                        const box=create('div');box.append(create('strong',value));
+                        if(row.supplier_code)box.append(create('span','Supplier code '+row.supplier_code,'cell-secondary'));
+                        return box.outerHTML;
+                    }},
+                    {data:'material',render:safe},
+                    {data:'document_number',render:(value,type,row)=>{
+                        if(type!=='display')return value;
+                        if(!row.record_id)return text('—','text-secondary');
+                        const a=create('a',(value||'Production record')+(row.production_date?' · '+row.production_date:''));a.href=url('production/record/'+encodeURIComponent(row.record_id));return a.outerHTML;
+                    }},
+                    {data:'quantity',render:(value,type,row)=>type==='display'?text(plain(value)+' '+row.unit):value},
+                    {data:'availability',render:(value,type)=>type==='display'?stamp(value,AVAILABILITY):value},
+                    {data:'inspection_status',render:(value,type)=>type==='display'?stamp(value,INSPECTION):value},
+                    {data:'expires_on',render:(value,type)=>type==='display'?text(value||'—'):value},
                     {data:'id',orderable:false,searchable:false,render:(id,type)=>{
                         if(type!=='display')return id;
-                        const div=create('div',undefined,'d-flex gap-2');
+                        const div=create('div',undefined,'d-flex flex-wrap gap-2');
                         const a=create('a','Trace','btn btn-sm btn-outline-secondary');a.href=url('traceability')+'?root='+encodeURIComponent(id);div.append(a);
                         if(table.dataset.canQuality==='1'){
-                            const b=create('button','Quality','btn btn-sm btn-outline-primary quality-action');
-                            b.type='button';b.dataset.lot=id;div.append(b);
+                            const q=create('a','Inspect','btn btn-sm btn-outline-primary');q.href=url('quality')+'?lot='+encodeURIComponent(id);div.append(q);
                         }
                         return div.outerHTML;
                     }}
                 ]
-            });
-            table.addEventListener('click',event=>{
-                const b=event.target.closest('.quality-action');
-                if(b&&$('quality-form')&&typeof bootstrap!=='undefined'){
-                    $('quality-form').action=url('inventory/quality/'+encodeURIComponent(b.dataset.lot));
-                    bootstrap.Modal.getOrCreateInstance($('quality-modal')).show();
-                }
             });
         }
         if ($('templates-grid')) PPMS.table('#templates-grid',{pageLength:25,order:[[0,'asc']]});
@@ -82,8 +95,13 @@ document.addEventListener('DOMContentLoaded', () => {
         function inspect(n){
             detail.replaceChildren();
             const title=create('strong',n.code+' — '+n.material);
-            const p=create('p','Balance: '+n.quantity+' '+n.unit+' · Quality: '+n.quality_status+' · Expires: '+(n.expires_on||'not set'),'mb-1');
-            detail.append(title,p,create('div','Lot ID: '+n.id));
+            const p=create('p','Remaining: '+plain(n.quantity)+' '+n.unit+' · '+(AVAILABILITY[n.availability]||n.availability)+' · '+(INSPECTION[n.inspection_status]||n.inspection_status)+' · Expires: '+(n.expires_on||'not set'),'mb-1');
+            detail.append(title,p);
+            if(n.record_id){
+                const a=create('a',(n.document_number||'Production record')+(n.production_date?' · '+n.production_date:''));a.href=url('production/record/'+encodeURIComponent(n.record_id));
+                const made=create('div','Made by: ');made.append(a);detail.append(made);
+            }
+            detail.append(create('div','Lot ID: '+n.id));
         }
         function reset(){
             nodes.clear();edges.clear();list.replaceChildren();relations.replaceChildren();detail.textContent='Select a node to view details.';
@@ -91,7 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if(typeof cytoscape==='function'){
                 cy=cytoscape({container:$('trace-graph'),elements:[],style:[
                     {selector:'node',style:{label:'data(label)','text-wrap':'wrap','text-max-width':120,'font-size':10,'background-color':'#b42332','color':getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(),'text-valign':'bottom','text-margin-y':6,width:32,height:32}},
-                    {selector:'node[quality = "held"], node[quality = "rejected"]',style:{'background-color':'#d95b69'}},
+                    {selector:'node[availability = "held"], node[availability = "rejected"]',style:{'background-color':'#d95b69'}},
                     {selector:'edge',style:{width:1.5,'line-color':'#94a3b8','target-arrow-color':'#94a3b8','target-arrow-shape':'triangle','curve-style':'bezier'}},
                     {selector:':selected',style:{'border-width':3,'border-color':'#172033'}}
                 ],layout:{name:'grid'}});
@@ -109,9 +127,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const elements=[];
                 for(const n of page.nodes){
                     if(nodes.has(n.id))continue;nodes.set(n.id,n);
-                    const b=create('button',n.code+' · '+n.material+' · '+n.quality_status,'btn btn-sm btn-outline-secondary');
+                    const b=create('button',n.code+' · '+n.material+' · '+(AVAILABILITY[n.availability]||n.availability)+' · '+(INSPECTION[n.inspection_status]||n.inspection_status),'btn btn-sm btn-outline-secondary');
                     b.type='button';b.addEventListener('click',()=>{inspect(n);if(cy)cy.getElementById(n.id).select();});list.append(b);
-                    elements.push({data:{id:n.id,label:n.code,quality:n.quality_status}});
+                    elements.push({data:{id:n.id,label:n.code,availability:n.availability}});
                 }
                 for(const e of page.edges){
                     if(edges.has(String(e.id)))continue;edges.set(String(e.id),e);
@@ -132,7 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
             try{
                 const matches=await json(url('traceability/search')+'?'+new URLSearchParams({code:$('trace-code').value.trim()}));
                 if(!matches.length)results.append(create('p','No matching lots.','text-secondary'));
-                for(const m of matches){const b=create('button',m.code+' · '+m.material,'btn btn-sm btn-outline-secondary me-2 mb-1');b.type='button';b.addEventListener('click',()=>{if(!busy)selectRoot(m.id,m.code);});results.append(b);}
+                for(const m of matches){const b=create('button',m.code+' · '+m.material+' · '+(AVAILABILITY[m.availability]||m.availability),'btn btn-sm btn-outline-secondary me-2 mb-1');b.type='button';b.addEventListener('click',()=>{if(!busy)selectRoot(m.id,m.code);});results.append(b);}
                 setStatus(matches.length+' matching lot(s). Select the relevant lot.');
             }catch(e){setStatus(e.message);}
         });

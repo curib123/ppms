@@ -1,7 +1,7 @@
 <?php
 namespace App\Commands;
 
-use App\Modules\Core\{Forbidden,Values};
+use App\Modules\Core\{Forbidden,Transaction,Values};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Production\{FollowupService,RecordService};
@@ -35,7 +35,7 @@ final class OperationalSmoke extends BaseCommand
             $department=$configuration->master($admin,'departments',['code'=>$prefix,'name'=>'Report test department']);
             $kg=$configuration->master($admin,'materials',['code'=>$prefix.'_kg','name'=>$prefix.' kilograms','unit'=>'kg']);
             $pcs=$configuration->master($admin,'materials',['code'=>$prefix.'_pcs','name'=>$prefix.' pieces','unit'=>'pcs']);
-            $location=$stock->createLocation($admin,['code'=>$prefix,'name'=>'Report transfer location']);
+            $location=$configuration->master($admin,'storage_locations',['code'=>$prefix,'name'=>'Report transfer location']);
             $quantity=['key'=>'qty','label'=>'Quantity','type'=>'decimal','required'=>true];
             $code=['key'=>'code','label'=>'Code','type'=>'text','required'=>true];
             $receipt=$configuration->publish($admin,['template_key'=>$prefix.'_receipt','document_number'=>'REPORT-RECEIPT','title'=>'Operational report receipt','department_id'=>$department,
@@ -45,11 +45,18 @@ final class OperationalSmoke extends BaseCommand
             $source=$db->table('material_lots')->where('code',$prefix.'_source')->get()->getRowArray();
             $db->table('stock_ledger')->where('lot_id',$source['id'])->update(['created_at'=>'2026-12-01 15:59:59']);
 
-            $transfer=Values::uuid();$stock->operation($admin,['operation_id'=>$transfer,'kind'=>'transfer','lot_id'=>$source['id'],'location_id'=>1,'target_location_id'=>$location,'quantity'=>'2','reason'=>'Report boundary transfer']);
+            // Manual stock operations were retired, but entries made before then stay in the ledger and in
+            // the report. Recreate three such historical movements to prove they still reconcile.
+            $transfer=Values::uuid();$waste=Values::uuid();$adjust=Values::uuid();
+            Transaction::run($db,function()use($db,$stock,$admin,$source,$location,$transfer,$waste,$adjust){
+                Transaction::graphLock($db);
+                $stock->move($source['id'],1,'-2','transfer_out',(int)$admin->id,'Historical transfer',null,$transfer);
+                $stock->move($source['id'],$location,'2','transfer_in',(int)$admin->id,'Historical transfer',null,$transfer);
+                $stock->move($source['id'],1,'-0.5','wastage',(int)$admin->id,'Historical wastage',null,$waste);
+                $stock->move($source['id'],1,'0.25','adjustment',(int)$admin->id,'Historical adjustment just outside the report period',null,$adjust);
+            });
             $db->table('stock_ledger')->where('operation_id',$transfer)->update(['created_at'=>'2026-12-01 16:00:00']);
-            $waste=Values::uuid();$stock->operation($admin,['operation_id'=>$waste,'kind'=>'wastage','lot_id'=>$source['id'],'location_id'=>1,'quantity'=>'0.5','reason'=>'Report boundary wastage']);
             $db->table('stock_ledger')->where('operation_id',$waste)->update(['created_at'=>'2026-12-02 15:59:59']);
-            $adjust=Values::uuid();$stock->operation($admin,['operation_id'=>$adjust,'kind'=>'adjust_in','lot_id'=>$source['id'],'location_id'=>1,'quantity'=>'0.25','reason'=>'Adjustment just outside report period']);
             $db->table('stock_ledger')->where('operation_id',$adjust)->update(['created_at'=>'2026-12-02 16:00:00']);
 
             $transform=$configuration->publish($admin,['template_key'=>$prefix.'_transform','document_number'=>'REPORT-PROCESS','title'=>'Operational report transformation','department_id'=>$department,'review_enabled'=>true,
@@ -84,7 +91,8 @@ final class OperationalSmoke extends BaseCommand
 
             $quality=new QualityService($db);$spec=$quality->publish($admin,['material_id'=>$kg,'document_number'=>'REPORT-SPEC','document_revision'=>'001','title'=>'Report test specification','effective_on'=>'2000-01-01','description'=>'Disposable reporting criterion.',
                 'criteria'=>[['key'=>'moisture','label'=>'Moisture','type'=>'decimal','unit'=>'%','min'=>'1','max'=>'5']]]);
-            $inspection=$quality->inspect($admin,['operation_id'=>Values::uuid(),'lot_id'=>$source['id'],'specification_id'=>$spec['id'],'measurements'=>['moisture'=>'7'],'notes'=>'Report deviation evidence','disposition'=>'held']);
+            $inspection=$quality->inspect($admin,['operation_id'=>Values::uuid(),'lot_id'=>$source['id'],'specification_id'=>$spec['id'],'result'=>'passed','measurements'=>['moisture'=>'7'],'notes'=>'Report deviation evidence','disposition'=>'keep']);
+            $this->check($inspection['result']==='failed'&&$inspection['disposition']==='held','The out-of-limit report inspection did not fail and hold the lot.');
             $db->table('quality_inspections')->where('id',$inspection['id'])->update(['created_at'=>'2026-12-02 01:30:00']);
             $action=$quality->createAction($admin,['id'=>Values::uuid(),'lot_id'=>$source['id'],'inspection_id'=>$inspection['id'],'title'=>'Report corrective action','description'=>'Retain deviation and investigation evidence.','assigned_to'=>$admin->id,'due_on'=>'2026-12-03']);
             $db->table('corrective_action_history')->where('action_id',$action['id'])->update(['created_at'=>'2026-12-02 02:00:00']);
@@ -116,7 +124,7 @@ final class OperationalSmoke extends BaseCommand
             $this->check(str_starts_with($xlsx,'PK')&&str_starts_with($pdf,'%PDF'),'Native operational export failed.');
             $output=WRITEPATH.'qa';if(!is_dir($output))mkdir($output,0775,true);
             file_put_contents($output.'/operational-inventory.xlsx',$xlsx);file_put_contents($output.'/operational-inventory.pdf',$pdf);
-            CLI::write('Operational reporting smoke checks passed: Manila boundaries, exact stock reconciliation, material-safe yield, QA history, review scopes and native exports.','green');
+            CLI::write('Operational reporting smoke checks passed: Manila boundaries, exact balance reconciliation including historical movements, material-safe yield, QA history, review scopes and native exports.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;}
     }

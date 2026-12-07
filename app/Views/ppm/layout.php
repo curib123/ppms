@@ -3,11 +3,8 @@ $navigation = [
     ['path'=>'', 'label'=>'Dashboard', 'icon'=>'dashboard', 'pages'=>['dashboard']],
     ['path'=>'production', 'label'=>'Production', 'icon'=>'production', 'pages'=>['production','record']],
     ['path'=>'traceability', 'label'=>'Traceability', 'icon'=>'trace', 'pages'=>['traceability']],
-    ['path'=>'inventory', 'label'=>'Inventory & quality', 'icon'=>'inventory', 'pages'=>['inventory']],
     ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly','operational_reports']],
 ];
-if ($user->can('ppm.inventory')) $navigation[] = ['path'=>'stock','label'=>'Stock operations','icon'=>'stock','pages'=>['stock']];
-if ($user->can('ppm.dispatch') || $user->can('ppm.recall')) $navigation[] = ['path'=>'distribution','label'=>'Dispatch & recalls','icon'=>'dispatch','pages'=>['distribution','recall']];
 if ($user->can('ppm.qa') || $user->can('ppm.specify') || $user->can('ppm.corrective')) $navigation[] = ['path'=>'quality','label'=>'Quality assurance','icon'=>'quality','pages'=>['quality']];
 if ($user->can('ppm.read')) $navigation[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
 if ($user->can('ppm.review')) $navigation[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews']];
@@ -40,7 +37,7 @@ $username = (string)($user->username ?? 'Personnel');
 <script src="<?= base_url('assets/vendor/'.$asset) ?>" defer></script>
 <?php endforeach ?>
 <?php
-$scripts = array_unique(array_merge(['ui.js','ppm.js','builder.js','document.js','report-builder.js','operations.js',$page.'.js'], $pageScripts ?? []));
+$scripts = array_unique(array_merge(['ui.js','ppm.js','builder.js','document.js','report-builder.js',$page.'.js'], $pageScripts ?? []));
 foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script) && is_file(FCPATH.'assets/'.$script)):
 ?><script src="<?= base_url('assets/'.$script) ?>" defer></script><?php endif; endforeach ?>
 </head><body data-site="<?= esc(rtrim(site_url('/'),'/'),'attr') ?>" data-page="<?= esc($page,'attr') ?>">

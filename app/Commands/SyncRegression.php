@@ -2,10 +2,10 @@
 namespace App\Commands;
 
 use App\Modules\Administration\AdministrationService;
-use App\Modules\Core\{Forbidden,Values};
+use App\Modules\Core\{Forbidden,Values,Transaction};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\RecordService;
-use App\Modules\Quality\QualityService;
+use App\Modules\Inventory\LotState;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Synchronization\SyncService;
 use CodeIgniter\CLI\{BaseCommand,CLI};
@@ -15,7 +15,7 @@ final class SyncRegression extends BaseCommand
 {
     protected $group='PPMS';
     protected $name='ppm:sync-regression';
-    protected $description='Verify lot, quality and personnel synchronization without exposing restricted event details.';
+    protected $description='Verify lot and personnel synchronization without exposing restricted event details.';
 
     private function check(bool $ok,string $message): void
     {
@@ -74,7 +74,7 @@ final class SyncRegression extends BaseCommand
             if(!$users->save(new User(['username'=>$prefix.'_admin','email'=>$prefix.'_admin@example.test','password'=>$password,'active'=>1])))throw new \RuntimeException('Could not create the test administrator.');
             $admin=$users->findById($users->getInsertID());$admin->addGroup('admin');
             $configuration=new ConfigurationService($db);$administration=new AdministrationService($db);
-            $records=new RecordService($db);$quality=new QualityService($db);$queries=new QueryService($db);$sync=new SyncService($db);
+            $records=new RecordService($db);$queries=new QueryService($db);$sync=new SyncService($db);
             $departmentA=$configuration->master($admin,'departments',['code'=>$prefix.'_a','name'=>'Sync reader department']);
             $departmentB=$configuration->master($admin,'departments',['code'=>$prefix.'_b','name'=>'Sync producer department']);
             $createUser=function(string $suffix,string $role,array $departments=[])use($administration,$admin,$users,$prefix,$password){
@@ -84,9 +84,15 @@ final class SyncRegression extends BaseCommand
             $personnel=$createUser('reader','personnel',[$departmentA]);
             $producer=$createUser('producer','personnel',[$departmentB]);
             $warehouse=$createUser('warehouse','warehouse');$qa=$createUser('qa','qa');
-            $this->check($personnel->can('ppm.read') && !$personnel->can('ppm.qa'),'The personnel fixture has unexpected permissions.');
-            $this->check($warehouse->can('ppm.read') && !$warehouse->can('ppm.qa') && !$warehouse->can('ppm.submit'),'The warehouse fixture has unexpected permissions.');
-            $this->check($qa->can('ppm.qa') && $qa->can('ppm.specify'),'The quality fixture has unexpected permissions.');
+            $legacy=function(string $action,string $target,array $payload)use($db,$qa){
+                Transaction::run($db,function()use($db,$qa,$action,$target,$payload){
+                    Transaction::graphLock($db);
+                    Transaction::audit($db,(int)$qa->id,$action,$target,$payload);
+                });
+            };
+            $this->check($personnel->can('ppm.read') && $personnel->can('ppm.submit'),'The personnel fixture has unexpected permissions.');
+            $this->check($warehouse->can('ppm.read') && !$warehouse->can('ppm.submit'),'The warehouse fixture has unexpected permissions.');
+            $this->check($qa->can('ppm.review') && !$qa->can('ppm.submit'),'The quality officer fixture has unexpected permissions.');
             $material=$configuration->master($admin,'materials',['code'=>$prefix.'_product','name'=>'Sync test product','unit'=>'kg']);
             $output=$configuration->master($admin,'materials',['code'=>$prefix.'_output','name'=>'Sync transformed product','unit'=>'kg']);
             $quantity=['key'=>'qty','label'=>'Quantity','type'=>'decimal','required'=>true];
@@ -98,7 +104,7 @@ final class SyncRegression extends BaseCommand
                 'schema'=>['header'=>[],'columns'=>[$quantity,$code,['key'=>'source','label'=>'Input lot','type'=>'lot_reference','required'=>true]],'summary'=>[]],
                 'process'=>['inputs'=>[['material_id'=>$material,'quantity_field'=>'qty','lot_field'=>'source']],
                     'outputs'=>[['material_id'=>$output,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]]);
-            $today=QualityService::today();
+            $today=LotState::today();
             $post=function(int $template,array $rows)use($records,$producer,$today){
                 $draft=$records->saveDraft($producer,['id'=>Values::uuid(),'operation_id'=>Values::uuid(),'form_version_id'=>$template,'production_date'=>$today,'header'=>[],'rows'=>$rows]);
                 return $records->submit($producer,$draft['id'],['operation_id'=>Values::uuid(),'version'=>$draft['version']]);
@@ -134,39 +140,25 @@ final class SyncRegression extends BaseCommand
                 $this->check(count($lotChanges)===1&&$lotChanges[0]['id']==='*'&&$lotChanges[0]['action']==='refresh',$message.': lots were not refreshed exactly once.');
             }
 
-            // Specifications belong to quality; nobody else is told they changed.
-            $quality->publish($qa,['material_id'=>$material,'document_number'=>'PI-SYNC','document_revision'=>'001','title'=>'Private sync specification','effective_on'=>$today,'description'=>'Private specification text.','criteria'=>[['key'=>'moisture','label'=>'Moisture','type'=>'decimal','unit'=>'%','min'=>'1','max'=>'5']]]);
-            $specificationChanges=$poll('qa');
-            $this->check(count($specificationChanges)===1&&$specificationChanges[0]['resource']==='quality','The specification change was not announced to quality.');
-            $this->check($poll('personnel')===[]&&$poll('warehouse')===[],'A specification change leaked to non-quality devices.');
-
-            // An inspection is announced as a change to that lot only. Results, measurements and findings never travel with it.
-            $quality->inspect($qa,['operation_id'=>Values::uuid(),'lot_id'=>$root,'result'=>'pending','findings'=>'Private inspection findings.','notes'=>'Private inspection remarks.']);
+            // Quality events written before that module was retired stay in the audit log. A device that has
+            // not synchronized since still refreshes the lot, and the private details never travel with it.
+            $legacy('quality.inspect',Values::uuid(),['lot_id'=>$root,'findings'=>'Private inspection findings.']);
             foreach(array_keys($observers) as $name){
                 $seen=$poll($name);
-                $this->check(count($seen)===1,'An inspection was not announced exactly once to '.$name.'.');
+                $this->check(count($seen)===1,'An earlier inspection was not announced exactly once to '.$name.'.');
                 $this->lotEvent($seen[0],$root,'quality.inspect','Inspection to '.$name);
                 $this->check(!str_contains(json_encode($seen),'Private'),'Inspection details leaked through synchronization to '.$name.'.');
             }
-            $reported=$this->lot($queries,$warehouse,$root);
-            $this->check($reported['inspection_status']==='pending' && QualityService::availability($reported)==='available' && $this->lot($queries,$warehouse,$child)['inspection_status']==='not_inspected','Lot refetch did not report inspection status honestly.');
-
-            // A QA hold cascades. Every reader refreshes lots, yet the reason stays inside quality.
-            $quality->setStatus($qa,$root,['status'=>'held','reason'=>'Private QA hold reason.','cascade'=>'1']);
+            $legacy('quality.held',$root,['lot_id'=>$root,'reason'=>'Private hold reason.','cascaded'=>1]);
             foreach(array_keys($observers) as $name){
                 $seen=$poll($name);
-                $this->check(count($seen)===2,'A cascading hold was not announced as the lot plus a lot refresh for '.$name.'.');
+                $this->check(count($seen)===2,'An earlier cascading hold was not announced as the lot plus a lot refresh for '.$name.'.');
                 $this->lotEvent($seen[0],$root,'quality.held','Hold to '.$name);
                 $this->check($seen[1]['resource']==='lots' && $seen[1]['id']==='*' && $seen[1]['action']==='refresh','The cascade did not invalidate the other lots for '.$name.'.');
                 $this->check(!str_contains(json_encode($seen),'Private'),'The hold reason leaked through synchronization to '.$name.'.');
             }
-            $this->check($this->lot($queries,$warehouse,$root)['quality_status']==='held' && $this->lot($queries,$warehouse,$child)['quality_status']==='held','Lot refetch missed the cascading hold.');
-            $this->check($poll('warehouse')===[] && $poll('personnel')===[],'Hold cursors did not advance.');
-            $quality->setStatus($qa,$root,['status'=>'released','reason'=>'Private QA release reason.']);
-            $seen=$poll('personnel');
-            $this->check(count($seen)===1,'A release was not announced exactly once.');
-            $this->lotEvent($seen[0],$root,'quality.released','Release to personnel');
-            $poll('warehouse');$poll('qa');
+            $legacy('specification.publish','1',['material_id'=>$material]);
+            foreach(array_keys($observers) as $name)$this->check($poll($name)===[],'A retired specification event was announced to '.$name.'.');
 
             // Another account changes the personnel reference list without changing
             // either observer's own permissions or cursor scope.
@@ -195,7 +187,7 @@ final class SyncRegression extends BaseCommand
             $this->provision($cliEmail,$cliName,$password);
             $referenceId=(int)$users->findByCredentials(['email'=>$cliEmail])->id;
             $assertReference(true,$cliName,'CLI account provisioning');
-            CLI::write('Restricted-role synchronization passed: lot changes, private quality events, cascading holds, personnel create/rename/suspend/re-enable/provision, cursor advancement and private event filtering.','green');
+            CLI::write('Restricted-role synchronization passed: lot changes, earlier quality events, personnel create/rename/suspend/re-enable/provision, cursor advancement and private event filtering.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){
             CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;

@@ -59,7 +59,7 @@ jobs:
           php spark db:seed PpmCatalogSeeder
           php spark ppm:smoke
           php spark ppm:form-smoke
-          php spark ppm:quality-smoke
+          php spark ppm:account-smoke
           php spark ppm:system-smoke
           php spark ppm:concurrency-smoke
           php spark ppm:operational-smoke

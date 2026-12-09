@@ -6,23 +6,23 @@ This repository implements the PPMTS v1.2 web and REST backend as a **record-dri
 
 - **Lots, balances and genealogy** come from the production records that made and consumed them. There is no manual stock entry, dispatch or recall workflow.
 - **Document review** (evaluation, checking, approval) is optional and never delays posting.
-- **Quality assurance** is optional and independent of review. It specifies, inspects, holds and tracks corrective actions, but an uninspected lot is usable. Only an explicit QA hold, a hold that followed a failed inspection, or a rejection stops a lot being consumed.
 
 [ACCEPTANCE.md](ACCEPTANCE.md) records the acceptance criteria and the evidence behind each one, including what has and has not been verified. No production deployment or operator sign-off is claimed.
 
 ## Simplified architecture
 
-The earlier release had three modules that repeated information already held by production records. They were retired; their data was kept.
+Earlier releases had modules that repeated information already held by production records, and a quality assurance module. They were retired; their data was kept.
 
 | Retired module | What replaces it |
 | --- | --- |
-| **Inventory & quality** (`/inventory`) | Lots are browsed beside the genealogy on **Traceability**: remaining balance, the record that made the lot, availability (available, held, rejected) and inspection status. Holds and inspection moved to **Quality assurance**. |
+| **Inventory** (`/inventory`) | Lots are browsed beside the genealogy on **Traceability**: remaining balance, the record that made the lot and availability (available, held, rejected). |
 | **Stock operations** (`/stock`: transfers, adjustments, wastage, reservations, storage locations, reconciliation) | Balances change only when a submitted record consumes or makes a lot, or when a controlled reversal compensates it. The reconciliation check (lot balance = location balances = ledger) now runs inside the traceability audit. |
-| **Dispatch & recalls** (`/distribution`, `/recall`) | Forward genealogy from any lot lists everything made from it. QA can hold or reject that lot and, with **cascade**, every lot made from it. |
+| **Dispatch & recalls** (`/distribution`, `/recall`) | Forward genealogy from any lot lists everything made from it. |
+| **Quality assurance** (`/quality`: specifications, inspections, holds and releases, corrective actions, the quality report) | Nothing. `LotState` keeps refusing lots that are already held or rejected. |
 
-What was removed: the navigation entries, pages, views and dialogs; the web and REST routes; the `ppm.inventory`, `ppm.adjust`, `ppm.dispatch` and `ppm.recall` permissions; `DistributionService`; the recall regression command and its CI step; and the front-end code that only those pages used. `InventoryService` keeps only what posting, reversal and the audit need (moving a balance with its ledger entry, availability, reconciliation, idempotent correction receipts).
+What was removed: the navigation entries, pages, views and dialogs; the web and REST routes; the `ppm.inventory`, `ppm.adjust`, `ppm.dispatch` and `ppm.recall` permissions; `DistributionService`; the quality services, their `ppm.qa`, `ppm.specify` and `ppm.corrective` permissions and the quality smoke command; the recall regression command and its CI step; and the front-end code that only those pages used. `InventoryService` keeps only what posting, reversal and the audit need (moving a balance with its ledger entry, availability, reconciliation, idempotent correction receipts).
 
-What was kept, deliberately: every table that holds history. `stock_ledger`, `location_balances`, `inventory_balances`, `stock_reservations`, `stock_operations`, `shipments`, `shipment_items`, `recall_*`, `customers` and `storage_locations` remain in the schema with their rows. Reports and the reversal checks still read them, so historical balances reconcile and an earlier shipment still blocks reversing the lot it shipped. Nothing writes new shipments, recalls or manual movements.
+What was kept, deliberately: every table that holds history. `stock_ledger`, `location_balances`, `inventory_balances`, `stock_reservations`, `stock_operations`, `shipments`, `shipment_items`, `recall_*`, `customers`, `storage_locations`, `quality_specifications`, `quality_inspections`, `quality_checks`, `corrective_actions` and `corrective_action_history` remain in the schema with their rows. Reports and the reversal checks still read them, so historical balances reconcile and an earlier shipment still blocks reversing the lot it shipped. Nothing writes new shipments, recalls, manual movements, inspections or corrective actions; a controlled reversal still logs the lots it retires in `quality_checks`.
 
 ### Where each concern lives now
 
@@ -31,10 +31,8 @@ What was kept, deliberately: every table that holds history. `stock_ledger`, `lo
 | Lot identity, material, code, expiry | Output rows of submitted records (`RecordService::postRow`) | |
 | Remaining balance | Posting and reversal, in one transaction with the ledger | Produced and consumed totals are summed from the record events |
 | Which record made a lot | `production_event_outputs` → `production_events` → `form_records` | Shown as the document number and date wherever a lot is listed |
-| Genealogy | `lot_trace_edges`, written when a row consumes inputs and makes outputs | Forward/backward traces, cascade holds |
+| Genealogy | `lot_trace_edges`, written when a row consumes inputs and makes outputs | Forward/backward traces |
 | Availability | `material_lots.quality_status` | `pending` and `released` are *available*; `held` and `rejected` are enforced |
-| Inspection status | Latest `quality_inspections.result` | `not_inspected` when there is none; never shown as passed |
-| Corrective actions | `corrective_actions` and its history | Linked to a record, a lot, an inspection or any combination |
 | Review | `review_actions` | Independent of everything above |
 
 ## Runtime and setup
@@ -48,33 +46,31 @@ Use PHP 8.2+, Composer, MySQL 8/InnoDB and Node/npm for frontend assets and brow
 5. Run `npm ci --no-audit --no-fund --ignore-scripts` and `node tools/vendor-assets.mjs`. The locked npm dependencies and Composer lockfile pin the frontend and PHP packages used by CI. Bootstrap, DataTables, Chart.js, Tom Select and Cytoscape assets are copied locally. `php tools/assets.php` is an alternative asset installer.
 6. Set `PPMS_USER_PASSWORD` securely, run `php spark ppm:user admin@example.com admin admin`, then remove that environment variable. For a personnel account, supply its department ID: `php spark ppm:user operator@example.com operator personnel 1`. There is no public registration.
 7. Use `php spark serve` for development. A deployed server requires HTTPS, production mode, secure session cookies, an isolated `public/` document root and writable-directory permissions appropriate to its service account.
-8. Configure active departments, materials and users. Verify and publish the necessary form revisions, process mappings, report mappings and, if the plant wants them, QA specifications before plant use.
+8. Configure active departments, materials and users. Verify and publish the necessary form revisions, process mappings, report mappings before plant use.
 
 The default installation is for one plant. Production records are department-scoped; authorized genealogy and lot access spans the plant. Keep operational documents, production exports, credentials and personnel data out of Git and test fixtures.
 
 ### Upgrading an existing installation
 
-Back up the database, then run `php spark migrate --all` before serving the updated application. The one new migration, `2026-12-07-000011_OptionalQualityAssurance`, is **additive** and drops nothing:
+Back up the database, then run `php spark migrate --all` before serving the updated application. No migration drops anything. `2026-12-07-000011_OptionalQualityAssurance` stays in the sequence although quality assurance has since been removed; its columns are unused. Its `down()` removes only the added columns and index.
 
-- `quality_inspections` gains `result` (`pending`, `passed`, `failed`; existing rows become `passed` or `failed` from their recorded outcome) and `findings`, and `specification_id` becomes optional so QA can inspect without one;
-- `corrective_actions` gains `record_id`, and `lot_id` becomes optional; existing actions are linked to the record that made their lot.
+Things an upgrade changes for people and integrations: the retired pages and API routes answer 404 (see [REST and synchronization contracts](#rest-and-synchronization-contracts)); the retired permissions no longer exist; and a controlled reversal needs `ppm.reverse` as well as `ppm.amend`, which only administrators hold by default. Every new lot is available, including outputs whose published mapping used the `held` policy. Lots that are already `held` or `rejected` stay that way and **the application cannot release them**, so check for them before upgrading:
 
-Its `down()` removes only the added columns and index. It leaves the two relaxed columns nullable on purpose, so that an inspection without a specification or an action without a lot recorded in the meantime is not lost; rolling back discards the new `result` and `findings` values and the record link.
-
-Things an upgrade changes for people and integrations: the retired pages and API routes answer 404 (see [REST and synchronization contracts](#rest-and-synchronization-contracts)); the four retired permissions no longer exist, so warehouse staff keep read access and their assigned corrective actions; and a controlled reversal needs the new `ppm.reverse` permission as well as `ppm.amend`, which only administrators hold by default. Lots that earlier releases left `pending` become available; lots that were `held` or `rejected` stay that way.
+```sql
+SELECT code, quality_status FROM material_lots WHERE retired_at IS NULL AND quality_status IN ('held','rejected');
+```
 
 ## Centralized interface and application structure
 
 The shared layout uses a black, white and red palette with persistent light/dark modes. Common navigation, search/filter controls, server-side DataTables, searchable reference selectors, feedback messages and action styles are reused across features. Chart.js supplies dashboard visualizations; Cytoscape supplies genealogy visualization alongside a list view. Production documents support grouped tables, responsive entry, zoom, fullscreen, local draft recovery and printing.
 
-Navigation is **Dashboard, Production, Traceability, Reports**, then **Quality assurance** (people with the QA, specification or corrective-action permission), **Synchronization**, **Document reviews** (review roles) and **Audit history** (auditors, administrators). Administrators and document controllers also see **Forms & configuration** and **People & master data**. Wide tables scroll inside their own panel, so the page itself does not scroll sideways at tablet and desktop widths; on phones they scroll horizontally.
+Navigation is **Dashboard, Production, Traceability, Reports**, then **Synchronization**, **Document reviews** (review roles) and **Audit history** (auditors, administrators). Administrators and document controllers also see **Forms & configuration** and **People & master data**. Wide tables scroll inside their own panel, so the page itself does not scroll sideways at tablet and desktop widths; on phones they scroll horizontally.
 
 | Responsibility | Shared implementation |
 | --- | --- |
 | Template validation, visibility, defaults and calculations | `app/Modules/Forms/Schema.php`, `Formula.php`, `ConfigurationService.php` |
 | Drafts, official posting, corrections and optional reviews | `app/Modules/Production/` |
-| Lot balances, genealogy and traceability | `app/Modules/Inventory/` (balance movements, reconciliation), `Traceability/` |
-| Optional quality assurance: specifications, inspections, holds, corrective actions | `app/Modules/Quality/` (`QualityService`, `Specification`) |
+| Lot balances, genealogy and traceability | `app/Modules/Inventory/` (balance movements, reconciliation, `LotState`), `Traceability/` |
 | Accounts, department assignments, roles and master data | `app/Modules/Administration/` |
 | Data queries, controlled summaries, operational reports and native exports | `app/Modules/Reporting/` |
 | Device lifecycle, ordered synchronization and conflicts | `app/Modules/Synchronization/` |
@@ -113,17 +109,9 @@ Each repeatable row is a separate production event. A mapping identifies its tab
 
 Mappings may use a location reference, otherwise `MAIN` storage is used. Quantities held by reservations made before manual stock operations were retired still reduce what can be consumed; no new reservations can be made. All inputs in one row contribute to each output in that row, so independent allocations belong in separate rows. Supplier lot codes and internal UUIDs are separate identifiers. Rework creates a new lot. Monitoring-only forms may have no material mappings.
 
-Posting validates current balance, expiry, hold and rejection state, active output materials and code uniqueness inside one transaction. `QualityService::assertUsable` is the single rule for consuming a lot: it is refused **only** when the lot is retired, expired, on QA hold or rejected. A missing or pending inspection, a configured specification and unverified corrective actions never block consumption, and a refused row rolls the whole record back. Optional document review does not replace these checks.
+Posting validates current balance, expiry, hold and rejection state, active output materials and code uniqueness inside one transaction. `LotState::assertUsable` is the single rule for consuming a lot: it is refused when the lot is retired, expired, on hold or rejected, and a refused row rolls the whole record back. Optional document review does not replace these checks.
 
-Each output mapping has a `release_policy` that decides how a new lot starts:
-
-| Policy | New lot starts | Meaning |
-| --- | --- | --- |
-| `pending` (default) | Available, not inspected | Usable at once. Inspection is optional. |
-| `released` | Available, not inspected | Same as `pending`; kept so existing configurations work unchanged. |
-| `held` | On QA hold, with a logged reason | The plant requires QA to release the lot before it is used. The hold is enforced until QA lifts it. |
-
-Configuring a specification for a material does **not** change any of this.
+Every new lot starts available. Published mappings carry a `release_policy` of `pending` (default) or `released`, which behave the same. The retired `held` value is still accepted from earlier revisions and is treated as `pending`.
 
 ### Corrections and history
 
@@ -135,35 +123,14 @@ Optional review actions also require the viewed record's current `version`. The 
 
 ## Traceability and lots
 
-**Traceability** is the one place lots are browsed. Its lot grid shows the code, material, the **source record** (document number and production date, linked to the record), the remaining quantity, availability and inspection status. It searches by lot, supplier code, material and source document and sorts by any column; the API's `lots` route and the Inspections tab of Quality assurance add availability and inspection-status filters. **Trace** opens the lot's genealogy; people with the QA permission also get an **Inspect** action.
+**Traceability** is the one place lots are browsed. Its lot grid shows the code, material, the **source record** (document number and production date, linked to the record), the remaining quantity and availability. It searches by lot, supplier code, material and source document, filters by availability and sorts by any column. **Trace** opens the lot's genealogy.
 
-- **Genealogy:** iterative breadth-first traversal with a visited set, bounded node/edge pages, forward/backward traces and Kahn cycle auditing. Default pages contain 100 nodes, with a 500-node maximum. Opaque trace cursors bind to user and graph revision, expire and may only be advanced once; restart after invalidation. Each node carries its balance, source record, availability and inspection status.
+- **Genealogy:** iterative breadth-first traversal with a visited set, bounded node/edge pages, forward/backward traces and Kahn cycle auditing. Default pages contain 100 nodes, with a 500-node maximum. Opaque trace cursors bind to user and graph revision, expire and may only be advanced once; restart after invalidation. Each node carries its balance, source record and availability.
 - **Audit:** the graph audit checks that the genealogy is acyclic and that lot balances equal their location balances and their ledger. It reports `balances_reconciled`.
-- **Containment:** to contain a suspect lot, trace it forward, then hold or reject it from Quality assurance. The **cascade** option holds every lot made from it, found by the same bounded traversal under the plant lock. Releasing a lot never silently releases the lots made from it.
-
-## Quality assurance (optional)
-
-Quality assurance has three sections on one page. It is reached through **Quality assurance** in the navigation by people with `ppm.qa` (everything), `ppm.specify` (specifications) or `ppm.corrective` (only the corrective actions assigned to them). The server enforces this independently of the page.
-
-**Specifications** are immutable, versioned per material: a document number and revision, an effective date, a description and criteria. A criterion is a measured value with optional minimum, maximum and unit, or a choice with its accepted options. Publishing a revision never edits the earlier ones; each is `current`, `scheduled` (effective later) or `superseded`, and the revision list is kept. Inspections bind to the exact revision they used. A specification **never** makes inspection compulsory.
-
-**Optional inspections** let an authorized QA person inspect any lot made by a submitted record. The dialog retrieves everything it can from that record: material, lot code, source record and date, produced, consumed and remaining quantities, expiry, the lot's current hold state, its earlier inspections and holds, and linked corrective actions. QA then records:
-
-- a result: **passed**, **failed** or **pending**, with measurements against the current specification when there is one, findings and remarks;
-- a lot disposition: keep as is, hold, reject, or release.
-
-The server, not the browser, judges measurements: a value outside the limits makes the result `failed` whatever was submitted. A failed result always results in a hold and never relaxes a rejection; unless it was measured against a specification, it needs findings or remarks saying what failed. A pending result changes nothing. Only a passing inspection can release a lot from hold. An inspection can be recorded with no specification at all, and a repeated request with the same operation ID returns the original result.
-
-The **inspection status** of a lot is derived from its latest inspection: *passed*, *failed*, *pending*, or *not inspected* when it has none. It is separate from **availability** (*available*, *held*, *rejected*). A lot that nobody inspected is available and reads "Not inspected"; it is never counted as passed.
-
-**Holds and releases** are explicit QA decisions (`POST quality/lots/{id}/status` with `status` of `held`, `rejected` or `released`, a `reason`, and optionally `cascade`). Each is appended to the lot's history. Lifting a hold is checked: expired material cannot be released, every corrective action linked to the lot must be verified, and when the latest inspection failed the release needs a passing re-inspection or an explicit `acknowledge_failed`.
-
-**Corrective actions** are opened by QA against a submitted record, a lot, an inspection, or any combination (at least one). Each has a responsible person, a target date and a description, and moves **open → in progress → resolved → verified** (a resolved action may return to in progress). The person who is assigned or who resolved an action cannot verify it; another QA person must. Verifying an action never releases a lot. Every transition is stored in the action's history with the actor, remarks and a snapshot. QA may choose to hold the lot when opening an action; otherwise an action never blocks production by itself. Anyone assigned an action can see and update only their own.
-
 ## Administration and access
 
 - **Accounts and roles:** create and maintain users, department assignments and controlled role groups; deactivate accounts and archive master data through version-checked operations. Historical references are retained, active selectors exclude archived items, and protection prevents removal of the last administrator or of one's own administrator access. Dedicated permissions distinguish evaluation, checking and approval.
-- **Roles that matter after the simplification:** *Production personnel* read and submit records and work their assigned corrective actions. *Quality officer* holds `ppm.qa`, `ppm.specify` and `ppm.corrective`. *Warehouse personnel* have read access and their assigned corrective actions. *Auditor* reads and sees audit history. *Administrator* holds everything, including `ppm.reverse`. Review, check and approval roles are separate and optional.
+- **Roles that matter after the simplification:** *Production personnel* read and submit records. *Quality officer* keeps its role name for existing accounts and holds `ppm.review`, `ppm.evaluate` and `ppm.amend`. *Warehouse personnel* have read access. *Auditor* reads and sees audit history. *Administrator* holds everything, including `ppm.reverse`. Review, check and approval roles are separate and optional.
 - **Password policy:** new passwords and replacements use one policy shared by administration, the API and CLI provisioning: at least 12 UTF-8 bytes and no more than the configured hasher supports (72 bytes with the shipped bcrypt configuration; the application's 256-byte ceiling remains for other explicitly configured hashers). Invalid UTF-8 and null bytes are rejected. The UI checks bytes without truncating pasted values. Existing credentials retain their original verification behavior; no hash migration is performed. A nonempty replacement that verifies against the existing hash is rejected as the same effective password, including the 72-byte prefix of a legacy long bcrypt credential. Leave an update password empty to retain it, or use a distinct compliant replacement.
 
 ## Reporting and exports
@@ -184,23 +151,21 @@ The report builder applies field-loading responses only to the revision and sect
 | --- | --- |
 | Material balances & movements | Opening and closing balance by lot/location/material/unit. Produced/received and consumption come from submitted records and reversals from controlled reversals. Transfers, adjustments/baseline, wastage and dispatch columns show entries made before manual stock operations and dispatch were retired, so earlier balances still reconcile. Current ledger reconciliation is shown separately. |
 | Material flows & production yield | Active official events with input/output quantities by material and unit. A yield percentage is calculated only for comparable input/output of the same material; cross-material recipe yield needs an approved definition. |
-| Quality inspections, holds & corrective actions | Inspections (with or without a specification, one row per criterion when measured), holds and releases, and corrective-action transitions. A later passing check does not erase an earlier failure, and a lot absent from the report was *not inspected*, which is not the same as passing. Quality roles only. |
 | Document review activity | Optional evaluation/check/approval actions and reviewer history, including the record's current status. The activity date is distinct from its production date. Review roles only. |
 
 Operational activity ranges use the Asia/Manila plant calendar and are converted to UTC for timestamp queries. Production yield uses the document's production date. Snapshot-consistent queries are bounded to 10,000 rows; narrow the range when the cap is reached. Different units/materials are not added together. Labor productivity or AWOL/LOA cannot be derived from record counts or blank signatures.
 
 ## REST and synchronization contracts
 
-Protected REST routes are under `/api/v1` and require `Authorization: Bearer TOKEN`. `POST auth/login` accepts email/password and returns a 12-hour token; `POST auth/logout` revokes it. Routes cover templates, records, lots, traceability, reports, reviews, quality, administration and synchronization. [Routes.php](../app/Config/Routes.php) is the complete route inventory. Lookups accept `q`, `page` and an optional selected `id`, returning `{options: [{value, label}], has_more}` for searchable controls; the `records` lookup lists submitted, un-reversed records so quality work can be linked to its source.
+Protected REST routes are under `/api/v1` and require `Authorization: Bearer TOKEN`. `POST auth/login` accepts email/password and returns a 12-hour token; `POST auth/logout` revokes it. Routes cover templates, records, lots, traceability, reports, reviews, administration and synchronization. [Routes.php](../app/Config/Routes.php) is the complete route inventory. Lookups accept `q`, `page` and an optional selected `id`, returning `{options: [{value, label}], has_more}` for searchable controls; the `records` lookup lists submitted, un-reversed records.
 
 | Area | Routes |
 | --- | --- |
 | Records | `GET/POST records`, `GET/PATCH records/{id}`, `POST records/{id}/submit`, `…/amend`, `…/reverse` |
-| Lots | `GET lots` (search, `availability` = `available`/`held`/`rejected`, `inspection_status` = `not_inspected`/`pending`/`passed`/`failed`), `GET lots/{id}` (balances, produced/consumed, source record, availability, inspection status) |
+| Lots | `GET lots` (search, `availability` = `available`/`held`/`rejected`), `GET lots/{id}` (balances, produced/consumed, source record, availability) |
 | Traceability | `GET traceability/search`, `GET traceability/{lot}/{forward\|backward}` |
-| Quality assurance | `GET quality`; `GET/POST quality/specifications`, `GET quality/specifications/{id}`; `GET/POST quality/inspections`; `GET quality/lots/{id}`, `POST quality/lots/{id}/status`; `GET quality/actions`, `GET quality/actions/{id}`, `POST quality/actions`, `POST quality/actions/{id}` |
 
-**Retired routes.** `/api/v1/inventory`, `/api/v1/inventory/transfers`, `/api/v1/stock/*`, `/api/v1/shipments`, `/api/v1/recalls*` and the earlier `POST /api/v1/quality/{status}` return 404; there are no aliases. Use `lots` and `quality/lots/{id}/status` instead. The web pages `/inventory`, `/stock`, `/distribution` and `/recall` also return 404.
+**Retired routes.** `/api/v1/inventory`, `/api/v1/inventory/transfers`, `/api/v1/stock/*`, `/api/v1/shipments`, `/api/v1/recalls*` and `/api/v1/quality*` return 404; there are no aliases. Use `lots` instead. The web pages `/inventory`, `/stock`, `/distribution`, `/recall` and `/quality` also return 404.
 
 A draft payload includes `id` (optional on first save), `operation_id`, `form_version_id`, `production_date`, `version`, `header` and either legacy `rows` or a keyed `tables` object. Quantities use decimal strings. For example, a published template with table `batches` can receive:
 
@@ -218,8 +183,6 @@ A draft payload includes `id` (optional on first save), `operation_id`, `form_ve
 
 Use the actual published template's IDs, fields and required values, and a fresh UUID `operation_id` for a mutation. Submission supplies the current draft `version` and a fresh operation ID. Repeating the same operation ID with identical content returns the original result; different content is rejected. Draft saving and official submission are separate requests. Optional review is not a prerequisite.
 
-An inspection supplies `operation_id`, `lot_id`, `result` (`passed`, `failed` or `pending`), optional `specification_id` with `measurements`, `findings`, `notes`, `disposition` (`keep`, `held`, `rejected`, `released`) and `cascade`. A corrective action supplies a new UUID `id`, `title`, `description`, `assigned_to`, `due_on`, at least one of `lot_id`, `record_id` and `inspection_id`, and optionally `hold_lot`; an update supplies the current `version`, the next `status` and `remarks`.
-
 All review POST routes, including approve/reject aliases, require `version`, `position` and `remarks`, plus the applicable action. Read the current record before reviewing it; a stale review returns HTTP 409 without appending history.
 
 Device synchronization is a **permission-scoped invalidation/refetch feed**, not a full offline application:
@@ -230,7 +193,7 @@ Device synchronization is a **permission-scoped invalidation/refetch feed**, not
 4. `POST sync/push` accepts `device_id` and at most 50 ordered `save_draft`/`submit` operations, each with its UUID operation ID and payload. Each operation is atomic; processing stops at the first rejection. Preserve dependency order in a client queue.
 5. Conflict acknowledgment records a reason; it does not overwrite official data. Device/conflict management is available in the web interface and API.
 
-Lot refresh notifications are independent of visibility of the triggering production record. A user authorized to read plant lots receives a generic `lots/*` refresh when a record is submitted or reversed, and when a QA hold or release cascades to other lots, while restricted source identifiers and details remain hidden. An inspection or hold on a single lot, and a corrective action linked to a lot, invalidate that lot for the same readers; only the lot identifier and the event name are exposed, never findings, reasons or the assignee. Specifications, and corrective actions with no lot, reach only people with the QA permission. Events written by earlier releases for shipments, recalls and stock operations remain in the audit log and still invalidate lots for devices that have not synchronized since.
+Lot refresh notifications are independent of visibility of the triggering production record. A user authorized to read plant lots receives a generic `lots/*` refresh when a record is submitted or reversed, while restricted source identifiers and details remain hidden. Events written by earlier releases for shipments, recalls, stock operations, inspections, holds and corrective actions remain in the audit log and still invalidate lots for devices that have not synchronized since; only the lot identifier and the event name are exposed.
 
 Account creation, updates and CLI provisioning emit a generic `master-data/*` refresh so synchronized personnel references reflect new names and enabled/disabled accounts. These notifications do not expose account audit payloads.
 
@@ -250,15 +213,15 @@ Run smoke commands only with `PPMS_INTEGRATION_TEST=1` against a disposable migr
 | `node --check public/assets/<file>.js` | JavaScript syntax; CI checks every public asset script. |
 | `php spark ppm:smoke` | Official posting, rollback, idempotency, genealogy/cursors, balances derived from records, enforcement of holds and rejections, optional review, corrections and monthly/native reports. |
 | `php spark ppm:form-smoke` | Multiple tables, generated codes, exact conversion factors, formula tampering, conditional rollback, protected amendments and reconciliation. |
-| `php spark ppm:quality-smoke` | Optional QA end to end: a specification or missing/pending inspection never blocks consumption; uninspected lots read "not inspected"; measured failures hold the lot; explicit holds, failed-inspection holds and rejections are enforced and lifted only by authorized QA with the release checks; cascade holds; the `held` release policy; corrective actions linked to records, lots and inspections with independent verification and full history; specification revisions; account administration. |
-| `php spark ppm:system-smoke` | Device lifecycle, scoped synchronization/conflicts, review queues, dashboard queries, lot lookups and the quality state they report. |
+| `php spark ppm:account-smoke` | Account administration and role permissions; enforcement of existing holds and rejections, balance and expiry; the retired `held` policy making an available lot. |
+| `php spark ppm:system-smoke` | Device lifecycle, scoped synchronization/conflicts, review queues, dashboard queries, lot lookups and the availability they report. |
 | `php spark ppm:concurrency-smoke` | Concurrent consumption without overspending. |
-| `php spark ppm:operational-smoke` | Report date boundaries, balance reconciliation including historical movements from before the retirement, material-safe yield, QA/review history, scope and XLSX/PDF signatures. |
-| `php spark ppm:review-regression` | Current-version review decisions, correction reopening, amendments/stale pages, legacy history, roles and independent posting/QA. |
+| `php spark ppm:operational-smoke` | Report date boundaries, balance reconciliation including historical movements from before the retirement, material-safe yield, review history, scope and XLSX/PDF signatures. |
+| `php spark ppm:review-regression` | Current-version review decisions, correction reopening, amendments/stale pages, legacy history, roles and independent posting. |
 | `php spark ppm:amendment-regression` | Complete normalized amendment history, conditional removals, formula cascades, no-op rejection, protected stock and current-version review behavior. |
 | `php spark ppm:password-regression` | Configured hash byte limits, ASCII/UTF-8 boundaries, account creation/reset, CLI provisioning and unchanged legacy credential verification. |
-| `php spark ppm:sync-regression` | Real personnel, warehouse and QA roles, other-department production, cascading QA holds, personnel reference invalidations, private event filtering and cursor advancement. |
-| `npm run test:browser` | Chromium workflows: production, lots and genealogy from records, QA specifications/inspections/corrective actions (including optional inspection, holds that block use, responsive and light/dark layouts), retired pages and routes answering 404, reports and exports, the visual builder, document entry and printing, draft recovery, configuration-error recovery, account administration, session revocation and API authorization. |
+| `php spark ppm:sync-regression` | Real personnel, warehouse and quality officer roles, other-department production, earlier quality events, personnel reference invalidations, private event filtering and cursor advancement. |
+| `npm run test:browser` | Chromium workflows: production, lots and genealogy from records, retired pages and routes answering 404, reports and exports, the visual builder, document entry and printing, draft recovery, configuration-error recovery, account administration, session revocation and API authorization. |
 
 `ppm:recall-regression` no longer exists. Install Chromium with `npx playwright install chromium`. Follow [.github/workflows/verify.yml](../.github/workflows/verify.yml) for disposable test users, `ppm:browser-fixture`, the browser password environment variable and the automated backup/restore check. Never use CI credentials or fixture commands in a real plant database. See [ACCEPTANCE.md](ACCEPTANCE.md) for measured outcomes; test existence alone does not mean a test has passed.
 
@@ -281,4 +244,4 @@ Take a backup before `php spark migrate --all` on an installation that holds pla
 
 The software supports the workflows above, but it cannot authorize manufacturing rules. The original PI-001 shelf life is eight months while primary-packing coding refers to six months; PI-001's literal `09/01/19` date is ambiguous; vanilla appears in millilitres in a row and kilos in a total. No values are inferred to resolve these conflicts. Attendance signatures do not establish AWOL/LOA, and overlapping egg-breaking sheets must not double-count the same eggs.
 
-Verify source fields, required values, units, conversions, code/expiry rules, material mappings and all PR-003 mappings with authorized personnel. Exact reproduction of every printed form/report has not been certified. Decide with plant QA whether any material needs the `held` release policy, and publish specifications only for materials that will actually be inspected. Complete plant operator/QA review, a production-to-traceability pilot and a documented mock trace-and-hold exercise before production acceptance. The actionable checklist is in [ACCEPTANCE.md](ACCEPTANCE.md).
+Verify source fields, required values, units, conversions, code/expiry rules, material mappings and all PR-003 mappings with authorized personnel. Exact reproduction of every printed form/report has not been certified. Decide how the plant will control material that must not be used before it is cleared, because PPMS no longer places holds. Complete plant operator review, a production-to-traceability pilot and a documented mock trace exercise before production acceptance. The actionable checklist is in [ACCEPTANCE.md](ACCEPTANCE.md).

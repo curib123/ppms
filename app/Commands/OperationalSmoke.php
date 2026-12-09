@@ -5,7 +5,6 @@ use App\Modules\Core\{Forbidden,Transaction,Values};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Production\{FollowupService,RecordService};
-use App\Modules\Quality\QualityService;
 use App\Modules\Reporting\{NativeExport,OperationalReportService};
 use CodeIgniter\CLI\{BaseCommand,CLI};
 use CodeIgniter\Shield\Entities\User;
@@ -89,18 +88,6 @@ final class OperationalSmoke extends BaseCommand
             $this->check($mass['consumed']==='3.000000'&&$mass['produced']==='2.000000'&&$mass['yield_percent']==='66.666666','Same-material yield is not exact.');
             $this->check($count['consumed']==='0.000000'&&$count['produced']==='1.000000'&&$count['yield_percent']===null,'Unlike units acquired an invented percentage.');
 
-            $quality=new QualityService($db);$spec=$quality->publish($admin,['material_id'=>$kg,'document_number'=>'REPORT-SPEC','document_revision'=>'001','title'=>'Report test specification','effective_on'=>'2000-01-01','description'=>'Disposable reporting criterion.',
-                'criteria'=>[['key'=>'moisture','label'=>'Moisture','type'=>'decimal','unit'=>'%','min'=>'1','max'=>'5']]]);
-            $inspection=$quality->inspect($admin,['operation_id'=>Values::uuid(),'lot_id'=>$source['id'],'specification_id'=>$spec['id'],'result'=>'passed','measurements'=>['moisture'=>'7'],'notes'=>'Report deviation evidence','disposition'=>'keep']);
-            $this->check($inspection['result']==='failed'&&$inspection['disposition']==='held','The out-of-limit report inspection did not fail and hold the lot.');
-            $db->table('quality_inspections')->where('id',$inspection['id'])->update(['created_at'=>'2026-12-02 01:30:00']);
-            $action=$quality->createAction($admin,['id'=>Values::uuid(),'lot_id'=>$source['id'],'inspection_id'=>$inspection['id'],'title'=>'Report corrective action','description'=>'Retain deviation and investigation evidence.','assigned_to'=>$admin->id,'due_on'=>'2026-12-03']);
-            $db->table('corrective_action_history')->where('action_id',$action['id'])->update(['created_at'=>'2026-12-02 02:00:00']);
-            $db->table('quality_checks')->where('lot_id',$source['id'])->update(['created_at'=>'2026-12-02 01:30:00']);
-            $qualityReport=$service->generate($admin,'quality','2026-12-02','2026-12-02');
-            $failed=array_values(array_filter($qualityReport['rows'],fn($row)=>$row['reference']===$inspection['id']));
-            $this->check(count($failed)===1&&str_contains($failed[0]['outcome'],'Failed')&&str_contains($failed[0]['details'],'7.000000'),'Inspection deviation evidence is missing.');
-            $this->check(count(array_filter($qualityReport['rows'],fn($row)=>$row['reference']===$action['id']))===1,'Corrective action history is missing.');
             $reviews=$service->generate($admin,'reviews','2026-12-02','2026-12-02');
             $activity=array_values(array_filter($reviews['rows'],fn($row)=>$row['record_id']===$production['id']));
             $this->check(count($activity)===1&&$activity[0]['recorded_at']==='2026-12-02 00:00:00','Review date was not translated to plant time.');
@@ -115,7 +102,7 @@ final class OperationalSmoke extends BaseCommand
             // This principal has no department membership: report scoping must still hold.
             $this->check($service->generate($restricted,'yield','2026-12-02','2026-12-02')['rows']===[],'Department-restricted yield leaked records.');
             $this->check($service->generate($restricted,'reviews','2026-12-02','2026-12-02')['rows']===[],'Department-restricted reviews leaked records.');
-            $this->rejects(fn()=>$service->generate($restricted,'quality','2026-12-02','2026-12-02'),Forbidden::class,'Quality report bypassed its permission.');
+            $this->rejects(fn()=>$service->generate($admin,'quality','2026-12-02','2026-12-02'),\DomainException::class,'The retired quality report was generated.');
             $this->rejects(fn()=>$service->generate($admin,'inventory','2026-12-03','2026-12-02'),\DomainException::class,'Reversed report range was accepted.');
 
             $keys=array_keys($inventory['columns']);$sample=array_map(static fn($row)=>array_map(static fn($key)=>$row[$key]??null,$keys),$own);
@@ -124,7 +111,7 @@ final class OperationalSmoke extends BaseCommand
             $this->check(str_starts_with($xlsx,'PK')&&str_starts_with($pdf,'%PDF'),'Native operational export failed.');
             $output=WRITEPATH.'qa';if(!is_dir($output))mkdir($output,0775,true);
             file_put_contents($output.'/operational-inventory.xlsx',$xlsx);file_put_contents($output.'/operational-inventory.pdf',$pdf);
-            CLI::write('Operational reporting smoke checks passed: Manila boundaries, exact balance reconciliation including historical movements, material-safe yield, QA history, review scopes and native exports.','green');
+            CLI::write('Operational reporting smoke checks passed: Manila boundaries, exact balance reconciliation including historical movements, material-safe yield, review scopes and native exports.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;}
     }

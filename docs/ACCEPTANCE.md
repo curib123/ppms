@@ -1,5 +1,19 @@
 # PPMS acceptance and verification log
 
+## Quality assurance removed (December 9, 2026)
+
+The quality assurance page, its API, permissions, inspection status, dashboard chart and quality report were removed. Tables and rows were kept, and lots already held or rejected stay blocked. The December 7 sections below describe the system **before** this removal; their quality assurance criteria and scenarios no longer apply.
+
+Run locally on a clean, disposable MySQL 8.4 database with PHP 8.4 and Chromium. **Not run through GitHub Actions**; no backup/restore drill, deployment or plant sign-off.
+
+| Gate | Result |
+| --- | --- |
+| PHP lint, domain, forms and graph-volume tests | Passed |
+| JavaScript syntax | Passed |
+| Fresh migration and seed | Passed |
+| Ten integration commands (`ppm:account-smoke` replaces `ppm:quality-smoke`) | Passed |
+| Chromium browser acceptance (40 scenarios) | 39 passed on the full run. *PPM-003 checkmarks drive the totals and only entered releases are printed* failed once on its print assertion, then passed alone and with the rest of its file. |
+
 ## Simplification and optional quality assurance (December 7, 2026)
 
 This pass retired the inventory, stock-operation and dispatch/recall modules, rebuilt quality assurance as an optional layer over production records, and re-verified the whole system. See [Simplified architecture](IMPLEMENTATION.md#simplified-architecture) for what changed.

@@ -71,27 +71,26 @@ test('account changes revoke existing browser sessions and suspended accounts lo
         version=(await response.json()).data.version;
         Object.assign(account,changes);
     };
-    // Warehouse personnel work assigned corrective actions, so the quality page is theirs; an auditor's is not.
+    // A warehouse account cannot open forms and configuration; a document controller can.
     await signIn(password);
-    await expect(page.getByRole('link',{name:'Quality assurance',exact:true})).toBeVisible();
-    const protectedPage=await page.goto('/quality');
+    const protectedPage=await page.goto('/reports');
     expect(protectedPage.headers()['cache-control']).toContain('no-store');
     await update({password:changedPassword});
     // The old cookie is still in this browser; the next protected request must revoke it.
-    await page.goto('/quality');
+    await page.goto('/reports');
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('alert')).toContainText('Your account changed. Please sign in again.');
     const oldPassword=await request.post('/api/v1/auth/login',{data:{email:account.email,password}});
     expect(oldPassword.status()).toBe(401);
     await signIn(changedPassword);
-    await expect(page.getByRole('link',{name:'Quality assurance',exact:true})).toBeVisible();
+    await expect(page.getByRole('link',{name:'Forms & configuration',exact:true})).toHaveCount(0);
+    expect((await page.request.get('/configuration')).status()).toBe(403);
 
-    await update({groups:['auditor']});
-    await page.goto('/quality');
+    await update({groups:['document_controller']});
+    await page.goto('/configuration');
     await expect(page).toHaveURL(/\/login$/);
     await signIn(changedPassword);
-    await expect(page.getByRole('link',{name:'Quality assurance',exact:true})).toHaveCount(0);
-    expect((await page.request.get('/quality')).status()).toBe(403);
+    await expect(page.getByRole('link',{name:'Forms & configuration',exact:true})).toBeVisible();
 
     await update({enabled:false});
     await page.goto('/reports');

@@ -148,7 +148,7 @@ document.addEventListener('DOMContentLoaded',() => {
     function renderProcess() {
         const container=el('process-builder');container.replaceChildren();const journey=create('div',null,'process-journey');
         ['inputs','outputs'].forEach((kind,sideIndex)=>{
-            const side=create('section',null,'process-side');side.append(create('h3',kind==='inputs'?'Material inputs':'Material outputs'),create('p',kind==='inputs'?'Use quantities from lots made by earlier records. Lots on hold or rejected cannot be used.':'Create new lots. A lot is available as soon as the record is submitted; inspection is optional.'));
+            const side=create('section',null,'process-side');side.append(create('h3',kind==='inputs'?'Material inputs':'Material outputs'),create('p',kind==='inputs'?'Use quantities from lots made by earlier records. Lots on hold or rejected cannot be used.':'Create new lots. A lot is available as soon as the record is submitted.'));
             process[kind].forEach((mapping,index)=>{
                 const card=create('div',null,'process-card'),heading=create('div',null,'process-card-heading');heading.append(create('strong',(kind==='inputs'?'Input ':'Output ')+(index+1)),button('Remove',()=>{process[kind].splice(index,1);write();renderProcess();},'btn btn-sm btn-outline-danger'));card.append(heading);
                 const row=create('div',null,'row g-3');
@@ -163,7 +163,6 @@ document.addEventListener('DOMContentLoaded',() => {
                 row.append(input('Quantity conversion factor',mapping.quantity_factor??'1',value=>{mapping.quantity_factor=value;},{hint:'Multiply the captured quantity by this approved factor. Use 1 for the material’s base unit.',column:'col-12'}));
                 row.append(input('Storage location field',mapping.location_field||'',value=>{mapping.location_field=value;},{choices:choices(['location_reference'],'Main storage location'),column:'col-12'}));
                 if(kind==='outputs'){
-                    row.append(input('Initial lot availability',mapping.release_policy||'pending',value=>{mapping.release_policy=value;},{choices:[{value:'pending',label:'Available (inspection is optional)'},{value:'held',label:'Hold for QA release (plant requirement)'},...(mapping.release_policy==='released'?[{value:'released',label:'Available (marked released)'}]:[])],hint:'Choose a hold only when an authorized plant or food-safety requirement says this material must not be used until QA releases it.',column:'col-12'}));
                     row.append(input('Production code field',mapping.code_field||'',value=>{mapping.code_field=value;},{choices:choices(['text'],'Generate a production code'),column:'col-12'}));
                     row.append(input('Generated code format',mapping.code_rule?'sequence':'uuid',value=>{if(value==='sequence')mapping.code_rule={prefix:'LOT',date_format:'Ymd',digits:5};else delete mapping.code_rule;write();renderProcess();},{choices:[{value:'uuid',label:'Unique system identifier'},{value:'sequence',label:'Prefix, date, and sequence'}],column:'col-12'}));
                     if(mapping.code_rule){
@@ -175,7 +174,7 @@ document.addEventListener('DOMContentLoaded',() => {
                 side.append(card);
             });
             if(!process[kind].length)side.append(create('div',kind==='inputs'?'No input materials configured.':'No output materials configured.','builder-empty mb-3'));
-            side.append(button(kind==='inputs'?'Add material input':'Add material output',()=>{process[kind].push({table:'main',material_id:0,quantity_field:'',quantity_factor:'1',...(kind==='inputs'?{lot_field:''}:{release_policy:'pending',code_field:''})});write();renderProcess();}));journey.append(side);
+            side.append(button(kind==='inputs'?'Add material input':'Add material output',()=>{process[kind].push({table:'main',material_id:0,quantity_field:'',quantity_factor:'1',...(kind==='inputs'?{lot_field:''}:{code_field:''})});write();renderProcess();}));journey.append(side);
             if(sideIndex===0)journey.append(create('div','→','process-connector'));
         });
         container.append(journey);PPMS.enhanceSelects(container);

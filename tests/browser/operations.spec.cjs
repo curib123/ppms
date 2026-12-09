@@ -29,7 +29,6 @@ test('lots, balances and genealogy come from production records, and reports and
   expect(Number(lot.consumed)).toBe(5);
   expect(Number(lot.quantity)).toBe(5);
   expect(lot.availability).toBe('available');
-  expect(lot.inspection_status).toBe('not_inspected');
   const forward=await admin.get(`/api/v1/traceability/${raw.id}/forward`);
   expect(forward.nodes.map(node=>node.code).sort()).toEqual([prefix+'-FIN-A',prefix+'-FIN-B',prefix+'-RAW'].sort());
   expect(forward.edges).toHaveLength(2);
@@ -46,7 +45,7 @@ test('lots, balances and genealogy come from production records, and reports and
   await expect(rawRow).toContainText('5 kg');
   // The source record column names the document that made each lot.
   await expect(rawRow).toContainText('TEST-BROWSER-1');
-  await expect(rawRow).toContainText('Not inspected');
+  await expect(rawRow).toContainText('Available');
   await expect(page.locator('#lots-grid tbody tr').filter({hasText:prefix+'-FIN-B'})).toContainText('TEST-BROWSER-2');
 
   await page.goto('/reports/monthly?'+new URLSearchParams({key:'egg',month}));

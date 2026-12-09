@@ -5,7 +5,6 @@ $navigation = [
     ['path'=>'traceability', 'label'=>'Traceability', 'icon'=>'trace', 'pages'=>['traceability']],
     ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly','operational_reports']],
 ];
-if ($user->can('ppm.qa') || $user->can('ppm.specify') || $user->can('ppm.corrective')) $navigation[] = ['path'=>'quality','label'=>'Quality assurance','icon'=>'quality','pages'=>['quality']];
 if ($user->can('ppm.read')) $navigation[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
 if ($user->can('ppm.review')) $navigation[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews']];
 if ($user->can('ppm.audit')) $navigation[] = ['path'=>'audit','label'=>'Audit history','icon'=>'audit','pages'=>['audit']];

@@ -58,7 +58,7 @@ final class ReviewRegression extends BaseCommand
             $this->check($records->get($admin,$id)['status']==='submitted','Optional review blocked official posting.');
             $this->check($db->table('review_actions')->where('record_id',$id)->countAllResults()===0,'Submission invented a review.');
             $lot=$db->table('material_lots')->where('code',$prefix.'_current')->get()->getRowArray();
-            $this->check($lot!==null&&$lot['quality_status']==='pending','Posting or independent material QA failed.');
+            $this->check($lot!==null&&$lot['quality_status']==='pending','Posting did not leave the new lot available.');
 
             $queueState=function(string $recordId,bool $pending,?string $status)use($queries,$admin,$prefix){
                 $params=['search'=>['value'=>$prefix],'length'=>100];
@@ -112,7 +112,7 @@ final class ReviewRegression extends BaseCommand
             $this->check($historical!==null&&$historical['record_version']===null&&$historical['action']==='approved','Legacy review history was rewritten.');
 
             $this->check($records->get($admin,$id)['status']==='submitted','Optional follow-up changed official posting.');
-            $this->check($db->table('material_lots')->where('id',$lot['id'])->get()->getRowArray()['quality_status']==='pending','Document approval released QA-held material.');
+            $this->check($db->table('material_lots')->where('id',$lot['id'])->get()->getRowArray()['quality_status']==='pending','Document approval changed the lot status.');
             $balance=$db->table('inventory_balances')->where('lot_id',$lot['id'])->get()->getRowArray();
             $this->check(bccomp($balance['quantity'],'2',6)===0,'Optional follow-up changed posted stock.');
 
@@ -126,7 +126,7 @@ final class ReviewRegression extends BaseCommand
             $all=$queries->reviews($admin,['status'=>'all','search'=>['value'=>$prefix],'length'=>100]);
             $this->check(!in_array($withoutReview['id'],array_column($all['data'],'id'),true),'Review-disabled record appeared in the queue.');
             $this->rejects(fn()=>$followup->review($admin,$withoutReview['id'],['version'=>$withoutReview['version'],'action'=>'reviewed','position'=>'Reviewer','remarks'=>'Review disabled']),\DomainException::class,'Disabled optional review accepted an action.');
-            CLI::write('Version-bound reviews, correction reopening, note/check semantics, stale-post rejection, legacy history and independent posting/QA checks passed.','green');
+            CLI::write('Version-bound reviews, correction reopening, note/check semantics, stale-post rejection, legacy history and independent posting checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){
             CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;

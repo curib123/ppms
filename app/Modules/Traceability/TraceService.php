@@ -3,27 +3,21 @@ declare(strict_types=1);
 namespace App\Modules\Traceability;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict};
-use App\Modules\Inventory\InventoryService;
-use App\Modules\Quality\QualityService;
+use App\Modules\Inventory\{InventoryService,LotState};
 use DomainException;
 use SplQueue;
 
 final class TraceService
 {
     public function __construct(private $db){}
-    /**
-     * A lot as shown in the genealogy: material, remaining balance, the record that produced it, and its
-     * quality picture. Hold state and inspection status are separate; an uninspected lot reads "not_inspected".
-     */
+    /** A lot as shown in the genealogy: material, remaining balance, the record that produced it and its availability. */
     private function node(string $id): array
     {
-        $node=$this->db->table('material_lots l')->select("l.id,l.code,l.supplier_code,l.expires_on,l.quality_status,m.name AS material,m.unit,b.quantity,r.id AS record_id,r.production_date,t.document_number,(SELECT i.result FROM quality_inspections i WHERE i.lot_id=l.id ORDER BY i.sequence_id DESC LIMIT 1) AS latest_inspection",false)
+        $node=$this->db->table('material_lots l')->select("l.id,l.code,l.supplier_code,l.expires_on,l.quality_status,m.name AS material,m.unit,b.quantity,r.id AS record_id,r.production_date,t.document_number",false)
             ->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id')
             ->join('production_event_outputs o','o.lot_id=l.id','left')->join('production_events e','e.id=o.event_id','left')->join('form_records r','r.id=e.record_id','left')->join('form_versions v','v.id=r.form_version_id','left')->join('form_templates t','t.id=v.template_id','left')
             ->where(['l.id'=>$id,'l.plant_id'=>1])->get()->getRowArray()??throw new DomainException('Unknown lot.');
-        $node['availability']=QualityService::availability($node);
-        $node['inspection_status']=$node['latest_inspection']??'not_inspected';
-        unset($node['latest_inspection']);
+        $node['availability']=LotState::availability($node);
         return $node;
     }
     public function search(object $user,string $code): array
@@ -32,7 +26,7 @@ final class TraceService
         $rows=$this->db->table('material_lots l')->distinct()->select('l.id,l.code,l.supplier_code,m.name AS material,l.quality_status')
             ->join('materials m','m.id=l.material_id')->join('lot_codes c','c.lot_id=l.id','left')
             ->where('l.plant_id',1)->groupStart()->where('l.id',$code)->orWhere('l.code',$code)->orWhere('l.supplier_code',$code)->orWhere('c.code',$code)->groupEnd()->limit(100)->get()->getResultArray();
-        foreach($rows as &$row)$row['availability']=QualityService::availability($row);
+        foreach($rows as &$row)$row['availability']=LotState::availability($row);
         unset($row);
         return $rows;
     }

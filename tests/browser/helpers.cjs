@@ -1,5 +1,5 @@
 // Shared helpers for the browser acceptance specs. They sign in through the real sign-in page, call the
-// real REST API with a bearer token and drive the same Tom Select pickers people use.
+// real REST API with a bearer token.
 const {expect}=require('@playwright/test');
 const {randomUUID}=require('node:crypto');
 const password=process.env.PPMS_BROWSER_PASSWORD;
@@ -47,42 +47,10 @@ async function submitRecord(api,form,rows,header={}){
     return api.post(`/api/v1/records/${id}/submit`,{operation_id:randomUUID(),version:draft.version});
 }
 
-/** Tries to use a lot in a production record and returns the response of the step that decided. */
-async function useLot(api,form,lot,quantity='1',outputCode='USE-'+randomUUID().slice(0,8).toUpperCase()){
-    const id=randomUUID();
-    const draft=await api.raw.post('/api/v1/records',{id,operation_id:randomUUID(),form_version_id:form,production_date:plantDate(),header:{},rows:[{source:lot,qty:quantity,code:outputCode}]});
-    if(!draft.ok())return draft;
-    return api.raw.post(`/api/v1/records/${id}/submit`,{operation_id:randomUUID(),version:(await draft.json()).data.version});
-}
-
 async function findLot(api,code){
     const found=await api.get('/api/v1/traceability/search',{code});
     expect(found,'Lot '+code+' was not found.').toHaveLength(1);
     return found[0];
 }
 
-/** Receives a new lot of the QA browser material and returns its id and code. */
-async function receiveLot(api,form,quantity='10'){
-    const code='BQA-'+randomUUID().slice(0,8).toUpperCase();
-    await submitRecord(api,form,[{qty:quantity,code}]);
-    return {code,id:(await findLot(api,code)).id};
-}
-
-/** Picks a value in a Tom Select remote lookup inside `scope`. */
-async function selectReference(scope,name,term){
-    const native=scope.locator(`select[name="${name}"]`);
-    const wrapper=native.locator('..').locator('.ts-wrapper');
-    await wrapper.locator('.ts-control').click();
-    await wrapper.locator('.ts-control input:not(.items-placeholder), .ts-dropdown input.dropdown-input').first().fill(term);
-    await wrapper.locator('.ts-dropdown .option:visible').filter({hasText:term}).first().click();
-    await expect(native).not.toHaveValue('');
-}
-
-/** Searches a server-side grid and waits for the filtered result. */
-async function searchGrid(page,gridId,term){
-    const search=page.locator(`#${gridId}_wrapper input[type="search"]`);
-    await search.fill(term);
-    return page.locator(`#${gridId} tbody tr`).filter({hasText:term});
-}
-
-module.exports={password,plantDate,signIn,apiAs,formVersion,submitRecord,useLot,findLot,receiveLot,selectReference,searchGrid};
+module.exports={password,plantDate,signIn,apiAs,formVersion,submitRecord,findLot};

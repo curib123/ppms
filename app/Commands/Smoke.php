@@ -5,7 +5,7 @@ use CodeIgniter\CLI\CLI;
 use App\Modules\Core\{Values,Conflict};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
-use App\Modules\Quality\QualityService;
+use App\Modules\Inventory\LotState;
 use App\Modules\Traceability\TraceService;
 use App\Modules\Inventory\InventoryService;
 
@@ -29,7 +29,7 @@ final class Smoke extends BaseCommand
             public function isBanned():bool{return false;}
         };
         try{
-            $config=new ConfigurationService($db);$records=new RecordService($db);$followup=new FollowupService($db);$quality=new QualityService($db);$trace=new TraceService($db);
+            $config=new ConfigurationService($db);$records=new RecordService($db);$followup=new FollowupService($db);$trace=new TraceService($db);
             $prefix='smoke_'.bin2hex(random_bytes(4));
             $dept=$config->master($actor,'departments',['code'=>$prefix,'name'=>'Test department']);
             $raw=$config->master($actor,'materials',['code'=>$prefix.'_raw','name'=>'Test raw','unit'=>'kg']);
@@ -41,7 +41,7 @@ final class Smoke extends BaseCommand
             $publish=function(string $key,array $columns,array $process,bool $review=false)use($config,$actor,$prefix,$dept){
                 return $config->publish($actor,['template_key'=>$prefix.'_'.$key,'document_number'=>'TEST','title'=>'Test '.$key,'department_id'=>$dept,'schema'=>['header'=>[['key'=>'remarks','label'=>'Remarks','type'=>'text']],'columns'=>$columns,'summary'=>[['key'=>'total','label'=>'Total','op'=>'SUM','column'=>'qty']]],'process'=>$process,'review_enabled'=>$review]);
             };
-            // Receipt lots are never inspected and never need to be; the transform keeps the legacy "released" policy.
+            // The transform keeps the legacy "released" policy.
             $receipt=$publish('receipt',[$qty,$code],['outputs'=>[['material_id'=>$raw,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]);
             $transform=$publish('transform',[$lot,$qty,$code],['inputs'=>[['material_id'=>$raw,'lot_field'=>'source','quantity_field'=>'qty']],'outputs'=>[['material_id'=>$mid,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'released']]],true);
             $finish=$publish('finish',[$lot,$qty,$code],['inputs'=>[['material_id'=>$mid,'lot_field'=>'source','quantity_field'=>'qty']],'outputs'=>[['material_id'=>$finished,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]);
@@ -63,8 +63,8 @@ final class Smoke extends BaseCommand
             $status=fn($id)=>$db->table('material_lots')->where('id',$id)->get()->getRowArray()['quality_status'];
             $a=$submit($create($receipt,[['qty'=>'10.5','code'=>$prefix.'A']]));
             $root=$lotId($prefix.'A');
-            // Submission alone makes the lot available. Nobody inspected it, and the next record may use it.
-            $this->check($status($root)==='pending'&&$db->table('quality_inspections')->where('lot_id',$root)->countAllResults()===0,'The receipt lot should be uninspected and available.');
+            // Submission alone makes the lot available and the next record may use it.
+            $this->check($status($root)==='pending','The receipt lot should be available.');
             $b=$submit($create($transform,[['source'=>$root,'qty'=>'3.25','code'=>$prefix.'B'],['source'=>$root,'qty'=>'2.25','code'=>$prefix.'C']]));
             $bLot=$lotId($prefix.'B');$cLot=$lotId($prefix.'C');
             $this->check(bccomp($balance($root),'5',6)===0,'Balance not reconciled.');
@@ -73,7 +73,7 @@ final class Smoke extends BaseCommand
             $this->check($records->get($actor,$b['id'])['status']==='submitted','Review mutated submission status.');
             $c=$submit($create($finish,[['source'=>$bLot,'qty'=>'1','code'=>$prefix.'D']]));
             $dLot=$lotId($prefix.'D');
-            $this->check($status($dLot)==='pending'&&QualityService::availability(['quality_status'=>$status($dLot)])==='available','Release policy ignored.');
+            $this->check($status($dLot)==='pending'&&LotState::availability(['quality_status'=>$status($dLot)])==='available','Release policy ignored.');
             $bad=$create($transform,[['source'=>$root,'qty'=>'4','code'=>$prefix.'ROLLBACK1'],['source'=>$root,'qty'=>'4','code'=>$prefix.'ROLLBACK2']]);
             try{$submit($bad);throw new \RuntimeException('Insufficient stock was accepted.');}catch(Conflict){}
             $this->check(bccomp($balance($root),'5',6)===0,'Failed submission deducted stock.');
@@ -89,16 +89,16 @@ final class Smoke extends BaseCommand
             $this->check(count($allNodes)===4&&count($allEdges)===3&&isset($allNodes[$cLot],$allNodes[$dLot]),'Forward traversal incorrect.');
             $back=$trace->page($actor,$dLot,'backward',100);
             $this->check(count($back['nodes'])===3&&count($back['edges'])===2,'Backward traversal incorrect.');
-            $this->check($back['nodes'][0]['availability']==='available'&&$back['nodes'][0]['inspection_status']==='not_inspected','Trace nodes must show availability and an honest inspection status.');
+            $this->check($back['nodes'][0]['availability']==='available','Trace nodes must show availability.');
             $cursor=$trace->page($actor,$root,'forward',1)['next_cursor'];
-            $quality->setStatus($actor,$dLot,['status'=>'held','reason'=>'Integration check']);
+            $db->table('material_lots')->where('id',$dLot)->update(['quality_status'=>'held']);$db->query('UPDATE plants SET graph_revision=graph_revision+1 WHERE id=1');
             try{$trace->page($actor,$root,'forward',1,$cursor);throw new \RuntimeException('Stale traversal accepted.');}catch(Conflict){}
             $this->check($trace->audit($actor)['acyclic'],'Graph integrity failed.');
-            // An explicit hold is enforced by the next production record; lifting it restores use.
+            // A hold is enforced by the next production record; without it the lot is usable.
             $held=$create($useFinished,[['source'=>$dLot,'qty'=>'0.5']]);
             try{$submit($held);throw new \RuntimeException('A held lot was consumed.');}catch(Conflict){}
             $this->check(bccomp($balance($dLot),'1',6)===0,'A refused consumption changed the balance.');
-            $quality->setStatus($actor,$dLot,['status'=>'released','reason'=>'Test release']);
+            $db->table('material_lots')->where('id',$dLot)->update(['quality_status'=>'released']);
             $submit($held);
             $this->check(bccomp($balance($dLot),'0.5',6)===0,'Consumption after release did not reduce the balance.');
             $stock=new InventoryService($db);

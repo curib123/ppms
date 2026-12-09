@@ -5,7 +5,7 @@ use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Values,Forbidden,Conflict};
 use App\Modules\Forms\{ConfigurationService,PaperLayout};
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
-use App\Modules\Quality\QualityService;
+use App\Modules\Inventory\LotState;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Traceability\TraceService;
 use DomainException;
@@ -65,9 +65,9 @@ final class Ppm extends BaseController
         $lots=(new QueryService($db))->lots($u)->orderBy('l.created_at','DESC')->limit(1000)->get()->getResultArray();
         $reviews=$db->table('review_actions')->where('record_id',$r['id'])->orderBy('id')->get()->getResultArray();
         // Material movement is derived from the posted record: nothing here is typed in twice.
-        $outputs=$db->table('production_events e')->select("e.row_index,l.id,l.code,m.name AS material,o.quantity,m.unit,l.quality_status,b.quantity AS remaining,(SELECT i.result FROM quality_inspections i WHERE i.lot_id=l.id ORDER BY i.sequence_id DESC LIMIT 1) AS latest_inspection",false)
+        $outputs=$db->table('production_events e')->select("e.row_index,l.id,l.code,m.name AS material,o.quantity,m.unit,l.quality_status,b.quantity AS remaining",false)
             ->join('production_event_outputs o','o.event_id=e.id')->join('material_lots l','l.id=o.lot_id')->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id','left')->where('e.record_id',$r['id'])->orderBy('e.row_index')->get()->getResultArray();
-        foreach($outputs as &$output){$output['availability']=QualityService::availability($output);$output['inspection_status']=$output['latest_inspection']??'not_inspected';}
+        foreach($outputs as &$output){$output['availability']=LotState::availability($output);}
         unset($output);
         $consumed=$db->table('production_events e')->select('e.row_index,l.id,l.code,m.name AS material,i.quantity,m.unit,b.quantity AS remaining')
             ->join('production_event_inputs i','i.event_id=e.id')->join('material_lots l','l.id=i.lot_id')->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id','left')->where('e.record_id',$r['id'])->orderBy('e.row_index')->get()->getResultArray();

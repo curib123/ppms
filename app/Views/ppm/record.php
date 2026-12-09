@@ -314,7 +314,7 @@ $globalRow = 0;
     <section class="panel record-submit mt-3" aria-labelledby="record-submit-title">
         <div>
             <h2 id="record-submit-title">Submit production data</h2>
-            <p>Submission validates the saved document. Once it succeeds the record is official and its material movement and traceability are worked out from it. No inspection or approval is needed first; optional reviews and quality inspections can follow afterward.</p>
+            <p>Submission validates the saved document. Once it succeeds the record is official and its material movement and traceability are worked out from it. No approval is needed first; optional reviews can follow afterward.</p>
         </div>
         <form method="post" action="<?= site_url('production/submit/' . $record['id']) ?>" id="submit-record">
             <?= csrf_field() ?>
@@ -328,18 +328,14 @@ $globalRow = 0;
     // Everything below is derived from the posted record; remaining quantities move as later records use these lots.
     $plain = static fn($value): string => $value === null || $value === '' ? '—' : (string) preg_replace('/(\.\d*?[1-9])0+$|\.0+$/', '$1', (string) $value);
     $availabilityLabel = ['available'=>'Available','held'=>'On hold','rejected'=>'Rejected'];
-    $inspectionLabel = ['not_inspected'=>'Not inspected','pending'=>'Pending','passed'=>'Passed','failed'=>'Failed'];
-    $canQa = $user->can('ppm.qa');
-    $recordId = rawurlencode((string) $record['id']);
 ?>
 <section class="panel mt-3" aria-labelledby="movement-title">
     <div class="panel-heading">
-        <div><h2 id="movement-title">Material movement</h2><p>Worked out from this record, so nothing is entered twice. Inspection is optional; only a hold or rejection stops a lot being used.</p></div>
-        <?php if ($canQa): ?><div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-secondary" href="<?= site_url('quality') ?>?tab=inspections&amp;record=<?= $recordId ?>">Inspections for this record</a><a class="btn btn-sm btn-outline-secondary" href="<?= site_url('quality') ?>?new_action=1&amp;record=<?= $recordId ?>">Raise corrective action</a></div><?php endif ?>
+        <div><h2 id="movement-title">Material movement</h2><p>Worked out from this record, so nothing is entered twice. A held or rejected lot cannot be used.</p></div>
     </div>
     <?php if ($outputs): ?>
     <h3 class="fs-6">Produced</h3>
-    <div class="table-responsive mb-3"><table class="table align-middle"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Produced</th><th>Remaining</th><th>Availability</th><th>Inspection</th><?php if ($canQa): ?><th>Quality</th><?php endif ?></tr></thead><tbody>
+    <div class="table-responsive mb-3"><table class="table align-middle"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Produced</th><th>Remaining</th><th>Availability</th></tr></thead><tbody>
     <?php foreach ($outputs as $o): ?><tr>
         <td><?= esc($o['row_index']) ?></td>
         <td><a href="<?= site_url('traceability').'?root='.rawurlencode($o['id']) ?>"><?= esc($o['code']) ?></a></td>
@@ -347,8 +343,6 @@ $globalRow = 0;
         <td><?= esc($plain($o['quantity']).' '.$o['unit']) ?></td>
         <td><?= esc($plain($o['remaining']).' '.$o['unit']) ?></td>
         <td><span class="status-badge status-<?= esc($o['availability'],'attr') ?>"><?= esc($availabilityLabel[$o['availability']] ?? $o['availability']) ?></span></td>
-        <td><span class="status-badge status-<?= esc($o['inspection_status'],'attr') ?>"><?= esc($inspectionLabel[$o['inspection_status']] ?? $o['inspection_status']) ?></span></td>
-        <?php if ($canQa): ?><td><a class="btn btn-sm btn-outline-secondary" href="<?= site_url('quality') ?>?lot=<?= rawurlencode($o['id']) ?>">Inspect</a></td><?php endif ?>
     </tr><?php endforeach ?>
     </tbody></table></div>
     <?php endif ?>

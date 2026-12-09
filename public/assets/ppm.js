@@ -9,9 +9,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (className) e.className = className;
         return e;
     };
-    // Display names for lot states. "Available" covers lots nobody has held; QA inspection is optional.
+    // Display names for lot availability.
     const AVAILABILITY={available:'Available',held:'On hold',rejected:'Rejected'};
-    const INSPECTION={not_inspected:'Not inspected',pending:'Inspection pending',passed:'Passed',failed:'Failed'};
     const plain=value=>value===null||value===undefined||value===''?'—':String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1');
 
     // DataTables is for management grids, not editable production documents.
@@ -29,8 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ]
         });
         if ($('lots-grid')) {
-            // Lots are browsed here, next to the genealogy. Availability is what production honours;
-            // the inspection result is optional QA information and "not inspected" is never a pass.
+            // Lots are browsed here, next to the genealogy. Availability is what production honours.
             const table=$('lots-grid');
             const text=(value,className)=>create('span',value,className).outerHTML;
             const stamp=(value,labels)=>create('span',labels[value]||String(value||'—').replaceAll('_',' '),'status-badge status-'+String(value||'').replace(/[^a-z0-9_-]/gi,'')).outerHTML;
@@ -51,15 +49,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     }},
                     {data:'quantity',render:(value,type,row)=>type==='display'?text(plain(value)+' '+row.unit):value},
                     {data:'availability',render:(value,type)=>type==='display'?stamp(value,AVAILABILITY):value},
-                    {data:'inspection_status',render:(value,type)=>type==='display'?stamp(value,INSPECTION):value},
                     {data:'expires_on',render:(value,type)=>type==='display'?text(value||'—'):value},
                     {data:'id',orderable:false,searchable:false,render:(id,type)=>{
                         if(type!=='display')return id;
                         const div=create('div',undefined,'d-flex flex-wrap gap-2');
                         const a=create('a','Trace','btn btn-sm btn-outline-secondary');a.href=url('traceability')+'?root='+encodeURIComponent(id);div.append(a);
-                        if(table.dataset.canQuality==='1'){
-                            const q=create('a','Inspect','btn btn-sm btn-outline-primary');q.href=url('quality')+'?lot='+encodeURIComponent(id);div.append(q);
-                        }
                         return div.outerHTML;
                     }}
                 ]
@@ -95,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
         function inspect(n){
             detail.replaceChildren();
             const title=create('strong',n.code+' — '+n.material);
-            const p=create('p','Remaining: '+plain(n.quantity)+' '+n.unit+' · '+(AVAILABILITY[n.availability]||n.availability)+' · '+(INSPECTION[n.inspection_status]||n.inspection_status)+' · Expires: '+(n.expires_on||'not set'),'mb-1');
+            const p=create('p','Remaining: '+plain(n.quantity)+' '+n.unit+' · '+(AVAILABILITY[n.availability]||n.availability)+' · Expires: '+(n.expires_on||'not set'),'mb-1');
             detail.append(title,p);
             if(n.record_id){
                 const a=create('a',(n.document_number||'Production record')+(n.production_date?' · '+n.production_date:''));a.href=url('production/record/'+encodeURIComponent(n.record_id));
@@ -127,7 +121,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const elements=[];
                 for(const n of page.nodes){
                     if(nodes.has(n.id))continue;nodes.set(n.id,n);
-                    const b=create('button',n.code+' · '+n.material+' · '+(AVAILABILITY[n.availability]||n.availability)+' · '+(INSPECTION[n.inspection_status]||n.inspection_status),'btn btn-sm btn-outline-secondary');
+                    const b=create('button',n.code+' · '+n.material+' · '+(AVAILABILITY[n.availability]||n.availability),'btn btn-sm btn-outline-secondary');
                     b.type='button';b.addEventListener('click',()=>{inspect(n);if(cy)cy.getElementById(n.id).select();});list.append(b);
                     elements.push({data:{id:n.id,label:n.code,availability:n.availability}});
                 }

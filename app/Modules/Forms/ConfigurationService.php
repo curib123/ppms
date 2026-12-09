@@ -131,9 +131,9 @@ final class ConfigurationService
                         if(!in_array($format,['Ymd','ymd','Ym','none'],true)||$digits<3||$digits>8)throw new DomainException('Invalid production code date or sequence length.');
                         $row['code_rule']=['prefix'=>$prefix,'date_format'=>$format,'digits'=>$digits];
                     }
-                    // pending and released both leave the new lot available (inspection stays optional); held
-                    // is the explicit plant requirement that QA must release a lot before it is used.
+                    // New lots are always available. Revisions saved with the retired "held" policy become pending.
                     if(!in_array($row['release_policy'],['pending','released','held'],true))throw new DomainException('Invalid release policy.');
+                    if($row['release_policy']==='held')$row['release_policy']='pending';
                     foreach(['supplier_field'=>'supplier_reference','expiry_field'=>'date','supplier_code_field'=>'text'] as $field=>$type){
                         $v=$m[$field]??'';
                         if(!is_string($v)||($v!==''&&($columns[$v]??null)!==$type))throw new DomainException('Invalid output reference mapping.');

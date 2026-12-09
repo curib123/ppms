@@ -5,8 +5,7 @@ namespace App\Modules\Production;
 use App\Modules\Core\{Access,Values,Transaction,Conflict,Forbidden};
 use App\Modules\Forms\{PaperLayout,Schema,SheetLayout};
 use App\Modules\Traceability\Graph;
-use App\Modules\Inventory\InventoryService;
-use App\Modules\Quality\QualityService;
+use App\Modules\Inventory\{InventoryService,LotState};
 use DomainException;
 
 final class RecordService
@@ -215,9 +214,7 @@ final class RecordService
             $qty=$this->mappedQuantity($row,$m);
             $actual=$this->db->query('SELECT l.*,b.quantity FROM material_lots l JOIN inventory_balances b ON b.lot_id=l.id WHERE l.id=? AND l.plant_id=1 FOR UPDATE',[$lot])->getRowArray();
             if(!$actual||(int)$actual['material_id']!==$m['material_id'])throw new DomainException('Input lot is unavailable or is not the mapped material.');
-            // Inspection is optional: a lot that was never inspected, or whose inspection is pending, is
-            // usable. Only an explicit QA hold, a rejection, retirement or expiry refuses it.
-            QualityService::assertUsable($actual,$r['production_date']);
+            LotState::assertUsable($actual,$r['production_date']);
             $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
             $stock->location($location);
             $total=bcadd($allocations[$lot][$location]??'0',$qty,6);
@@ -238,12 +235,7 @@ final class RecordService
             if($this->db->table('material_lots')->where(['plant_id'=>1,'code'=>$code])->countAllResults())throw new Conflict('Duplicate output lot code: '.$code);
             $expiry=$row[$m['expiry_field']]??null;
             if($expiry!==null&&$expiry<$r['production_date'])throw new DomainException('Output expiry precedes production.');
-            // A configured specification never makes inspection compulsory. A plant that must clear new
-            // lots before use sets the explicit "held" policy on that output; the hold is logged and
-            // enforced until QA releases it.
-            $startHeld=($m['release_policy']??'')==='held';
-            $this->db->table('material_lots')->insert(['id'=>$lot,'plant_id'=>1,'material_id'=>$m['material_id'],'code'=>$code,'quality_status'=>$startHeld?'held':($m['release_policy']==='released'?'released':'pending'),'supplier_id'=>$row[$m['supplier_field']]??null,'supplier_code'=>$row[$m['supplier_code_field']]??null,'expires_on'=>$expiry]);
-            if($startHeld)$this->db->table('quality_checks')->insert(['lot_id'=>$lot,'user_id'=>$r['user_id'],'previous_status'=>'pending','new_status'=>'held','reason'=>'Held when produced: this process requires QA release before use.']);
+            $this->db->table('material_lots')->insert(['id'=>$lot,'plant_id'=>1,'material_id'=>$m['material_id'],'code'=>$code,'quality_status'=>($m['release_policy']??'')==='released'?'released':'pending','supplier_id'=>$row[$m['supplier_field']]??null,'supplier_code'=>$row[$m['supplier_code_field']]??null,'expires_on'=>$expiry]);
             $this->db->table('production_event_outputs')->insert(['event_id'=>$event,'lot_id'=>$lot,'quantity'=>$qty]);
             $location=isset($m['location_field'])&&$m['location_field']!==''?(int)($row[$m['location_field']]??0):1;
             $stock->move($lot,$location,$qty,'production',(int)$r['user_id'],'Production output',$event);

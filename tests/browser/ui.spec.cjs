@@ -48,7 +48,7 @@ test('shared interface supports persistent themes, real charts, table filters an
     await login(page);
     await theme(page,'light');
     await expect(page.locator('#production-chart')).toHaveCount(1);
-    await expect(page.locator('#quality-chart')).toHaveCount(1);
+    await expect(page.locator('#department-chart')).toHaveCount(1);
     await expect(page.locator('#dashboard-data')).toHaveCount(1);
     await screenshot(page,testInfo,'ui-dashboard-light');
     await theme(page,'dark');

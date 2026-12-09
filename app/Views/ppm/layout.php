@@ -27,6 +27,9 @@ $username = (string)($user->username ?? 'Personnel');
 <link rel="stylesheet" href="<?= base_url('assets/vendor/dataTables.bootstrap5.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/vendor/tom-select.bootstrap5.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/ppm.css') ?>">
+<?php if ($page === 'traceability'): ?>
+<link rel="stylesheet" href="<?= base_url('assets/traceability.css') ?>">
+<?php endif ?>
 <?php if ($page === 'configuration'): ?>
 <link rel="stylesheet" href="<?= base_url('assets/form-setup.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/template-worksheet.css') ?>">

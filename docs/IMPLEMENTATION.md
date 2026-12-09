@@ -123,7 +123,9 @@ Optional review actions also require the viewed record's current `version`. The 
 
 ## Traceability and lots
 
-**Traceability** is the one place lots are browsed. Its lot grid shows the code, material, the **source record** (document number and production date, linked to the record), the remaining quantity and availability. It searches by lot, supplier code, material and source document, filters by availability and sorts by any column. **Trace** opens the lot's genealogy.
+**Traceability** guides users through finding a lot, choosing sources or outputs, and reviewing the trace. Search by exact lot code, supplier code or ID, or open **Browse lots** to search and filter the lot grid. The grid shows the source record, remaining quantity and availability. Choose **Trace** on a row to select the direction. Links from production records and reports open a source trace for the selected lot.
+
+The result groups lots by their distance from the starting lot. Select a lot to see its balance, availability, expiry and production record. **Connections and production records** shows individual source-to-output links. **View network map** opens the graphical view.
 
 - **Genealogy:** iterative breadth-first traversal with a visited set, bounded node/edge pages, forward/backward traces and Kahn cycle auditing. Default pages contain 100 nodes, with a 500-node maximum. Opaque trace cursors bind to user and graph revision, expire and may only be advanced once; restart after invalidation. Each node carries its balance, source record and availability.
 - **Audit:** the graph audit checks that the genealogy is acyclic and that lot balances equal their location balances and their ledger. It reports `balances_reconciled`.

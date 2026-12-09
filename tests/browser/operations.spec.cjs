@@ -39,6 +39,7 @@ test('lots, balances and genealogy come from production records, and reports and
 
   await signIn(page,'admin@example.test');
   await page.getByRole('link',{name:'Traceability',exact:true}).click();
+  await page.getByText('Browse lots',{exact:true}).click();
   await page.locator('#lots-grid_wrapper input[type="search"]').fill(prefix);
   const rawRow=page.locator('#lots-grid tbody tr').filter({hasText:prefix+'-RAW'});
   await expect(page.locator('#lots-grid tbody tr')).toHaveCount(3);

@@ -3,7 +3,7 @@ const password=process.env.PPMS_BROWSER_PASSWORD;
 // Retired modules. Nothing may link to them.
 const RETIRED_LINKS=['Inventory & quality','Stock operations','Dispatch & recalls','Quality assurance'];
 const RETIRED_PAGES=['/inventory','/stock','/stock/reconcile','/distribution','/recall','/quality'];
-test('authenticated browser production, genealogy, reporting and permission acceptance',async({page})=>{
+test('authenticated browser production, genealogy, reporting and permission acceptance',async({page},testInfo)=>{
     if(!password)throw new Error('PPMS_BROWSER_PASSWORD must be set for disposable test users.');
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
@@ -44,20 +44,29 @@ test('authenticated browser production, genealogy, reporting and permission acce
     const finished=page.getByRole('link',{name:'BROWSER-FINISHED-001',exact:true});
     await expect(finished).toBeVisible();
     await finished.click();
+    await expect(page.getByRole('heading',{name:'Source lots',exact:true})).toBeVisible();
     await expect(page.locator('#trace-status')).toHaveText('Trace complete.');
-    await expect(page.locator('#trace-count')).toHaveText('2 lots · 1 relationships');
+    await expect(page.locator('#trace-count')).toHaveText('2 lots · 1 connection');
     await expect(page.locator('#trace-list')).toContainText('BROWSER-RAW-001');
     await expect(page.locator('#trace-list')).toContainText('BROWSER-FINISHED-001');
+    await page.screenshot({path:testInfo.outputPath('trace-desktop.png')});
+    await expect(page.locator('#trace-graph canvas').first()).toHaveCount(0);
+    await page.getByText('View network map',{exact:true}).click();
     await expect(page.locator('#trace-graph canvas').first()).toBeVisible();
     await page.locator('#trace-list').getByRole('button',{name:/BROWSER-RAW-001/}).click();
-    await expect(page.locator('#trace-detail')).toContainText('Remaining: 6.25 kg');
+    await expect(page.locator('#trace-detail')).toContainText('6.25 kg');
     await expect(page.locator('#trace-detail')).toContainText('Available');
+    await page.getByText('Connections and production records',{exact:true}).click();
+    await expect(page.locator('#trace-edges')).toContainText('BROWSER-RAW-001 → BROWSER-FINISHED-001');
+    await expect(page.locator('#trace-edges').getByRole('link',{name:'Open production record'})).toBeVisible();
     await page.getByRole('link',{name:'Reports',exact:true}).click();
     await expect(page.locator('#report-grid')).toContainText('Browser receipt');
     await expect(page.locator('#report-grid')).toContainText('Browser transformation');
 
-    // Lots are browsed beside the genealogy; no separate inventory module exists.
+    // A lot found in the grid opens the direction step of the trace.
     await page.getByRole('link',{name:'Traceability',exact:true}).click();
+    await expect(page.locator('#trace-browse')).not.toHaveAttribute('open','');
+    await page.getByText('Browse lots',{exact:true}).click();
     await expect(page.locator('#lots-grid')).toBeVisible();
     const search=page.locator('#lots-grid_wrapper input[type="search"]');
     await search.fill('BROWSER-RAW-001');
@@ -67,7 +76,26 @@ test('authenticated browser production, genealogy, reporting and permission acce
     await expect(lotRow).toContainText('TEST-BROWSER-1'); // the record that made the lot
     await expect(lotRow).toContainText('Available');
     // Production personnel cannot configure forms or reach retired pages.
-    await expect(lotRow.getByRole('link',{name:'Trace',exact:true})).toBeVisible();
+    await lotRow.getByRole('link',{name:'Trace',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'What do you want to find?'})).toBeVisible();
+    await expect(page.locator('#trace-starting-lot')).toContainText('BROWSER-RAW-001');
+    await page.getByRole('radio',{name:/Where did it go/}).check();
+    await page.getByRole('button',{name:'Start trace',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Lots made from this material',exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Direct outputs',exact:true})).toBeVisible();
+    await expect(page.locator('#trace-list')).toContainText('BROWSER-FINISHED-001');
+
+    // Exact search, the stepper's back action, and the result path fit a phone viewport.
+    await page.setViewportSize({width:390,height:844});
+    await page.getByRole('button',{name:'Find a lot',exact:true}).click();
+    await page.getByRole('searchbox',{name:'Lot or supplier code'}).fill('BROWSER-FINISHED-001');
+    await page.getByRole('button',{name:'Find lot',exact:true}).click();
+    await page.locator('#trace-results').getByRole('button',{name:/BROWSER-FINISHED-001/}).click();
+    await page.getByRole('button',{name:'Start trace',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Direct sources',exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath('trace-mobile.png')});
+    await page.setViewportSize({width:1280,height:720});
     for(const label of RETIRED_LINKS)await expect(page.getByRole('link',{name:label,exact:true})).toHaveCount(0);
     await expect(page.getByRole('link',{name:'Forms & configuration',exact:true})).toHaveCount(0);
     const restricted=await page.request.get('/configuration');
@@ -83,6 +111,7 @@ test('authenticated browser production, genealogy, reporting and permission acce
     for(const path of RETIRED_PAGES)expect((await page.request.get(path)).status(),path).toBe(404);
     await page.getByRole('link',{name:'Audit history',exact:true}).click();
     await expect(page.locator('#audit-grid tbody')).toContainText('record.submit');
+    await page.waitForLoadState('domcontentloaded');
     await page.setViewportSize({width:390,height:844});
     await page.getByRole('button',{name:'Toggle navigation'}).click();
     await expect(page.getByRole('link',{name:'Production',exact:true})).toBeVisible();

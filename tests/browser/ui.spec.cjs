@@ -50,6 +50,10 @@ test('shared interface supports persistent themes, real charts, table filters an
     await expect(page.locator('#production-chart')).toHaveCount(1);
     await expect(page.locator('#department-chart')).toHaveCount(1);
     await expect(page.locator('#dashboard-data')).toHaveCount(1);
+    await page.getByText('View chart data', { exact: true }).click();
+    await expect(page.locator('.chart-data dd')).toHaveCount(14);
+    await expect(page.locator('.chart-data table')).toHaveCount(0);
+    await page.getByText('View chart data', { exact: true }).click();
     await screenshot(page,testInfo,'ui-dashboard-light');
     await theme(page,'dark');
     await page.reload();
@@ -65,6 +69,7 @@ test('shared interface supports persistent themes, real charts, table filters an
     await expect(search).toHaveValue('');
     await theme(page,'light');
     await page.getByRole('link',{name:'Dashboard',exact:true}).click();
+    await page.waitForLoadState('domcontentloaded');
     await page.setViewportSize({width:390,height:844});
     await page.getByRole('button',{name:'Toggle navigation'}).click();
     await expect(page.getByRole('link',{name:'Production',exact:true})).toBeVisible();

@@ -11,7 +11,27 @@ $metricCards = [
 <?php foreach ($metricCards as [$key,$label,$icon,$caption]): ?><section class="panel metric"><div class="metric-top"><span><?= esc($label) ?></span><span class="metric-icon"><?= view('ppm/components/icon',['name'=>$icon]) ?></span></div><strong><?= number_format((int)($metrics[$key]??0)) ?></strong><p><?= esc($caption) ?></p></section><?php endforeach ?>
 </div>
 <div class="dashboard-charts">
-    <section class="panel chart-panel"><div class="panel-heading"><div><h2>Production activity</h2><p>Official records by production date</p></div><span class="subtle-label">Last 14 days</span></div><div class="chart-frame"><canvas id="production-chart" role="img" aria-label="Official production records over the last fourteen days"></canvas></div><div class="chart-empty" data-chart-empty="production-chart" hidden>No official records in this period. Submitted records will appear here.</div><details class="chart-data"><summary>View chart data</summary><table class="table table-sm"><thead><tr><th>Date</th><th>Official records</th></tr></thead><tbody><?php foreach ($analytics['days'] as $day): ?><tr><td><?= esc($day['date']) ?></td><td><?= esc($day['records']) ?></td></tr><?php endforeach ?></tbody></table></details></section>
+    <section class="panel chart-panel">
+        <div class="panel-heading">
+            <div><h2>Production activity</h2><p>Official records by production date</p></div>
+            <span class="subtle-label">Last 14 days</span>
+        </div>
+        <div class="chart-frame">
+            <canvas id="production-chart" role="img" aria-label="Official production records over the last fourteen days"></canvas>
+        </div>
+        <div class="chart-empty" data-chart-empty="production-chart" hidden>No official records in this period. Submitted records will appear here.</div>
+        <details class="chart-data">
+            <summary>View chart data</summary>
+            <dl class="row row-cols-2 row-cols-md-4 g-3 mt-2 mb-0 small">
+                <?php foreach ($analytics['days'] as $day): ?>
+                    <div class="col">
+                        <dt class="text-secondary fw-normal"><?= esc($day['date']) ?></dt>
+                        <dd class="mb-0"><?= esc($day['records']) ?> official <?= (int) $day['records'] === 1 ? 'record' : 'records' ?></dd>
+                    </div>
+                <?php endforeach ?>
+            </dl>
+        </details>
+    </section>
 </div>
 <div class="dashboard-lower">
     <section class="panel"><div class="panel-heading"><div><h2>Recent production</h2><p>Latest official records in your workspace</p></div><a class="text-action" href="<?= site_url('production') ?>">View records</a></div>

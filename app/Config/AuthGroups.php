@@ -1,35 +1,35 @@
 <?php
+
+declare(strict_types=1);
+
 namespace Config;
-class AuthGroups extends \CodeIgniter\Shield\Config\AuthGroups
+
+use CodeIgniter\Shield\Config\AuthGroups as ShieldAuthGroups;
+
+class AuthGroups extends ShieldAuthGroups
 {
+    public const ADMIN_ROLE = 'admin';
+    public const ALL_DEPARTMENTS = 'ppm.departments.all';
+    public const PLANT_WIDE_PERMISSIONS = ['ppm.configure', 'ppm.audit'];
+
     public string $defaultGroup = 'personnel';
-    public array $groups = [
-        'admin'=>['title'=>'Administrator','description'=>'Configuration and operational administration'],
-        'personnel'=>['title'=>'Production personnel','description'=>'Assigned data entry'],
-        'qa'=>['title'=>'Quality officer','description'=>'Evaluation, review and controlled amendment of records'],
-        'supervisor'=>['title'=>'Supervisor','description'=>'Optional checks and reviews'],
-        'junior_supervisor'=>['title'=>'Junior supervisor','description'=>'Optional checking'],
-        'senior_supervisor'=>['title'=>'Senior supervisor','description'=>'Optional review and approval'],
-        'warehouse'=>['title'=>'Warehouse personnel','description'=>'Read access to records, lots and genealogy'],
-        'auditor'=>['title'=>'Auditor','description'=>'Read-only records and genealogy'],
-        'document_controller'=>['title'=>'Document controller','description'=>'Controlled templates and reference data'],
-        'plant_manager'=>['title'=>'Plant manager','description'=>'Plant-wide reporting and optional approvals'],
-        'team_leader'=>['title'=>'Team leader','description'=>'Assigned-department production and optional review'],
-    ];
+
+    // RoleSettings supplies both properties from the database.
+    public array $groups = [];
+    public array $matrix = [];
+
     public array $permissions = [
-        'ppm.read'=>'Read production records and lots','ppm.submit'=>'Submit production records',
-        'ppm.configure'=>'Configure master data and templates',
-        'ppm.review'=>'Record optional review actions','ppm.manage'=>'Administer accounts',
-        'ppm.evaluate'=>'Evaluate submitted records','ppm.check'=>'Check submitted records','ppm.approve'=>'Record optional approval of submitted records',
-        'ppm.amend'=>'Record controlled amendments','ppm.reverse'=>'Reverse a submitted record and retire the lots it made','ppm.audit'=>'View audit history',
-    ];
-    public array $matrix = [
-        'admin'=>['ppm.*'],'personnel'=>['ppm.read','ppm.submit'],
-        'qa'=>['ppm.read','ppm.review','ppm.evaluate','ppm.amend'],'supervisor'=>['ppm.read','ppm.review','ppm.check'],
-        'junior_supervisor'=>['ppm.read','ppm.review','ppm.check'],'senior_supervisor'=>['ppm.read','ppm.review','ppm.approve'],
-        'warehouse'=>['ppm.read'],'auditor'=>['ppm.read','ppm.audit'],
-        'document_controller'=>['ppm.read','ppm.configure'],
-        'plant_manager'=>['ppm.read','ppm.review','ppm.approve'],
-        'team_leader'=>['ppm.read','ppm.submit','ppm.review'],
+        'ppm.read' => 'Sign in and read production records and lots',
+        'ppm.submit' => 'Submit production records',
+        'ppm.configure' => 'Configure plant-wide master data and templates',
+        'ppm.review' => 'Record optional review actions',
+        'ppm.manage' => 'Administer accounts and roles',
+        'ppm.evaluate' => 'Evaluate submitted records',
+        'ppm.check' => 'Check submitted records',
+        'ppm.approve' => 'Record optional approval of submitted records',
+        'ppm.amend' => 'Record controlled amendments',
+        'ppm.reverse' => 'Reverse a submitted record and retire the lots it made',
+        'ppm.audit' => 'View plant-wide audit history',
+        self::ALL_DEPARTMENTS => 'Access records across all departments',
     ];
 }

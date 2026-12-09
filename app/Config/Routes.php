@@ -44,6 +44,9 @@ $routes->group('', ['filter'=>'ppm-session'], static function($routes){
     $routes->post('synchronization/devices/(:segment)/revoke','Web\Operations::revokeDevice/$1');
     $routes->post('synchronization/conflicts/(:num)/resolve','Web\Operations::resolveConflict/$1');
     $routes->get('administration','Web\Administration::index');
+    $routes->get('administration/roles','Web\Administration::roles');
+    $routes->post('administration/roles','Web\Administration::saveRole');
+    $routes->post('administration/roles/(:segment)','Web\Administration::saveRole/$1');
     $routes->post('administration/users','Web\Administration::createUser');
     $routes->post('administration/users/(:num)','Web\Administration::updateUser/$1');
     $routes->post('administration/master/(:segment)/(:num)','Web\Administration::updateMaster/$1/$2');

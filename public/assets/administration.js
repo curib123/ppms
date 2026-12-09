@@ -1,39 +1,62 @@
 (() => {
   'use strict';
   const escape = value => {
-    const span = document.createElement('span'); span.textContent = String(value ?? ''); return span.innerHTML;
+    const span = document.createElement('span');
+    span.textContent = String(value ?? '');
+    return span.innerHTML;
   };
   const base = document.body.dataset.site || '';
   const password = document.querySelector('#account-password');
   if (password) {
     const encoder = new TextEncoder();
+    const minBytes = Number(password.dataset.minBytes);
+    const maxBytes = Number(password.dataset.maxBytes);
     const validatePassword = () => {
       const bytes = encoder.encode(password.value).length;
-      const invalidLength = password.value !== '' && (bytes < Number(password.dataset.minBytes) || bytes > Number(password.dataset.maxBytes));
-      password.setCustomValidity(password.value.includes('\0') ? 'Passwords must be valid UTF-8 text without null bytes.' : (invalidLength ? password.dataset.passwordPolicy : ''));
+      const invalidLength = password.value !== '' && (bytes < minBytes || bytes > maxBytes);
+      let message = '';
+      if (password.value.includes('\0')) {
+        message = 'Passwords must be valid UTF-8 text without null bytes.';
+      } else if (invalidLength) {
+        message = password.dataset.passwordPolicy;
+      }
+      password.setCustomValidity(message);
     };
     password.addEventListener('input', validatePassword);
     password.form.addEventListener('submit', event => {
       validatePassword();
-      if (!password.checkValidity()) { event.preventDefault(); password.reportValidity(); }
+      if (!password.checkValidity()) {
+        event.preventDefault();
+        password.reportValidity();
+      }
     });
     validatePassword();
   }
   const table = (element, options) => window.PPMS?.table ? window.PPMS.table(element, options) : new DataTable(element, options);
   const people = document.querySelector('#people-grid');
   if (people) {
+    const accountState = document.querySelector('#account-state-filter');
     const grid = table(people, {
-      processing: true, serverSide: true, order: [], searching: true,
-      ajax: { url: people.dataset.source, data: data => { data.state = document.querySelector('#account-state-filter').value; } },
+      processing: true,
+      serverSide: true,
+      order: [],
+      searching: true,
+      ajax: {
+        url: people.dataset.source,
+        data: data => {
+          data.state = accountState.value;
+        },
+      },
       columns: [
-        { data: 'username', render: escape }, { data: 'email', render: escape },
-        { data: 'groups', render: values => values.map(value => escape(value.replaceAll('_', ' '))).join(', ') },
+        { data: 'username', render: escape },
+        { data: 'email', render: escape },
+        { data: 'role_titles', render: values => values.map(escape).join(', ') },
         { data: 'departments', render: values => values.map(escape).join(', ') || '—' },
         { data: 'enabled', render: enabled => `<span class="status-badge status-${enabled ? 'submitted' : 'held'}">${enabled ? 'Active' : 'Disabled'}</span>` },
         { data: 'id', orderable: false, searchable: false, render: id => `<a class="btn btn-sm btn-outline-secondary" href="${base}/administration?user=${encodeURIComponent(id)}#account-editor">Edit account</a>` }
       ]
     });
-    document.querySelector('#account-state-filter').addEventListener('change', () => grid.ajax.reload());
+    accountState.addEventListener('change', () => grid.ajax.reload());
   }
   const master = document.querySelector('#master-data-grid');
   if (master) table(master, {

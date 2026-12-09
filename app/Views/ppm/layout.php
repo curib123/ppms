@@ -11,6 +11,9 @@ if ($user->can('ppm.audit')) $navigation[] = ['path'=>'audit','label'=>'Audit hi
 $administration = [];
 if ($user->can('ppm.configure')) $administration[] = ['path'=>'configuration','label'=>'Forms & configuration','icon'=>'forms','pages'=>['configuration']];
 if ($user->can('ppm.manage') || $user->can('ppm.configure')) $administration[] = ['path'=>'administration','label'=>'People & master data','icon'=>'people','pages'=>['administration']];
+if ($user->can('ppm.manage') && $user->inGroup(\Config\AuthGroups::ADMIN_ROLE)) {
+    $administration[] = ['path' => 'administration/roles', 'label' => 'Roles & permissions', 'icon' => 'check', 'pages' => ['roles']];
+}
 $currentLabel = ucfirst($page);
 foreach (array_merge($navigation,$administration) as $item) if (in_array($page,$item['pages'],true)) $currentLabel = $item['label'];
 $username = (string)($user->username ?? 'Personnel');
@@ -63,8 +66,12 @@ foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script
     <div class="sidebar-account"><span class="user-avatar"><?= esc(mb_strtoupper(mb_substr($username,0,1))) ?></span><div><strong><?= esc($username) ?></strong><span>Plant workspace</span></div><form action="<?= site_url('logout') ?>" method="post"><?= csrf_field() ?><button class="icon-button" title="Sign out" aria-label="Sign out"><?= view('ppm/components/icon',['name'=>'logout']) ?></button></form></div>
 </nav>
 <main id="main" class="workspace" tabindex="-1">
-<?php if (session('error')): ?><div role="alert" class="alert alert-danger"><?= esc(session('error')) ?></div><?php endif ?>
-<?php if (session('success')): ?><div role="status" class="alert alert-success"><?= esc(session('success')) ?></div><?php endif ?>
+<?php if ($error = $pageNotice['error'] ?? session('error')): ?>
+    <div role="alert" class="alert alert-danger"><?= esc($error) ?></div>
+<?php endif ?>
+<?php if ($success = $pageNotice['success'] ?? session('success')): ?>
+    <div role="status" class="alert alert-success"><?= esc($success) ?></div>
+<?php endif ?>
 <?= view('ppm/'.$page,get_defined_vars()) ?>
 <footer class="workspace-footer"><span>PPMS · Production monitoring & traceability</span><span>One shared source of production data</span></footer>
 </main></div>

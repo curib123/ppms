@@ -10,7 +10,7 @@ PPMS is a record-driven web application and REST backend for production records 
 - **Traceability.** Every lot, its remaining quantity, the record that made it and its availability, with forward and backward genealogy. Balances are never typed in; each is what the submitted records and controlled reversals add up to.
 - **Document review (optional).** Evaluation, checking and approval by their own roles, bound to the record version, independent of posting.
 - **Reports and exports.** Controlled PR-003 monthly summaries; material balance, yield and review reports; native XLSX/PDF exports.
-- **Users, roles and system administration.** Accounts, department assignments, controlled role groups, master-data archiving, audit history.
+- **Users, roles and system administration.** Administrators manage accounts, department assignments and database-backed roles. Role changes and master-data updates are recorded in audit history.
 - **API and synchronization.** Bearer-token REST API and a permission-scoped invalidation/refetch feed for registered devices.
 
 All of it shares one black, white and red interface with light and dark modes, responsive navigation, and the same searchable server-side tables, filters and dialogs.

@@ -9,6 +9,7 @@
 !/app/Config/Filters.php
 !/app/Config/Auth.php
 !/app/Config/AuthGroups.php
+!/app/Config/Settings.php
 /app/Views/errors/
 /app/Common.php
 /app/.htaccess

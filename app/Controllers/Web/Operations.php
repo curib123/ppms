@@ -4,6 +4,7 @@ namespace App\Controllers\Web;
 use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Forbidden,Conflict};
 use App\Modules\Reporting\QueryService;
+use App\Modules\Synchronization\SyncService;
 use DomainException;
 use Throwable;
 
@@ -26,17 +27,22 @@ final class Operations extends BaseController
     private function page($u,string $page,array $data=[]){return view('ppm/layout',$data+['page'=>$page,'user'=>$u]);}
     public function reviews(){return $this->run(function($u,$db){Access::require($u,'ppm.review');return $this->page($u,'reviews');});}
     public function reviewsGrid(){return $this->run(fn($u,$db)=>$this->response->setJSON((new QueryService($db))->reviews($u,$this->request->getGet())));}
-    public function synchronization(){return $this->run(function($u,$db){
-        $service=new \App\Modules\Synchronization\SyncService($db);
-        return $this->page($u,'synchronization',['devices'=>$service->devices($u),'conflicts'=>$service->conflicts($u)]);
-    });}
+    public function synchronization()
+    {
+        return $this->run(function ($user, $db) {
+            $showConflicts = $this->request->getGet('tab') === 'conflicts';
+            $service = new SyncService($db);
+            $data = $showConflicts ? ['conflicts' => $service->conflicts($user)] : ['devices' => $service->devices($user)];
+            return $this->page($user, 'synchronization', $data + ['showConflicts' => $showConflicts]);
+        });
+    }
     public function revokeDevice($id){return $this->run(function($u,$db)use($id){
-        (new \App\Modules\Synchronization\SyncService($db))->revoke($u,$id);
+        (new SyncService($db))->revoke($u,$id);
         return redirect()->to(site_url('synchronization'))->with('success','Device synchronization access revoked.');
     },true);}
     public function resolveConflict($id){return $this->run(function($u,$db)use($id){
-        (new \App\Modules\Synchronization\SyncService($db))->resolve($u,(int)$id,$this->request->getPost());
-        return redirect()->to(site_url('synchronization'))->with('success','Conflict resolution recorded.');
+        (new SyncService($db))->resolve($u,(int)$id,$this->request->getPost());
+        return redirect()->to(site_url('synchronization') . '?tab=conflicts')->with('success','Conflict resolution recorded.');
     },true);}
     public function audit(){return $this->run(function($u,$db){
         Access::require($u,'ppm.audit');

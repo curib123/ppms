@@ -69,5 +69,11 @@
       { data: 'id', orderable: false, searchable: false, render: id => `<a class="btn btn-sm btn-outline-secondary" href="${base}/administration?type=${encodeURIComponent(master.dataset.type)}&master=${encodeURIComponent(id)}#master-editor">Edit</a>` }
     ]
   });
-  if (location.hash === '#account-editor') document.querySelector('#account-editor')?.setAttribute('open', '');
+  const openLinkedEditor = () => {
+    if (location.hash === '#account-editor' || location.hash === '#master-editor') {
+      document.getElementById(location.hash.slice(1))?.setAttribute('open', '');
+    }
+  };
+  openLinkedEditor();
+  window.addEventListener('hashchange', openLinkedEditor);
 })();

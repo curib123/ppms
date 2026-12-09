@@ -8,6 +8,7 @@ use App\Modules\Administration\RoleService;
 use App\Modules\Core\Access;
 use App\Modules\Core\Conflict;
 use App\Modules\Core\Forbidden;
+use App\Modules\Forms\ConfigurationService;
 use DomainException;
 use Throwable;
 
@@ -71,10 +72,13 @@ final class Administration extends BaseController
         return $this->run(function ($user, $service) {
             $data = $service->overview($user, $this->request->getGet());
             $path = 'administration';
-            if ($data['editingUser']) {
+            if (!empty($data['editingUser'])) {
                 $path .= '?user=' . $data['editingUser']['id'];
-            } elseif ($data['editingMaster']) {
-                $path .= '?type=' . rawurlencode($data['masterType']) . '&master=' . $data['editingMaster']['id'];
+            } elseif (!$data['showPeople']) {
+                $path .= '?type=' . rawurlencode($data['masterType']);
+                if ($data['editingMaster']) {
+                    $path .= '&master=' . $data['editingMaster']['id'];
+                }
             }
             return view('ppm/layout', $data + [
                 'page' => 'administration',
@@ -82,6 +86,15 @@ final class Administration extends BaseController
                 'pageNotice' => $this->pageNotice($path),
             ]);
         });
+    }
+
+    public function createMaster(string $type)
+    {
+        $path = 'administration?type=' . rawurlencode($type);
+        return $this->run(function ($user) use ($type, $path) {
+            (new ConfigurationService(db_connect()))->master($user, $type, $this->request->getPost());
+            return $this->notice($path, 'success', 'Master record created.');
+        }, $path);
     }
 
     public function usersGrid()

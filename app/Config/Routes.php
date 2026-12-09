@@ -49,6 +49,7 @@ $routes->group('', ['filter'=>'ppm-session'], static function($routes){
     $routes->post('administration/roles/(:segment)','Web\Administration::saveRole/$1');
     $routes->post('administration/users','Web\Administration::createUser');
     $routes->post('administration/users/(:num)','Web\Administration::updateUser/$1');
+    $routes->post('administration/master/(:segment)','Web\Administration::createMaster/$1');
     $routes->post('administration/master/(:segment)/(:num)','Web\Administration::updateMaster/$1/$2');
     $routes->get('administration/users/grid','Web\Administration::usersGrid');
     $routes->get('administration/master/(:segment)/grid','Web\Administration::masterGrid/$1');

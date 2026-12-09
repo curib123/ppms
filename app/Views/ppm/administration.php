@@ -1,24 +1,35 @@
 <?php
 
 use App\Modules\Administration\{AdministrationService, PasswordPolicy};
-use Config\AuthGroups;
 
-$canManageAccounts = $user->can('ppm.manage') && $user->inGroup(AuthGroups::ADMIN_ROLE);
-$selectedRoles = $editingUser['groups'] ?? [$defaultRole];
-$accountAction = $editingUser ? 'administration/users/' . $editingUser['id'] : 'administration/users';
+$administrationUrl = site_url('administration');
+$masterUrl = $administrationUrl . '?type=' . rawurlencode($masterType ?? 'materials');
+$hasFormError = !empty($pageNotice['error']);
 ?>
 <div class="page-heading">
     <div>
         <div class="eyebrow">Administration</div>
         <h1>People &amp; master data</h1>
-        <p>Manage access and maintain shared reference data from one workspace.</p>
     </div>
-    <?php if ($canManageAccounts): ?>
-        <a class="btn btn-primary" href="<?= site_url('administration') ?>#account-editor">Add person</a>
+    <?php if ($showPeople): ?>
+        <a class="btn btn-primary" href="<?= $administrationUrl ?>#account-editor">Add person</a>
+    <?php else: ?>
+        <a class="btn btn-primary" href="<?= $masterUrl ?>#master-editor">Add master record</a>
     <?php endif ?>
 </div>
 
-<?php if ($canManageAccounts): ?>
+<?php if ($canManageAccounts && $canConfigure): ?>
+    <nav class="nav nav-underline mb-4" aria-label="Administration sections">
+        <a class="nav-link <?= $showPeople ? 'active' : '' ?>" href="<?= $administrationUrl ?>" <?= $showPeople ? 'aria-current="page"' : '' ?>>People</a>
+        <a class="nav-link <?= $showPeople ? '' : 'active' ?>" href="<?= $masterUrl ?>" <?= $showPeople ? '' : 'aria-current="page"' ?>>Master data</a>
+    </nav>
+<?php endif ?>
+
+<?php if ($showPeople): ?>
+    <?php
+    $selectedRoles = $editingUser['groups'] ?? [$defaultRole];
+    $accountAction = $editingUser ? 'administration/users/' . $editingUser['id'] : 'administration/users';
+    ?>
     <section class="panel mb-4">
         <div class="d-flex justify-content-between flex-wrap gap-3 align-items-center mb-3">
             <h2 class="mb-0">People</h2>
@@ -42,7 +53,7 @@ $accountAction = $editingUser ? 'administration/users/' . $editingUser['id'] : '
         </div>
     </section>
 
-    <details class="panel mb-4" id="account-editor" <?= $editingUser ? 'open' : '' ?>>
+    <details class="panel mb-4" id="account-editor" <?= $editingUser || $hasFormError ? 'open' : '' ?>>
         <summary><strong><?= $editingUser ? 'Edit ' . esc($editingUser['username']) : 'Create an account' ?></strong></summary>
         <form method="post" action="<?= site_url($accountAction) ?>" class="mt-3" autocomplete="off">
             <?= csrf_field() ?>
@@ -119,18 +130,18 @@ $accountAction = $editingUser ? 'administration/users/' . $editingUser['id'] : '
             </div>
         </form>
     </details>
-<?php endif ?>
-
-<?php if($user->can('ppm.configure')): ?>
+<?php else: ?>
 <section class="panel mb-4"><div class="d-flex flex-wrap justify-content-between gap-3 align-items-center mb-3"><h2 class="mb-0">Master data</h2><form method="get" action="<?= site_url('administration') ?>" class="d-flex gap-2 align-items-center"><label for="master-type" class="form-label mb-0 visually-hidden">Reference category</label><select id="master-type" class="form-select" name="type"><?php foreach(AdministrationService::MASTER_TYPES as $type): ?><option value="<?= esc($type,'attr') ?>" <?= $masterType===$type?'selected':'' ?>><?= esc(ucwords(str_replace('_',' ',$type))) ?></option><?php endforeach ?></select><button class="btn btn-outline-secondary">Open</button></form></div><p class="small text-secondary">Archive unused items to remove them from new-data selectors. Codes and material stock units remain fixed to preserve history.</p><div class="table-responsive"><table id="master-data-grid" class="table align-middle" data-source="<?= site_url('administration/master/'.$masterType.'/grid') ?>" data-type="<?= esc($masterType,'attr') ?>"><thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Version</th><th>Action</th></tr></thead><tbody></tbody></table></div></section>
 
-<section class="panel" id="master-editor"><h2><?= $editingMaster?'Edit '.esc($editingMaster['name']):'Add '.esc(str_replace('_',' ',$masterType)) ?></h2>
-  <form class="mt-3" method="post" action="<?= $editingMaster?site_url('administration/master/'.$masterType.'/'.$editingMaster['id']):site_url('configuration/master') ?>">
+<details class="panel" id="master-editor" <?= $editingMaster || $hasFormError ? 'open' : '' ?>>
+  <summary><strong><?= $editingMaster ? 'Edit ' . esc($editingMaster['name']) : 'Add master record' ?></strong></summary>
+  <?php $masterAction = 'administration/master/' . $masterType . ($editingMaster ? '/' . $editingMaster['id'] : ''); ?>
+  <form class="mt-3" method="post" action="<?= site_url($masterAction) ?>">
     <?= csrf_field() ?><input type="hidden" name="type" value="<?= esc($masterType,'attr') ?>"><?php if($editingMaster): ?><input type="hidden" name="version" value="<?= esc($editingMaster['version'],'attr') ?>"><?php endif ?>
     <div class="row g-3"><div class="col-md-4"><label for="master-code" class="form-label">Code</label><input id="master-code" class="form-control" name="code" required maxlength="50" value="<?= esc($editingMaster['code']??'','attr') ?>" <?= $editingMaster?'readonly':'' ?>></div><div class="col-md-8"><label for="master-name" class="form-label">Name</label><input id="master-name" class="form-control" name="name" required maxlength="<?= $masterType==='departments'?150:180 ?>" value="<?= esc($editingMaster['name']??'','attr') ?>"></div>
     <?php if($masterType==='materials'): ?><div class="col-md-4"><label for="material-unit" class="form-label">Stock unit</label><input id="material-unit" class="form-control" name="unit" required maxlength="24" placeholder="kg" value="<?= esc($editingMaster['unit']??'','attr') ?>" <?= $editingMaster?'readonly':'' ?>></div><?php endif ?>
     <?php if($editingMaster): ?><div class="col-12"><input type="hidden" name="active" value="0"><label class="form-check"><input type="checkbox" class="form-check-input" name="active" value="1" <?= $editingMaster['active']?'checked':'' ?>><span class="form-check-label">Active for new records</span></label></div><div class="col-12"><label for="master-reason" class="form-label">Reason for change</label><input id="master-reason" class="form-control" name="reason" required maxlength="500"></div><?php endif ?>
     </div><div class="d-flex gap-2 mt-4"><button class="btn btn-primary"><?= $editingMaster?'Save master data':'Add master data' ?></button><?php if($editingMaster): ?><a class="btn btn-outline-secondary" href="<?= site_url('administration').'?type='.rawurlencode($masterType) ?>">Cancel</a><?php endif ?></div>
   </form>
-</section>
+</details>
 <?php endif ?>

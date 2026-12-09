@@ -333,28 +333,39 @@ final class AdministrationService
 
     public function overview(object $actor, array $params = []): array
     {
-        if (!$actor->can('ppm.manage') && !$actor->can('ppm.configure')) {
+        $canManageAccounts = $actor->can('ppm.manage') && $actor->inGroup(AuthGroups::ADMIN_ROLE);
+        $canConfigure = $actor->can('ppm.configure');
+        if (!$canManageAccounts && !$canConfigure) {
             throw new Forbidden('Administration access denied.');
         }
         Access::require($actor, 'ppm.read');
+
+        $masterRequested = !empty($params['type']) || !empty($params['master']);
+        $showPeople = !empty($params['user']) || ($canManageAccounts && !$masterRequested);
         $data = [
-            'roles' => setting('AuthGroups.groups'),
-            'defaultRole' => setting('AuthGroups.defaultGroup'),
-            'departments' => $this->db->table('departments')->where('active', 1)->orderBy('name')->get()->getResultArray(),
-            'editingUser' => null,
-            'editingMaster' => null,
-            'masterType' => 'materials',
+            'canManageAccounts' => $canManageAccounts,
+            'canConfigure' => $canConfigure,
+            'showPeople' => $showPeople,
         ];
-        if (!empty($params['user'])) {
-            $data['editingUser'] = $this->account($actor, (int) $params['user']);
+        if ($showPeople) {
+            Access::administrator($actor);
+            return $data + [
+                'roles' => setting('AuthGroups.groups'),
+                'defaultRole' => setting('AuthGroups.defaultGroup'),
+                'departments' => $this->db->table('departments')->where('active', 1)->orderBy('name')->get()->getResultArray(),
+                'editingUser' => empty($params['user']) ? null : $this->account($actor, (int) $params['user']),
+            ];
         }
-        if (!empty($params['type'])) {
-            $this->masterType((string) $params['type']);
-            $data['masterType'] = $params['type'];
+
+        Access::require($actor, 'ppm.configure');
+        $type = $params['type'] ?? 'materials';
+        if (!is_string($type)) {
+            throw new DomainException('Unknown master-data type.');
         }
-        if (!empty($params['master'])) {
-            $data['editingMaster'] = $this->master($actor, $data['masterType'], (int) $params['master']);
-        }
-        return $data;
+        $this->masterType($type);
+        return $data + [
+            'masterType' => $type,
+            'editingMaster' => empty($params['master']) ? null : $this->master($actor, $type, (int) $params['master']),
+        ];
     }
 }

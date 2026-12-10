@@ -78,10 +78,7 @@
         </div>
         <p id="trace-status" class="trace-feedback" role="status"></p>
         <div id="trace-result-content" hidden>
-            <div class="trace-result-grid">
-                <div id="trace-list" class="trace-path" aria-label="Lots in this trace"></div>
-                <aside id="trace-detail" class="trace-lot-detail" tabindex="-1" aria-label="Selected lot details"></aside>
-            </div>
+            <div id="trace-list" class="trace-path" aria-label="Lots in this trace"></div>
             <div class="trace-actions">
                 <button class="btn btn-outline-primary" type="button" id="trace-more" hidden>Load more lots</button>
             </div>
@@ -96,4 +93,8 @@
         </div>
         <button class="btn btn-outline-primary" type="button" id="trace-retry" hidden>Restart trace</button>
     </section>
+    <dialog class="ppm-dialog" id="trace-lot-dialog" aria-labelledby="trace-lot-dialog-title">
+        <?= view('ppm/components/dialog_header', ['heading' => 'trace-lot-dialog-title', 'title' => 'Lot details']) ?>
+        <div id="trace-detail" class="ppm-dialog-body trace-lot-detail"></div>
+    </dialog>
 </div>

@@ -59,4 +59,12 @@ final class SystemSmoke extends BaseCommand
             CLI::write('Dashboard, usable-lot lookups, availability filters, reviews, cursor/device isolation and conflict resolution passed.','green');return EXIT_SUCCESS;
         }catch(\Throwable $error){CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;}
     }
+
+
+    // private function help() : void 
+    // {
+    //     CLI::write('Verifies that the system can synchronize ,review queues,dashboard queries,Lot Lookups and the hold state they report '}{
+            
+    //     Cli ::wite (this->descreiption` )
+    // }
 }

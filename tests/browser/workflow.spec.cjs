@@ -54,8 +54,11 @@ test('authenticated browser production, genealogy, reporting and permission acce
     await page.getByText('View network map',{exact:true}).click();
     await expect(page.locator('#trace-graph canvas').first()).toBeVisible();
     await page.locator('#trace-list').getByRole('button',{name:/BROWSER-RAW-001/}).click();
+    await expect(page.getByRole('dialog',{name:'BROWSER-RAW-001'})).toBeVisible();
     await expect(page.locator('#trace-detail')).toContainText('6.25 kg');
     await expect(page.locator('#trace-detail')).toContainText('Available');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#trace-list').getByRole('button',{name:/BROWSER-RAW-001/})).toBeFocused();
     await page.getByText('Connections and production records',{exact:true}).click();
     await expect(page.locator('#trace-edges')).toContainText('BROWSER-RAW-001 → BROWSER-FINISHED-001');
     await expect(page.locator('#trace-edges').getByRole('link',{name:'Open production record'})).toBeVisible();

@@ -33,6 +33,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const count = byId('trace-count');
     const path = byId('trace-list');
     const detail = byId('trace-detail');
+    const lotDialog = byId('trace-lot-dialog');
+    const lotHeading = byId('trace-lot-dialog-title');
     const more = byId('trace-more');
     const retry = byId('trace-retry');
     const connections = byId('trace-connections');
@@ -42,8 +44,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const distances = new Map();
     const groups = new Map();
     let selectedLot = null;
-    let selectedCard = null;
-    let inspectedId = null;
     let direction = 'backward';
     let cursor = null;
     let request = null;
@@ -194,12 +194,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function inspectLot(lot, card, focus = false) {
-        inspectedId = lot.id;
-        selectedCard?.setAttribute('aria-pressed', 'false');
-        selectedCard = card;
-        card.setAttribute('aria-pressed', 'true');
-        detail.replaceChildren(create('h3', lot.code), create('p', lot.material, 'mb-2 text-secondary'), availabilityBadge(lot.availability));
+    function inspectLot(lot) {
+        lotHeading.textContent = lot.code;
+        detail.replaceChildren(create('p', lot.material, 'mb-2 text-secondary'), availabilityBadge(lot.availability));
         const facts = create('dl');
         for (const [label, value] of [['Remaining', quantity(lot)], ['Expires', lot.expires_on || 'No date recorded']]) {
             const fact = create('div');
@@ -215,7 +212,8 @@ document.addEventListener('DOMContentLoaded', () => {
             graph.$(':selected').unselect();
             graph.getElementById(lot.id).select();
         }
-        if (focus && matchMedia('(max-width:740px)').matches) detail.focus();
+        if (!lotDialog.open) lotDialog.showModal();
+        lotHeading.focus();
     }
 
     function appendLot(lot) {
@@ -232,10 +230,9 @@ document.addEventListener('DOMContentLoaded', () => {
             groups.set(distance, group);
         }
         const card = lotCard(lot, 'trace-lot-card', true);
-        card.setAttribute('aria-pressed', 'false');
-        card.addEventListener('click', () => inspectLot(lot, card, true));
+        card.setAttribute('aria-haspopup', 'dialog');
+        card.addEventListener('click', () => inspectLot(lot));
         group.append(card);
-        return card;
     }
 
     function appendConnection(edge) {
@@ -287,12 +284,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 { selector: 'node:selected', style: { 'border-width': 3, 'border-color': '#65748c' } },
             ],
         });
-        graph.getElementById(inspectedId).select();
         graph.on('tap', 'node', event => {
             const lot = nodes.get(event.target.id());
-            const cards = groups.get(distances.get(lot.id));
-            const card = [...cards.children].find(button => button.dataset.lotId === lot.id);
-            if (card) inspectLot(lot, card);
+            if (lot) inspectLot(lot);
         });
     }
 
@@ -310,12 +304,8 @@ document.addEventListener('DOMContentLoaded', () => {
             appendConnection(edge);
         }
         for (const lot of newLots) {
-            const card = appendLot(lot);
-            card.dataset.lotId = lot.id;
-            if (lot.id === selectedLot.id) {
-                selectedLot = lot;
-                inspectLot(lot, card);
-            }
+            appendLot(lot);
+            if (lot.id === selectedLot.id) selectedLot = lot;
         }
         count.textContent = nodes.size + (nodes.size === 1 ? ' lot' : ' lots') + ' · ' + edges.size +
             (edges.size === 1 ? ' connection' : ' connections');
@@ -364,8 +354,6 @@ document.addEventListener('DOMContentLoaded', () => {
         distances.clear();
         distances.set(selectedLot.id, 0);
         groups.clear();
-        inspectedId = null;
-        selectedCard = null;
         path.replaceChildren();
         detail.replaceChildren();
         byId('trace-edges').replaceChildren();

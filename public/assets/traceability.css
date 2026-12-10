@@ -66,7 +66,7 @@
 .trace-lot-card > span:first-child,.trace-starting-lot > span:first-child {min-width:0}
 .trace-lot-card strong,.trace-starting-lot strong {display:block;overflow-wrap:anywhere}
 .trace-lot-card small,.trace-starting-lot small {display:block;color:var(--muted);overflow-wrap:anywhere}
-.trace-lot-card:hover,.trace-lot-card[aria-pressed="true"] {border-color:var(--accent);background:var(--accent-soft)}
+.trace-lot-card:hover,.trace-branch:first-child .trace-lot-card {border-color:var(--accent);background:var(--accent-soft)}
 .trace-starting-lot {background:var(--panel-soft);margin-bottom:24px}
 .trace-direction {border:0;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .trace-direction-choice {
@@ -89,23 +89,12 @@
 .trace-actions {margin-top:20px}
 .trace-actions:has(> [hidden]:only-child) {margin-top:0}
 .trace-result-header .trace-intro {margin:0}
-.trace-result-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,.57fr);gap:20px;align-items:start}
-.trace-path,.trace-lot-detail {min-width:0}
+.trace-path {max-width:760px;min-width:0}
 .trace-branch {position:relative;padding-left:20px;border-left:1px solid var(--line-strong)}
 .trace-branch:not(:last-child) {padding-bottom:18px}
 .trace-branch::before {content:"";position:absolute;left:-5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--panel);border:2px solid var(--accent)}
 .trace-branch h3 {margin-bottom:8px;font-size:.8125rem;color:var(--muted)}
-.trace-lot-detail {
-    position:sticky;
-    top:calc(var(--header-height) + 14px);
-    padding:16px;
-    background:var(--panel-soft);
-    border:1px solid var(--line);
-    border-radius:var(--radius);
-    overflow-wrap:anywhere;
-    font-size:.875rem;
-}
-.trace-lot-detail h3 {margin:0 0 4px;font-size:1rem}
+.trace-lot-detail {overflow-wrap:anywhere}
 .trace-lot-detail dl,.trace-lot-detail dd {margin:0}
 .trace-lot-detail dl {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-block:12px}
 .trace-lot-detail dt {font-size:.75rem;color:var(--muted);font-weight:500}
@@ -115,9 +104,7 @@
 #trace-graph {height:380px;background:var(--panel-soft);border:1px solid var(--line);border-radius:9px}
 
 @media(max-width:740px) {
-    .trace-direction,.trace-result-grid {grid-template-columns:minmax(0,1fr)}
-    .trace-result-grid {gap:16px}
-    .trace-lot-detail {position:static}
+    .trace-direction {grid-template-columns:minmax(0,1fr)}
     #trace-graph {height:300px}
 }
 @media(max-width:480px) {

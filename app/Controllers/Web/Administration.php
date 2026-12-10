@@ -26,15 +26,18 @@ final class Administration extends BaseController
             Access::require($user, 'ppm.read');
             return $work($user, new AdministrationService(db_connect()));
         } catch (Forbidden | Conflict | DomainException $error) {
-            // Account forms include passwords. Do not flash posted input into the session.
-            if ($returnPath !== null && !$error instanceof Forbidden) {
-                return $this->notice($returnPath, 'error', $error->getMessage());
-            }
             $status = match (true) {
                 $error instanceof Forbidden => 403,
                 $error instanceof Conflict => 409,
                 default => 422,
             };
+            if ($this->request->isAJAX()) {
+                return $this->editorResponse($status, $error->getMessage());
+            }
+            // Account forms include passwords. Do not flash posted input into the session.
+            if ($returnPath !== null && !$error instanceof Forbidden) {
+                return $this->notice($returnPath, 'error', $error->getMessage());
+            }
             return $this->response
                 ->setStatusCode($status)
                 ->setBody(view('ppm/error', ['message' => $error->getMessage()]));
@@ -46,8 +49,19 @@ final class Administration extends BaseController
         }
     }
 
-    private function notice(string $path, string $kind, string $message)
+    private function editorResponse(int $status, string $message, array $data = [])
     {
+        return $this->response->setStatusCode($status)->setJSON([
+            'message' => $message,
+            'csrf' => ['name' => csrf_token(), 'value' => csrf_hash()],
+        ] + $data);
+    }
+
+    private function notice(string $path, string $kind, string $message, array $data = [])
+    {
+        if ($this->request->isAJAX()) {
+            return $this->editorResponse(200, $message, $data);
+        }
         // Grid requests also open the session. Keep this message until the destination page reads it.
         session()->setTempdata('ppm_administration_notice', [
             'path' => $path,
@@ -71,6 +85,10 @@ final class Administration extends BaseController
     {
         return $this->run(function ($user, $service) {
             $data = $service->overview($user, $this->request->getGet());
+            if ($this->request->isAJAX() && $this->request->getGet('editor') === '1') {
+                $editor = $data['showPeople'] ? 'account' : 'master';
+                return $this->response->setBody(view('ppm/editors/' . $editor, $data));
+            }
             $path = 'administration';
             if (!empty($data['editingUser'])) {
                 $path .= '?user=' . $data['editingUser']['id'];
@@ -120,7 +138,9 @@ final class Administration extends BaseController
         $path = 'administration?user=' . (int) $id;
         return $this->run(function ($user, $service) use ($id, $path) {
             $service->updateUser($user, (int) $id, $this->request->getPost());
-            return $this->notice($path, 'success', 'Account and department access updated.');
+            // Finishing an edit of your own account goes through the session revision check.
+            $data = (int) $user->id === (int) $id ? ['redirect' => site_url($path)] : [];
+            return $this->notice($path, 'success', 'Account and department access updated.', $data);
         }, $path);
     }
 
@@ -141,6 +161,9 @@ final class Administration extends BaseController
                 throw new DomainException('Role not found.');
             }
             $data = (new RoleService(db_connect()))->overview($user, $selected);
+            if ($this->request->isAJAX() && $this->request->getGet('editor') === '1') {
+                return $this->response->setBody(view('ppm/editors/role', $data));
+            }
             $path = 'administration/roles' . ($selected === '' ? '' : '?role=' . rawurlencode($selected));
             return view('ppm/layout', $data + [
                 'page' => 'roles',
@@ -154,11 +177,16 @@ final class Administration extends BaseController
     {
         $path = 'administration/roles' . ($code === null ? '' : '?role=' . rawurlencode($code));
         return $this->run(function ($user) use ($code) {
-            $saved = (new RoleService(db_connect()))->save($user, $code, $this->request->getPost());
+            $roles = new RoleService(db_connect());
+            $saved = $roles->save($user, $code, $this->request->getPost());
+            $data = $this->request->isAJAX()
+                ? ['roleRows' => view('ppm/components/role_rows', ['roles' => $roles->catalog()])]
+                : [];
             return $this->notice(
                 'administration/roles?role=' . rawurlencode($saved),
                 'success',
-                $code === null ? 'Role created.' : 'Role updated.'
+                $code === null ? 'Role created.' : 'Role updated.',
+                $data
             );
         }, $path);
     }

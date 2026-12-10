@@ -31,6 +31,8 @@ test('administrators can assign and update a role and its department scope', asy
     await page.getByRole('link', { name: 'View Administrator' }).click();
     await expect(page.getByText('Its settings are protected.', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save role' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('link', { name: 'View Administrator' })).toBeFocused();
 
     await page.getByRole('link', { name: 'New role' }).click();
     await page.getByLabel('Role name').fill(name);
@@ -38,6 +40,8 @@ test('administrators can assign and update a role and its department scope', asy
     await expect(page.getByLabel('Department scope')).toHaveValue('assigned');
     await page.getByRole('button', { name: 'Create role', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('Role created.');
+    await expect(page.getByRole('link', { name: 'Edit ' + name })).toBeVisible();
+    await expect(page).toHaveURL(/\/administration\/roles$/);
 
     const adminHeaders = await tokenHeaders(request, adminEmail);
     const templates = await request.get('/api/v1/templates', { headers: adminHeaders });
@@ -62,9 +66,17 @@ test('administrators can assign and update a role and its department scope', asy
     const missingDepartment = await request.post('/api/v1/administration/users', { headers: adminHeaders, data: account });
     expect(missingDepartment.status()).toBe(422);
 
-    account.department_ids = [Number(ownTemplate.department_id)];
-    const created = await request.post('/api/v1/administration/users', { headers: adminHeaders, data: account });
-    expect(created.ok(), await created.text()).toBeTruthy();
+    const accountDialog = page.getByRole('dialog', { name: 'Add person' });
+    await accountDialog.getByLabel('Username').fill(account.username);
+    await accountDialog.getByLabel('Email').fill(account.email);
+    await accountDialog.getByLabel('Initial password').fill(password);
+    await accountDialog.getByRole('checkbox', { name: 'Production personnel', exact: true }).uncheck();
+    await accountDialog.getByRole('checkbox', { name, exact: true }).check();
+    const departmentPicker = accountDialog.locator('#account-departments').locator('..');
+    await departmentPicker.locator('.ts-control input').fill(ownTemplate.department);
+    await departmentPicker.locator(`.ts-dropdown .option[data-value="${ownTemplate.department_id}"]`).click();
+    await accountDialog.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.locator('.alert[role="status"]')).toContainText('Account created.');
 
     const member = await browser.newContext({ baseURL });
     try {
@@ -95,10 +107,12 @@ test('administrators can assign and update a role and its department scope', asy
         const expandedHeaders = await tokenHeaders(request, accountEmail);
         expect((await request.get('/api/v1/templates/' + outsideTemplate.id, { headers: expandedHeaders })).status()).toBe(200);
 
+        await page.getByRole('link', { name: 'Edit ' + name }).click();
         await page.getByLabel('Department scope').selectOption('assigned');
         await page.locator('#role-editor input[name="version"]').evaluate(input => { input.value = '1'; });
         await page.getByRole('button', { name: 'Save role' }).click();
         await expect(page.getByRole('alert')).toContainText('This role changed.');
+        await page.getByRole('button', { name: 'Reload form' }).click();
         await expect(page.getByLabel('Department scope')).toHaveValue('all');
         expect((await request.get('/api/v1/auth/me', { headers: expandedHeaders })).status()).toBe(200);
 

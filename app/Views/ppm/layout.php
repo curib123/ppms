@@ -43,6 +43,7 @@ $username = (string)($user->username ?? 'Personnel');
 <?php endforeach ?>
 <?php
 $scripts = array_unique(array_merge(['ui.js','ppm.js','builder.js','document.js','report-builder.js',$page.'.js'], $pageScripts ?? []));
+if (in_array($page, ['administration', 'roles'], true)) $scripts[] = 'editors.js';
 foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script) && is_file(FCPATH.'assets/'.$script)):
 ?><script src="<?= base_url('assets/'.$script) ?>" defer></script><?php endif; endforeach ?>
 </head><body data-site="<?= esc(rtrim(site_url('/'),'/'),'attr') ?>" data-page="<?= esc($page,'attr') ?>">

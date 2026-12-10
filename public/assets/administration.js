@@ -34,6 +34,16 @@
     validatePassword();
   });
   const table = (element, options) => window.PPMS?.table ? window.PPMS.table(element, options) : new DataTable(element, options);
+  const refreshGrid = grid => {
+    // A row can open before DataTables' search debounce runs. Commit the visible
+    // query before reloading, otherwise its search event restores the old query.
+    const search = grid.table().container().querySelector('.dt-search input');
+    if (search && search.value !== grid.search()) {
+      grid.search(search.value);
+      grid.page('first');
+    }
+    grid.ajax.reload(null, false);
+  };
   const people = document.querySelector('#people-grid');
   if (people) {
     const accountState = document.querySelector('#account-state-filter');
@@ -58,7 +68,7 @@
       ]
     });
     accountState.addEventListener('change', () => grid.ajax.reload());
-    document.addEventListener('ppms:record-editor-saved', () => grid.ajax.reload(null, false));
+    document.addEventListener('ppms:record-editor-saved', () => refreshGrid(grid));
   }
   const master = document.querySelector('#master-data-grid');
   if (master) {
@@ -72,6 +82,6 @@
         { data: 'id', orderable: false, searchable: false, render: id => `<a class="btn btn-sm btn-outline-secondary" data-editor-link="master-editor" aria-haspopup="dialog" href="${base}/administration?type=${encodeURIComponent(master.dataset.type)}&master=${encodeURIComponent(id)}#master-editor">Edit</a>` }
       ]
     });
-    document.addEventListener('ppms:record-editor-saved', () => grid.ajax.reload(null, false));
+    document.addEventListener('ppms:record-editor-saved', () => refreshGrid(grid));
   }
 })();

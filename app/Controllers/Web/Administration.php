@@ -43,6 +43,9 @@ final class Administration extends BaseController
                 ->setBody(view('ppm/error', ['message' => $error->getMessage()]));
         } catch (Throwable $error) {
             log_message('error', 'Administration request failed: {kind}', ['kind' => get_class($error)]);
+            if ($this->request->isAJAX()) {
+                return $this->editorResponse(500, 'Unexpected server error. The save could not be confirmed. Check the list before retrying.');
+            }
             return $this->response
                 ->setStatusCode(500)
                 ->setBody(view('ppm/error', ['message' => 'Unexpected server error.']));
@@ -182,6 +185,13 @@ final class Administration extends BaseController
             $data = $this->request->isAJAX()
                 ? ['roleRows' => view('ppm/components/role_rows', ['roles' => $roles->catalog()])]
                 : [];
+            if ($this->request->isAJAX() && $user->inGroup($saved)) {
+                $accountRevision = db_connect()->table('account_versions')->where('user_id', $user->id)->get()->getRowArray();
+                if ((int) session('ppm_account_version') !== (int) ($accountRevision['version'] ?? 1)) {
+                    // A role edit can revoke the acting administrator's session too.
+                    $data['redirect'] = site_url('administration/roles?role=' . rawurlencode($saved));
+                }
+            }
             return $this->notice(
                 'administration/roles?role=' . rawurlencode($saved),
                 'success',

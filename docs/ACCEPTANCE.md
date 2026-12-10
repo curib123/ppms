@@ -1,5 +1,43 @@
 # PPMS acceptance and verification log
 
+## Initial modal-editor completion (December 10, 2026)
+
+The supplied [`initial` commit, `03f8184`](https://github.com/curib123/ppms/commit/03f81842dc3123153e1b0a6c88c24b96db95cdb4) moves account, master-data and role editing into dialogs and adds dialogs for synchronization conflict resolution and traceability lot details. This section tracks completion of that change. The older sections below describe earlier revisions and do not establish the result of this repair.
+
+### Supplied commit: observed failure
+
+[GitHub Actions run 48439349740](https://github.com/curib123/ppms/actions/runs/48439349740) ran the supplied commit on PHP 8.3 and MySQL 8.4. Its final result was **failure**:
+
+| Gate | Supplied commit result |
+| --- | --- |
+| Dependency installation and CodeIgniter scaffold | Passed |
+| PHP lint; domain, form and graph-volume tests | Passed |
+| JavaScript syntax | Passed |
+| Fresh migration, catalog seed and ten MySQL integration commands | Passed |
+| Encrypted database backup and isolated restore | Passed |
+| Chromium browser acceptance | **42 of 44 passed**; two editor-workflow failures |
+
+Both browser failures concerned lost list context after saving. `administration.spec.cjs` expected the People table to retain the searched account name; `management-tabs.spec.cjs` expected the master-data table to retain the searched supplier name. Both search inputs had become empty. The existing assertions are retained as regression coverage.
+
+### Repair scope and verification
+
+The repair commits any visible search text before refreshing a saved editor's table. This prevents DataTables' delayed search from being overwritten by an older query; an unchanged query retains its current page. Unexpected AJAX errors now keep the JSON/CSRF response contract. An administrator who changes access on one of their own assigned roles is immediately sent through the existing session-revision check; description-only role changes preserve the session. The unfinished commented-out help sketch in `SystemSmoke.php` was removed. Production posting rules, retired modules and source-form mappings are outside this repair's scope.
+
+Local verification used PHP 8.4.28, a fresh disposable MariaDB 11.8.9 database and Playwright 1.51.1 Chromium. This environment supplements, rather than replaces, the MySQL 8.4 CI gate:
+
+| Command or check | Repair result |
+| --- | --- |
+| `composer install --no-interaction --prefer-dist` | Passed; installed the locked packages and generated the CodeIgniter scaffold |
+| `php tools/lint.php` | Passed |
+| `composer test` | Passed: domain, form/schema and 10,000-node graph checks |
+| `node --check` for application JavaScript and the added browser spec; `git diff --check` | Passed |
+| `php spark migrate --all`, `php spark db:seed PpmCatalogSeeder`, test-account provisioning and `php spark ppm:browser-fixture` | Passed on the disposable local database |
+| `npx playwright test tests/browser/administration.spec.cjs tests/browser/administration-contract.spec.cjs tests/browser/management-tabs.spec.cjs tests/browser/roles.spec.cjs` | **6 passed, 0 failed** in 28.5 seconds |
+
+The new assigned-role regression uses its own administrator account. It verifies that a metadata edit keeps the session, a permission edit immediately returns to sign-in, and the saved permission is present after signing in again. Existing account/master search assertions remain unchanged. A separate browser reproduction using the actual DataTables and editor assets also confirmed the original empty-search failure and the repaired retained query.
+
+The [repair branch's GitHub Actions runs](https://github.com/curib123/ppms/actions?query=branch%3Abuild%2Fcomplete-initial-editors) provide the separate MySQL 8.4 integration, encrypted backup/restore and complete browser-suite results. The six local browser passes above do not establish that CI outcome. The supplied commit's results remain baseline evidence. No deployment or plant acceptance is claimed.
+
 ## Quality assurance removed (December 9, 2026)
 
 The quality assurance page, its API, permissions, inspection status, dashboard chart and quality report were removed. Tables and rows were kept, and lots already held or rejected stay blocked. The December 7 sections below describe the system **before** this removal; their quality assurance criteria and scenarios no longer apply.

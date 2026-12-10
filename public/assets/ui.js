@@ -103,12 +103,16 @@
         if (!node || typeof DataTable === 'undefined') return null;
         if (DataTable.isDataTable(node)) return new DataTable(node);
         const filters = {};
+        const tools = create('div',null,'grid-tools');
+        const reset = create('button','Clear filters','btn btn-sm btn-outline-secondary'); reset.type='button';
+        const refresh = create('button','Refresh','btn btn-sm btn-outline-secondary'); refresh.type='button';
+        tools.append(reset);
         const actionColumns = [...(node.tHead?.rows[0]?.cells || [])].map((cell,index)=>/^(actions?|follow.up|record)$/i.test(cell.textContent.trim())?index:null).filter(index=>index!==null);
         const settings = {
             pageLength:25, lengthMenu:[10,25,50,100], autoWidth:false,
             columnDefs:actionColumns.length?[{targets:actionColumns,orderable:false,searchable:false}]:[],
             searchDelay:300,
-            layout:{topStart:'pageLength',topEnd:{search:{placeholder:'Search this table…',text:''}},bottomStart:'info',bottomEnd:'paging'},
+            layout:{topStart:{search:{placeholder:'Search records…',text:''}},topEnd:()=>tools,bottomStart:['pageLength','info'],bottomEnd:'paging'},
             language:{emptyTable:'No records yet.',zeroRecords:'No matching records. Try another search or clear the filters.',lengthMenu:'Show _MENU_ rows',info:'_START_–_END_ of _TOTAL_ records',infoEmpty:'0 records',infoFiltered:'(filtered from _MAX_)',loadingRecords:'Loading records…',processing:'Loading…',paginate:{first:'First',previous:'Previous',next:'Next',last:'Last'}},
             ...options
         };
@@ -116,13 +120,14 @@
         if(!settings.serverSide && !('order' in options) && actionColumns.includes(0))settings.order=[];
         const api = new DataTable(node,settings);
         const wrapper = node.closest('.dt-container');
-        const tools = create('div',null,'grid-tools');
-        const summary = create('span','Search, filter, and review records.','grid-summary');
-        const reset = create('button','Clear filters','btn btn-sm btn-outline-secondary'); reset.type='button';
-        const refresh = create('button','Refresh','btn btn-sm btn-outline-secondary'); refresh.type='button';
-        tools.append(summary,reset);
+        // Bootstrap's renderer supplies row/column classes. Keep the shared
+        // responsive grid styles on those same elements across all screens.
+        wrapper?.querySelectorAll(':scope > .row').forEach(row=>{
+            row.classList.add('dt-layout-row');
+            [...row.children].forEach(cell=>cell.classList.add('dt-layout-cell'));
+        });
+        wrapper?.querySelector('.dt-search input')?.setAttribute('aria-label','Search records');
         if(settings.serverSide)tools.append(refresh);
-        wrapper?.prepend(tools);
         const filterControls = [];
         const addFilter = (name,label,choices,column) => {
             const select = create('select',null,'form-select form-select-sm');
@@ -153,7 +158,11 @@
             filterControls.forEach(control=>control.value='');
             api.search('').columns().search('').draw();
         });
-        refresh.addEventListener('click',() => api.ajax.reload(null,false));
+        refresh.addEventListener('click',() => {
+            const input=wrapper?.querySelector('.dt-search input');
+            if(input&&input.value!==api.search()){api.search(input.value);api.page('first');}
+            api.ajax.reload(null,false);
+        });
         node.addEventListener('error.dt',() => {
             let error=wrapper?.querySelector('.grid-status');
             if(!error){error=create('p',null,'grid-status');error.setAttribute('role','alert');tools.after(error);}
@@ -177,24 +186,60 @@
         }));
         updateThemeLabel();
         const menu=document.getElementById('menu-toggle'), sidebar=document.getElementById('sidebar'), backdrop=document.getElementById('sidebar-backdrop');
-        const closeMenu=() => {sidebar?.classList.remove('open');menu?.setAttribute('aria-expanded','false');if(backdrop)backdrop.hidden=true;document.body.classList.remove('nav-open');};
+        const main=document.getElementById('main'),topbarActions=document.querySelector('.topbar-actions'),brand=document.querySelector('.topbar .brand');
+        const setMenu=open=>{
+            sidebar?.classList.toggle('open',open);menu?.setAttribute('aria-expanded',String(open));
+            if(backdrop)backdrop.hidden=!open;
+            document.body.classList.toggle('nav-open',open);
+            [main,topbarActions,brand].forEach(element=>{if(element)element.inert=open;});
+        };
+        const closeMenu=(restoreFocus=true)=>{
+            const wasOpen=sidebar?.classList.contains('open');setMenu(false);
+            if(wasOpen&&restoreFocus)menu?.focus();
+        };
         menu?.addEventListener('click',()=>{
-            const open=!sidebar.classList.contains('open');sidebar.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open));backdrop.hidden=!open;document.body.classList.toggle('nav-open',open);
+            const open=!sidebar.classList.contains('open');setMenu(open);
+            if(open)(sidebar.querySelector('[aria-current="page"]')||sidebar.querySelector('a'))?.focus();
         });
-        backdrop?.addEventListener('click',closeMenu);
-        document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu();});
-        window.matchMedia('(min-width:768px)').addEventListener('change',event=>{if(event.matches)closeMenu();});
+        backdrop?.addEventListener('click',()=>closeMenu());
+        document.addEventListener('keydown',event=>{
+            if(!sidebar?.classList.contains('open')||document.querySelector('dialog[open]'))return;
+            if(event.key==='Escape'){event.preventDefault();closeMenu();}
+            if(event.key==='Tab'){
+                const controls=[menu,...sidebar.querySelectorAll('a[href],button:not(:disabled)')].filter(element=>element?.getClientRects().length);
+                const first=controls[0],last=controls.at(-1);
+                if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+                else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+            }
+        });
+        window.matchMedia('(min-width:768px)').addEventListener('change',event=>{if(event.matches)closeMenu(false);});
         document.querySelectorAll('[data-password-toggle]').forEach(button=>button.addEventListener('click',()=>{
             const input=document.getElementById(button.dataset.passwordToggle);if(!input)return;
             const show=input.type==='password';input.type=show?'text':'password';button.textContent=show?'Hide':'Show';button.setAttribute('aria-label',(show?'Hide':'Show')+' password');
         }));
         const search=document.getElementById('workspace-search'),results=document.getElementById('workspace-results');
+        const shortcut=search?.parentElement.querySelector('kbd');
+        if(shortcut&&/Mac|iPhone|iPad/.test(navigator.platform))shortcut.textContent='⌘ K';
+        document.addEventListener('keydown',event=>{
+            if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&search?.getClientRects().length&&!document.querySelector('dialog[open]')){
+                event.preventDefault();search.focus();search.select();
+            }
+        });
         search?.addEventListener('input',()=>{
             const query=search.value.trim().toLowerCase();results.replaceChildren();results.hidden=!query;search.setAttribute('aria-expanded',String(!!query));if(!query)return;
             [...document.querySelectorAll('.sidebar .nav-item')].filter(link=>link.textContent.toLowerCase().includes(query)).forEach(link=>{const result=create('a',link.textContent.trim());result.href=link.href;results.append(result);});
             if(!results.children.length)results.append(create('p','No matching workspace.'));
         });
-        search?.addEventListener('keydown',event=>{if(event.key==='Escape'){results.hidden=true;search.setAttribute('aria-expanded','false');}if(event.key==='ArrowDown'){event.preventDefault();results.querySelector('a')?.focus();}});
+        search?.addEventListener('keydown',event=>{
+            if(event.key==='Escape'){results.hidden=true;search.setAttribute('aria-expanded','false');}
+            if(event.key==='ArrowDown'){event.preventDefault();results.querySelector('a')?.focus();}
+            if(event.key==='Enter'&&!results.hidden)results.querySelector('a')?.click();
+        });
+        results?.addEventListener('keydown',event=>{
+            const links=[...results.querySelectorAll('a')],index=links.indexOf(document.activeElement);
+            if(event.key==='Escape'){results.hidden=true;search.setAttribute('aria-expanded','false');search.focus();}
+            else if(['ArrowDown','ArrowUp'].includes(event.key)&&links.length){event.preventDefault();links[(index+(event.key==='ArrowDown'?1:-1)+links.length)%links.length].focus();}
+        });
         document.addEventListener('click',event=>{if(results&&!event.target.closest('.workspace-search')){results.hidden=true;search.setAttribute('aria-expanded','false');}});
         // Give existing labels explicit relationships, including older form views.
         document.querySelectorAll('label.form-label').forEach(label=>{

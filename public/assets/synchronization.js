@@ -11,8 +11,7 @@
         form.reset();
         form.action = button.dataset.conflictAction;
         issue.textContent = button.dataset.conflictMessage;
-        dialog.showModal();
-        document.getElementById('conflict-editor-title').focus();
+        PPMS.openDialog(dialog, button);
     });
     document.querySelectorAll('[data-conflict-action]').forEach(button => { button.disabled = false; });
 })();

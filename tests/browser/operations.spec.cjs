@@ -64,10 +64,19 @@ test('lots, balances and genealogy come from production records, and reports and
   await sourceField.selectOption('qty');
   await page.getByRole('button',{name:'Publish report mapping',exact:true}).click();
   await expect(page.getByText('Controlled report mapping published.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Export',exact:true}).click();
+  const monthlyExportDialog=page.getByRole('dialog',{name:'Export monthly summary',exact:true});
+  await expect(monthlyExportDialog).toBeVisible();
   for(const format of ['xlsx','pdf']){
-    const response=await page.request.get('/reports/monthly/export?'+new URLSearchParams({key:'egg',month,format}));expect(response.ok()).toBeTruthy();
-    const bytes=await response.body();expect(bytes.subarray(0,format==='pdf'?5:2).toString()).toBe(format==='pdf'?'%PDF-':'PK');
+    const link=monthlyExportDialog.getByRole('link',{name:format==='xlsx'?'Export Excel':'Export PDF',exact:true});
+    const url=new URL(await link.getAttribute('href'));
+    expect(url.searchParams.get('key')).toBe('egg');expect(url.searchParams.get('month')).toBe(month);
+    const [download]=await Promise.all([page.waitForEvent('download'),link.click()]);
+    const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);
+    const bytes=Buffer.concat(chunks);expect(bytes.subarray(0,format==='pdf'?5:2).toString()).toBe(format==='pdf'?'%PDF-':'PK');
   }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button',{name:'Export',exact:true})).toBeFocused();
   // Material movement follows posting timestamps, not a backdated document date.
   // Include both plant dates if this scenario happens to cross midnight.
   const operationalQuery=new URLSearchParams({mode:'inventory',from:date,to:plantDate()});
@@ -76,7 +85,12 @@ test('lots, balances and genealogy come from production records, and reports and
   await expect(page.locator('#operational-report-grid')).toBeVisible();
   await page.locator('#operational-report-grid_wrapper input[type="search"]').fill(prefix+'-RAW');
   await expect(page.locator('#operational-report-grid tbody')).toContainText(prefix+'-RAW');
-  const operationalExport=await page.request.get('/reports/operations/export?'+operationalQuery+'&format=xlsx');
+  await page.getByRole('button',{name:'Export',exact:true}).click();
+  const operationalExportDialog=page.getByRole('dialog',{name:'Export operational report',exact:true});
+  await expect(operationalExportDialog).toBeVisible();
+  const exportUrl=await operationalExportDialog.getByRole('link',{name:'Export Excel',exact:true}).getAttribute('href');
+  expect(new URL(exportUrl).searchParams.get('mode')).toBe('inventory');
+  const operationalExport=await page.request.get(exportUrl);
   expect(operationalExport.ok()).toBeTruthy();
   expect((await operationalExport.body()).subarray(0,2).toString()).toBe('PK');
   expect(errors).toEqual([]);

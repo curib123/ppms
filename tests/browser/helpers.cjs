@@ -19,6 +19,13 @@ async function signIn(page,email){
     await expect(page.getByRole('heading',{name:'Production dashboard'})).toBeVisible();
 }
 
+async function openProductionChooser(page){
+    await page.getByRole('button',{name:'New record',exact:true}).click();
+    const chooser=page.getByRole('dialog',{name:'New record',exact:true});
+    await expect(chooser).toBeVisible();
+    return chooser;
+}
+
 /** A bearer-token session. `get`/`post` demand success; `raw` returns the response whatever its status. */
 async function apiAs(request,email){
     const login=await request.post('/api/v1/auth/login',{data:{email,password}});
@@ -53,4 +60,4 @@ async function findLot(api,code){
     return found[0];
 }
 
-module.exports={password,plantDate,signIn,apiAs,formVersion,submitRecord,findLot};
+module.exports={password,plantDate,signIn,openProductionChooser,apiAs,formVersion,submitRecord,findLot};

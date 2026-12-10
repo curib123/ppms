@@ -1,4 +1,5 @@
 const {test, expect} = require('./fixtures.cjs');
+const {openProductionChooser} = require('./helpers.cjs');
 const {randomUUID} = require('node:crypto');
 
 const password = process.env.PPMS_BROWSER_PASSWORD;
@@ -10,6 +11,7 @@ async function openWorksheet(page, name = 'Browser receipt') {
     await page.locator('#password').fill(password);
     await page.getByRole('button', {name:'Sign in', exact:true}).click();
     await page.goto('/production');
+    await openProductionChooser(page);
     await page.getByRole('link', {name}).click();
     await page.waitForLoadState('domcontentloaded');
     await expect(page.locator('#record-form')).toBeVisible();

@@ -1,4 +1,5 @@
 const {test,expect}=require('./fixtures.cjs');
+const {openProductionChooser}=require('./helpers.cjs');
 const password=process.env.PPMS_BROWSER_PASSWORD;
 // Retired modules. Nothing may link to them.
 const RETIRED_LINKS=['Inventory & quality','Stock operations','Dispatch & recalls','Quality assurance'];
@@ -15,6 +16,7 @@ test('authenticated browser production, genealogy, reporting and permission acce
     await expect(page.getByRole('heading',{name:'Production dashboard'})).toBeVisible();
     await page.getByRole('link',{name:'Production',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Production records'})).toBeVisible();
+    await openProductionChooser(page);
     await expect(page.getByRole('link',{name:/Browser restricted department/})).toHaveCount(0);
     await page.getByRole('link',{name:/Browser receipt/}).click();
     await page.locator('[name="header[remarks]"]').fill('Browser acceptance receipt');
@@ -29,6 +31,7 @@ test('authenticated browser production, genealogy, reporting and permission acce
     const raw=new URL(await rawLink.getAttribute('href'),'http://localhost:8080').searchParams.get('root');
     expect(raw).toBeTruthy();
     await page.getByRole('link',{name:'Production',exact:true}).click();
+    await openProductionChooser(page);
     await page.getByRole('link',{name:/Browser transformation/}).click();
     const source = page.locator('[name="rows[0][source]"]').locator('..').locator('.ts-control input');
     await source.fill('BROWSER-RAW-001');

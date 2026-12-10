@@ -9,6 +9,7 @@
     let request;
     let saving = false;
     let returnFocus;
+    let returnTable;
     const notice = PPMS.create('div');
     notice.hidden = true;
     document.querySelector('main .page-heading').after(notice);
@@ -50,8 +51,7 @@
             PPMS.enhanceSelects(dialog);
             dialog.dispatchEvent(new Event('ppms:record-editor-loaded'));
             notice.hidden = true;
-            if (!dialog.open) dialog.showModal();
-            dialog.querySelector('h2').focus();
+            PPMS.openDialog(dialog, returnFocus);
         } catch (error) {
             if (error.name !== 'AbortError') message(dialog.open ? editorFeedback() : notice, error.message, true);
         } finally {
@@ -81,19 +81,12 @@
         if (link?.dataset.editorLink !== dialog.id || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         event.preventDefault();
         returnFocus = link;
+        returnTable = link.closest('table');
         loadEditor(link.href);
-    });
-    dialog.addEventListener('click', event => {
-        if (!saving && event.target.closest('[data-editor-close]')) dialog.close();
-    });
-    dialog.addEventListener('cancel', event => {
-        if (saving) event.preventDefault();
     });
     dialog.addEventListener('close', () => {
         request?.abort();
         dialog.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
-        const target = returnFocus?.isConnected ? returnFocus : document.querySelector('[data-editor-link]');
-        target?.focus({ preventScroll: true });
     });
 
     dialog.addEventListener('submit', async event => {
@@ -104,8 +97,9 @@
             return;
         }
         event.preventDefault();
-        if (saving) return;
+        if (saving || request) return;
         saving = true;
+        PPMS.setDialogBusy(dialog, true);
         const submit = event.submitter;
         if (submit) submit.disabled = true;
         const feedback = editorFeedback();
@@ -132,15 +126,19 @@
                 location.assign(result.redirect);
                 return;
             }
-            dialog.close();
+            PPMS.setDialogBusy(dialog, false);
+            PPMS.closeDialog(dialog);
             message(notice, result.message, false);
             const roleRows = document.getElementById('role-rows');
             if (roleRows && typeof result.roleRows === 'string') roleRows.innerHTML = result.roleRows;
-            document.dispatchEvent(new Event('ppms:record-editor-saved'));
+            document.dispatchEvent(new CustomEvent('ppms:record-editor-saved', {
+                detail: { opener: returnFocus, table: returnTable },
+            }));
         } catch {
             message(feedback, 'The save could not be confirmed. Check the list before retrying.', true);
         } finally {
             saving = false;
+            PPMS.setDialogBusy(dialog, false);
             if (submit) submit.disabled = false;
         }
     });

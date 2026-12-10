@@ -18,6 +18,20 @@ foreach ($legacyTables as $legacyTable) {
 $readonly = $record['status'] === 'submitted' || (int) $record['user_id'] !== (int) $user->id || !$user->can('ppm.submit');
 $reversed = !empty($record['reversed_at']);
 $canAmend = $record['status'] === 'submitted' && !$reversed && $user->can('ppm.amend');
+$canReview = $record['status'] === 'submitted' && !$reversed && $template['review_enabled'] && $user->can('ppm.review');
+$canReverse = $canAmend && $user->can('ppm.reverse');
+$recoveredDialog = old('_record_id', '', false) === $record['id'] ? old('_dialog', '', false) : '';
+if (!in_array($recoveredDialog, ['record-review-dialog', 'record-amendment-dialog', 'record-reversal-dialog'], true)) $recoveredDialog = '';
+$actionValue = static function (string $dialog, string $name, string $default = '') use ($recoveredDialog): string {
+    $value = $recoveredDialog === $dialog ? old($name, $default, false) : $default;
+    return is_scalar($value) ? (string) $value : $default;
+};
+$actionError = static function (string $dialog) use ($recoveredDialog): void {
+    if ($recoveredDialog === $dialog && session('error')): ?>
+        <div class="alert alert-danger" role="alert" tabindex="-1" data-dialog-initial-focus><?= esc(session('error')) ?></div>
+    <?php endif;
+};
+
 $inputMappings = array_column($template['process']['inputs'] ?? [], null, 'lot_field');
 $renderField = static function (array $field, string $name, mixed $value, bool $multiline = false) use ($readonly, $lots, $references, $inputMappings): string {
     $lookupMapping = $inputMappings[$field['key']] ?? null;
@@ -360,11 +374,122 @@ $globalRow = 0;
     <?php endif ?>
 </section>
 <?php endif ?>
-<?php if($record['status']==='submitted'): ?><section class="panel mt-3"><h2>Optional follow-up</h2><p><?= $template['review_enabled']?'Review is enabled for this revision.':'Review is not enabled for this revision.' ?> Production data remains submitted.</p>
-<?php foreach($reviews as $r): ?><div class="review-row"><strong><?= esc(ucfirst($r['action'])) ?></strong><span><?= esc($r['reviewer_name'].' · '.$r['reviewer_position'].' · '.$r['created_at'].' UTC') ?> · <?= $r['record_version']!==null?'Record version '.(int)$r['record_version']:'Version not recorded' ?></span><p><?= esc($r['remarks']) ?></p></div><?php endforeach ?>
-<?php if(empty($record['reversed_at'])&&$template['review_enabled']&&$user->can('ppm.review')): ?><form method="post" action="<?= site_url('production/review/'.$record['id']) ?>"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><div class="row g-2"><div class="col-md-4"><label class="form-label">Action</label><select name="action" class="form-select"><?php foreach(['evaluated','checked','reviewed','approved','note','correction_requested'] as $a): if(!$user->can(match($a){'evaluated'=>'ppm.evaluate','checked'=>'ppm.check','approved'=>'ppm.approve',default=>'ppm.review'}))continue; ?><option><?= esc($a) ?></option><?php endforeach ?></select></div><div class="col-md-4"><label class="form-label">Position (reference)</label><input name="position" required class="form-control"></div><div class="col-md-4"><label class="form-label">Remarks</label><input name="remarks" required class="form-control"></div></div><button class="btn btn-outline-primary mt-3">Record follow-up</button></form><?php endif ?></section><?php endif ?>
+<?php if ($record['status'] === 'submitted'): ?>
+<section class="panel mt-3" aria-labelledby="record-followup-title">
+    <div class="record-actions">
+        <div>
+            <h2 id="record-followup-title">Optional follow-up</h2>
+            <p><?= $template['review_enabled'] ? 'Review is enabled for this revision.' : 'Review is not enabled for this revision.' ?> Production data remains submitted.</p>
+        </div>
+        <?php if ($canReview): ?>
+            <button class="btn btn-outline-primary" type="button" data-dialog-open="record-review-dialog">Add follow-up</button>
+        <?php endif ?>
+    </div>
+    <?php if (!$reviews): ?><p class="small text-secondary mb-0">No follow-up recorded yet.</p><?php endif ?>
+    <?php foreach ($reviews as $review): ?>
+        <div class="review-row">
+            <strong><?= esc(ucfirst(str_replace('_', ' ', $review['action']))) ?></strong>
+            <span><?= esc($review['reviewer_name'] . ' · ' . $review['reviewer_position'] . ' · ' . $review['created_at'] . ' UTC') ?> · <?= $review['record_version'] !== null ? 'Record version ' . (int) $review['record_version'] : 'Version not recorded' ?></span>
+            <p><?= esc($review['remarks']) ?></p>
+        </div>
+    <?php endforeach ?>
+</section>
+<section class="panel mt-3" aria-labelledby="record-history-title">
+    <div class="record-actions">
+        <div><h2 id="record-history-title">Corrections and history</h2><p>Corrections keep the original values and a reason for the change.</p></div>
+        <div class="record-action-buttons">
+            <?php if ($canAmend): ?><button class="btn btn-outline-secondary" type="button" data-dialog-open="record-amendment-dialog">Amend record</button><?php endif ?>
+            <?php if ($canReverse): ?><button class="btn btn-outline-danger" type="button" data-dialog-open="record-reversal-dialog">Controlled reversal</button><?php endif ?>
+        </div>
+    </div>
+    <?php if (!$amendments): ?><p class="small text-secondary mb-0">No corrections recorded.</p><?php endif ?>
+    <?php foreach ($amendments as $amendment): ?>
+        <details class="mb-2"><summary><?= esc($amendment['created_at'] . ' UTC · Actor ' . $amendment['user_id'] . ' · ' . $amendment['reason']) ?></summary><pre class="small text-wrap"><?= esc(json_encode(json_decode($amendment['changes_json'], true), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) ?></pre></details>
+    <?php endforeach ?>
+</section>
+<?php endif ?>
 
-<?php if($record['status']==='submitted'): ?><section class="panel mt-3"><h2>Corrections and history</h2><p class="small text-secondary">Original submissions cannot be silently replaced. Corrections retain prior values and a reason. Fields that move material require reversal and resubmission; reversal is blocked once an output lot has been used by another record or was sent out under the earlier dispatch module.</p>
-<?php foreach($amendments as $a): ?><details class="mb-2"><summary><?= esc($a['created_at'].' UTC · Actor '.$a['user_id'].' · '.$a['reason']) ?></summary><pre class="small text-wrap"><?= esc(json_encode(json_decode($a['changes_json'],true),JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)) ?></pre></details><?php endforeach ?>
-<?php if(empty($record['reversed_at'])&&$user->can('ppm.amend')): ?><form action="<?= site_url('production/amend/'.$record['id']) ?>" method="post" class="mb-3"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><div class="row g-2"><div class="col-md-2"><label class="form-label">Section</label><select name="scope" class="form-select"><option value="header">Header</option><option value="row">Row</option></select></div><div class="col-md-2"><label class="form-label">Row number</label><input type="number" class="form-control" name="row_index" min="1" value="1"></div><div class="col-md-4"><label class="form-label">Field key</label><select name="key" class="form-select"><?php foreach(array_merge($schema['header'],Schema::columns($schema)) as $f): if (in_array($f['key'], $legacyLineFields, true)) continue; ?><option value="<?= esc($f['key'],'attr') ?>"><?= esc($f['label'].' ('.$f['key'].')') ?></option><?php endforeach ?></select></div><div class="col-md-4"><label class="form-label">Corrected value</label><input name="value" class="form-control"></div><div class="col-12"><label class="form-label">Reason</label><input required name="reason" class="form-control"></div></div><button class="btn btn-outline-primary mt-3">Record amendment</button></form><?php endif ?>
-<?php if(empty($record['reversed_at'])&&$user->can('ppm.amend')&&$user->can('ppm.reverse')): ?><details><summary class="text-danger">Controlled reversal</summary><form action="<?= site_url('production/reverse/'.$record['id']) ?>" method="post" class="mt-2"><?= csrf_field() ?><input type="hidden" name="version" value="<?= esc($record['version'],'attr') ?>"><input type="hidden" name="operation_id" value="<?= \App\Modules\Core\Values::uuid() ?>"><div class="alert alert-warning">Only intact, unused output lots can be reversed automatically. The record's material movements are cancelled by compensating entries (history is kept) and its output lots are retired permanently.</div><label class="form-label">Reason</label><input class="form-control" required name="reason"><label class="form-label mt-2">Type REVERSE to confirm</label><input class="form-control" required name="confirm" autocomplete="off"><button class="btn btn-outline-danger mt-3">Reverse record</button></form></details><?php endif ?></section><?php endif ?>
+<?php if ($canReview): ?>
+<dialog class="ppm-dialog" id="record-review-dialog" aria-labelledby="record-review-title" <?= $recoveredDialog === 'record-review-dialog' ? 'data-dialog-auto-open' : '' ?>>
+    <?= view('ppm/components/dialog_header', ['heading' => 'record-review-title', 'title' => 'Record follow-up']) ?>
+    <div class="ppm-dialog-body">
+        <?php $actionError('record-review-dialog'); ?>
+        <p class="text-secondary">Add an optional review to record version <?= (int) $record['version'] ?>. The production record stays official.</p>
+        <form method="post" action="<?= site_url('production/review/' . $record['id']) ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
+            <input type="hidden" name="_dialog" value="record-review-dialog">
+            <input type="hidden" name="_record_id" value="<?= esc($record['id'], 'attr') ?>">
+            <div class="row g-3">
+                <div class="col-sm-6"><label class="form-label" for="review-action">Action</label><select id="review-action" name="action" class="form-select">
+                    <?php foreach (['evaluated' => 'Evaluated', 'checked' => 'Checked', 'reviewed' => 'Reviewed', 'approved' => 'Approved', 'note' => 'Note', 'correction_requested' => 'Request correction'] as $action => $label):
+                        if (!$user->can(match ($action) {'evaluated' => 'ppm.evaluate', 'checked' => 'ppm.check', 'approved' => 'ppm.approve', default => 'ppm.review'})) continue; ?>
+                        <option value="<?= esc($action, 'attr') ?>" <?= $actionValue('record-review-dialog', 'action') === $action ? 'selected' : '' ?>><?= esc($label) ?></option>
+                    <?php endforeach ?>
+                </select></div>
+                <div class="col-sm-6"><label class="form-label" for="review-position">Position</label><input id="review-position" name="position" required maxlength="180" class="form-control" value="<?= esc($actionValue('record-review-dialog', 'position'), 'attr') ?>"></div>
+                <div class="col-12"><label class="form-label" for="review-remarks">Remarks</label><textarea id="review-remarks" name="remarks" required maxlength="2000" rows="3" class="form-control"><?= esc($actionValue('record-review-dialog', 'remarks')) ?></textarea></div>
+            </div>
+            <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary">Record follow-up</button></div>
+        </form>
+    </div>
+</dialog>
+<?php endif ?>
+
+<?php if ($canAmend):
+    $fieldGroups = [['label' => 'Document details', 'scope' => 'header', 'table' => '', 'fields' => $schema['header']]];
+    foreach ($tables as $table) $fieldGroups[] = ['label' => $table['label'], 'scope' => 'row', 'table' => $table['key'], 'fields' => $table['columns']];
+    $amendmentScope = $actionValue('record-amendment-dialog', 'scope', $schema['header'] ? 'header' : 'row');
+?>
+<dialog class="ppm-dialog" id="record-amendment-dialog" aria-labelledby="record-amendment-title" <?= $recoveredDialog === 'record-amendment-dialog' ? 'data-dialog-auto-open' : '' ?>>
+    <?= view('ppm/components/dialog_header', ['heading' => 'record-amendment-title', 'title' => 'Amend record']) ?>
+    <div class="ppm-dialog-body">
+        <?php $actionError('record-amendment-dialog'); ?>
+        <p class="text-secondary">Correct one field and explain the change. Material quantities, source lots and other stock-related fields require a controlled reversal and new submission.</p>
+        <form action="<?= site_url('production/amend/' . $record['id']) ?>" method="post" id="record-amendment-form" data-row-tables="<?= esc(json_encode(array_map(static fn ($row) => $row['_table'] ?? 'main', $record['rows']), JSON_THROW_ON_ERROR), 'attr') ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
+            <input type="hidden" name="operation_id" value="<?= Values::uuid() ?>">
+            <input type="hidden" name="_dialog" value="record-amendment-dialog">
+            <input type="hidden" name="_record_id" value="<?= esc($record['id'], 'attr') ?>">
+            <div class="row g-3">
+                <div class="col-sm-6"><label class="form-label" for="amendment-scope">Section</label><select id="amendment-scope" name="scope" class="form-select"><option value="header">Document details</option><option value="row" <?= $amendmentScope === 'row' ? 'selected' : '' ?>>Table row</option></select></div>
+                <div class="col-sm-6" data-amendment-row><label class="form-label" for="amendment-row">Row number</label><input id="amendment-row" type="number" class="form-control" name="row_index" min="1" max="<?= max(1, count($record['rows'])) ?>" value="<?= esc($actionValue('record-amendment-dialog', 'row_index', '1'), 'attr') ?>" aria-describedby="amendment-row-help"><div id="amendment-row-help" class="form-text">Count rows from the start of the document.</div></div>
+                <div class="col-12"><label class="form-label" for="amendment-field">Field</label><select id="amendment-field" name="key" class="form-select" data-search="off" required>
+                    <?php foreach ($fieldGroups as $group): ?>
+                        <optgroup label="<?= esc($group['label'], 'attr') ?>" data-scope="<?= esc($group['scope'], 'attr') ?>" data-table="<?= esc($group['table'], 'attr') ?>">
+                            <?php foreach ($group['fields'] as $field): if (in_array($field['key'], $legacyLineFields, true) || isset($field['formula'])) continue; ?>
+                                <option value="<?= esc($field['key'], 'attr') ?>" <?= $actionValue('record-amendment-dialog', 'key') === $field['key'] && $amendmentScope === $group['scope'] ? 'selected' : '' ?>><?= esc($field['label']) ?></option>
+                            <?php endforeach ?>
+                        </optgroup>
+                    <?php endforeach ?>
+                </select></div>
+                <div class="col-12"><label class="form-label" for="amendment-value">Corrected value</label><input id="amendment-value" name="value" class="form-control" value="<?= esc($actionValue('record-amendment-dialog', 'value'), 'attr') ?>"></div>
+                <div class="col-12"><label class="form-label" for="amendment-reason">Reason for change</label><textarea id="amendment-reason" required maxlength="500" name="reason" class="form-control" rows="3"><?= esc($actionValue('record-amendment-dialog', 'reason')) ?></textarea></div>
+            </div>
+            <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary">Record amendment</button></div>
+        </form>
+    </div>
+</dialog>
+<?php endif ?>
+
+<?php if ($canReverse): ?>
+<dialog class="ppm-dialog" id="record-reversal-dialog" aria-labelledby="record-reversal-title" <?= $recoveredDialog === 'record-reversal-dialog' ? 'data-dialog-auto-open' : '' ?>>
+    <?= view('ppm/components/dialog_header', ['heading' => 'record-reversal-title', 'title' => 'Controlled reversal']) ?>
+    <div class="ppm-dialog-body">
+        <?php $actionError('record-reversal-dialog'); ?>
+        <p>Reversing cancels this record’s material movements and permanently retires its output lots. The original document and history are kept.</p>
+        <p class="small text-secondary">Only intact, unused output lots can be reversed. PPMS blocks reversal when a lot has downstream use, dispatch, reservations or other stock changes.</p>
+        <form action="<?= site_url('production/reverse/' . $record['id']) ?>" method="post" data-dialog-busy-text="Reversing record…">
+            <?= csrf_field() ?>
+            <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
+            <input type="hidden" name="operation_id" value="<?= Values::uuid() ?>">
+            <input type="hidden" name="_dialog" value="record-reversal-dialog">
+            <input type="hidden" name="_record_id" value="<?= esc($record['id'], 'attr') ?>">
+            <label class="form-label" for="reversal-reason">Reason for reversal</label><textarea id="reversal-reason" class="form-control" required maxlength="500" name="reason" rows="3"><?= esc($actionValue('record-reversal-dialog', 'reason')) ?></textarea>
+            <label class="form-label mt-3" for="reversal-confirm">Type REVERSE to confirm</label><input id="reversal-confirm" class="form-control" required name="confirm" autocomplete="off" value="<?= esc($actionValue('record-reversal-dialog', 'confirm'), 'attr') ?>">
+            <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-danger">Reverse record</button></div>
+        </form>
+    </div>
+</dialog>
+<?php endif ?>

@@ -206,6 +206,26 @@ Web autosave returns refreshed CSRF metadata on handled errors as well as succes
 
 The editor saves an uncertain operation's exact payload to local storage before sending it, for automatic and native draft saves. Restoring after reload replays that operation before saving newer local edits. An older idempotent receipt cannot downgrade the server version already loaded on the page. Recovery cannot switch the record while a save is in flight or replay a different record's operation through an already saved editor. A successful native first-save redirect clears its confirmed local copy. Unchanged pending data is stored once; newer edits retain a separate exact pending payload. Local recovery remains subject to browser storage availability. A storage failure keeps a visible warning until a local write or confirmed server save succeeds; native Save falls back to an in-page request so an uncertain response does not navigate away from the only remaining copy.
 
+## Workspace navigation and dialogs
+
+The shared black, white and red theme supports light and dark modes. The sidebar separates daily work, review tools and administration, with navigation limited by current permissions. Desktop users can press Ctrl/Cmd+K to find a page. On mobile, opening navigation moves focus into the menu, keeps it within the menu and makes the underlying workspace inactive until the menu closes.
+
+Use dialogs for bounded tasks and keep document work on its normal page:
+
+| Task | Interaction |
+| --- | --- |
+| Start production | **New record** opens a searchable chooser containing only the published forms available to the user. Selecting a form opens the complete worksheet. |
+| Account, master-data and role changes | Shared add/edit dialogs preserve the table's search and pagination after a successful save. |
+| Record follow-up, amendment and controlled reversal | Separate dialogs keep the official document and its history visible on the underlying page. Amendment choices use readable field labels and follow the selected section and row. |
+| Template archive | **Archive this revision** asks for a required reason, validates it on the server and saves it in the `template.archive` audit event. |
+| Form setup help | **Setup guide** opens the instructions without displacing the form builder. |
+| Report downloads | **Export** offers the formats for the current report, retaining its applied dates, month, report mapping or operational mode. |
+| Audit detail, lot detail and sync conflict | Focused dialogs show the selected entry or action. Audit payloads render as literal text. |
+
+Production worksheets, the form builder, the monthly mapping builder, report filters and record history remain full-page workflows. The modal work does not change posting, review, reversal or department-scoping rules.
+
+`dialogs.js` provides `PPMS.openDialog`, `PPMS.closeDialog` and `PPMS.setDialogBusy`, plus declarative `data-dialog-open` and `data-dialog-close` hooks. Native dialogs keep keyboard focus inside, allow Escape when idle and return focus to their opener. Backdrop clicks retain entered values. Pending saves block duplicate submission and dismissal; native POST forms retain their submitter's name/value. Record-action and archive validation failures restore submitted values and reopen the matching dialog with its error focused. No extra permission is conferred by a dialog or hidden field; the existing service authorization and concurrency checks remain authoritative.
+
 ## Verification commands
 
 Run smoke commands only with `PPMS_INTEGRATION_TEST=1` against a disposable migrated database named `ppms_test*`. Seed the catalog before the integration suites. The commands deliberately create records and balances. Browser tests assume a freshly migrated and seeded database (they use fixed lot codes), so rebuild the disposable database before each full run.

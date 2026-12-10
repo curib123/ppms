@@ -5,9 +5,10 @@ $navigation = [
     ['path'=>'traceability', 'label'=>'Traceability', 'icon'=>'trace', 'pages'=>['traceability']],
     ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly','operational_reports']],
 ];
-if ($user->can('ppm.read')) $navigation[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
-if ($user->can('ppm.review')) $navigation[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews']];
-if ($user->can('ppm.audit')) $navigation[] = ['path'=>'audit','label'=>'Audit history','icon'=>'audit','pages'=>['audit']];
+$oversight = [];
+if ($user->can('ppm.review')) $oversight[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews']];
+if ($user->can('ppm.read')) $oversight[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
+if ($user->can('ppm.audit')) $oversight[] = ['path'=>'audit','label'=>'Audit history','icon'=>'audit','pages'=>['audit']];
 $administration = [];
 if ($user->can('ppm.configure')) $administration[] = ['path'=>'configuration','label'=>'Forms & configuration','icon'=>'forms','pages'=>['configuration']];
 if ($user->can('ppm.manage') || $user->can('ppm.configure')) $administration[] = ['path'=>'administration','label'=>'People & master data','icon'=>'people','pages'=>['administration']];
@@ -15,7 +16,7 @@ if ($user->can('ppm.manage') && $user->inGroup(\Config\AuthGroups::ADMIN_ROLE)) 
     $administration[] = ['path' => 'administration/roles', 'label' => 'Roles & permissions', 'icon' => 'check', 'pages' => ['roles']];
 }
 $currentLabel = ucfirst($page);
-foreach (array_merge($navigation,$administration) as $item) if (in_array($page,$item['pages'],true)) $currentLabel = $item['label'];
+foreach (array_merge($navigation,$oversight,$administration) as $item) if (in_array($page,$item['pages'],true)) $currentLabel = $item['label'];
 $username = (string)($user->username ?? 'Personnel');
 ?>
 <!doctype html>
@@ -42,8 +43,9 @@ $username = (string)($user->username ?? 'Personnel');
 <script src="<?= base_url('assets/vendor/'.$asset) ?>" defer></script>
 <?php endforeach ?>
 <?php
-$scripts = array_unique(array_merge(['ui.js','ppm.js','builder.js','document.js','report-builder.js',$page.'.js'], $pageScripts ?? []));
+$scripts = array_unique(array_merge(['ui.js','dialogs.js','ppm.js','builder.js','document.js','report-builder.js',$page.'.js'], $pageScripts ?? []));
 if (in_array($page, ['administration', 'roles'], true)) $scripts[] = 'editors.js';
+if ($page === 'record') $scripts[] = 'record-actions.js';
 foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script) && is_file(FCPATH.'assets/'.$script)):
 ?><script src="<?= base_url('assets/'.$script) ?>" defer></script><?php endif; endforeach ?>
 </head><body data-site="<?= esc(rtrim(site_url('/'),'/'),'attr') ?>" data-page="<?= esc($page,'attr') ?>">
@@ -53,7 +55,7 @@ foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script
     <button class="icon-button mobile-menu" id="menu-toggle" type="button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false"><?= view('ppm/components/icon',['name'=>'menu']) ?></button>
     <div class="topbar-context"><span>Workspace</span><?= view('ppm/components/icon',['name'=>'chevron']) ?><strong><?= esc($currentLabel) ?></strong></div>
     <div class="topbar-actions">
-        <div class="workspace-search"><label for="workspace-search" class="visually-hidden">Find a workspace</label><?= view('ppm/components/icon',['name'=>'search']) ?><input id="workspace-search" type="search" placeholder="Find a workspace…" autocomplete="off" aria-controls="workspace-results" aria-expanded="false"><div id="workspace-results" class="workspace-results" hidden></div></div>
+        <div class="workspace-search"><label for="workspace-search" class="visually-hidden">Find a workspace</label><?= view('ppm/components/icon',['name'=>'search']) ?><input id="workspace-search" type="search" placeholder="Find a page…" autocomplete="off" aria-controls="workspace-results" aria-expanded="false" aria-keyshortcuts="Control+k Meta+k"><kbd aria-hidden="true">Ctrl K</kbd><div id="workspace-results" class="workspace-results" hidden></div></div>
         <button type="button" class="icon-button theme-toggle" data-theme-toggle aria-label="Switch color theme"><span class="theme-sun"><?= view('ppm/components/icon',['name'=>'sun']) ?></span><span class="theme-moon"><?= view('ppm/components/icon',['name'=>'moon']) ?></span></button>
         <span class="user-avatar" title="<?= esc($username,'attr') ?>"><?= esc(mb_strtoupper(mb_substr($username,0,1))) ?></span>
     </div>
@@ -61,7 +63,7 @@ foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script
 <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
 <div class="app-shell"><nav class="sidebar" id="sidebar" aria-label="Workspace">
     <div class="sidebar-main">
-    <?php foreach (['Workspace'=>$navigation,'Administration'=>$administration] as $group=>$items): if (!$items) continue; ?>
+    <?php foreach (['Workspace'=>$navigation,'Review & tools'=>$oversight,'Administration'=>$administration] as $group=>$items): if (!$items) continue; ?>
     <div class="nav-label"><?= esc($group) ?></div>
     <?php foreach ($items as $item): $active=in_array($page,$item['pages'],true); ?>
         <a class="nav-item <?= $active?'active':'' ?>" href="<?= site_url($item['path']) ?>" <?= $active?'aria-current="page"':'' ?>><?= view('ppm/components/icon',['name'=>$item['icon']]) ?><span><?= esc($item['label']) ?></span></a>
@@ -77,6 +79,5 @@ foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script
     <div role="status" class="alert alert-success"><?= esc($success) ?></div>
 <?php endif ?>
 <?= view('ppm/'.$page,get_defined_vars()) ?>
-<footer class="workspace-footer"><span>PPMS · Production monitoring & traceability</span><span>One shared source of production data</span></footer>
 </main></div>
 </body></html>

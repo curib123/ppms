@@ -35,16 +35,17 @@ final class ConfigurationService
         return $this->saveVersion($user,$data,'draft');
     }
 
-    public function archive(object $user,int $id): void
+    public function archive(object $user,int $id,mixed $reason): void
     {
         Access::require($user,'ppm.configure');
-        Transaction::run($this->db,function()use($user,$id){
+        $reason=Values::text($reason,500);
+        Transaction::run($this->db,function()use($user,$id,$reason){
             Transaction::graphLock($this->db);
             $version=$this->db->table('form_versions')->where('id',$id)->get()->getRowArray();
             if(!$version)throw new DomainException('Form revision not found.');
             if($version['status']==='archived')return;
             $this->db->table('form_versions')->where('id',$id)->update(['status'=>'archived']);
-            Transaction::audit($this->db,(int)$user->id,'template.archive',(string)$id);
+            Transaction::audit($this->db,(int)$user->id,'template.archive',(string)$id,['reason'=>$reason]);
         });
     }
 

@@ -13,7 +13,7 @@ PPMS is a record-driven web application and REST backend for production records 
 - **Users, roles and system administration.** Administrators manage accounts, department assignments and database-backed roles. Role changes and master-data updates are recorded in audit history.
 - **API and synchronization.** Bearer-token REST API and a permission-scoped invalidation/refetch feed for registered devices.
 
-All of it shares one black, white and red interface with light and dark modes, responsive navigation, and the same searchable server-side tables, filters and dialogs.
+All of it shares one black, white and red interface with light and dark modes, responsive navigation, and consistent tables, filters and dialogs. **New record** opens a searchable form chooser. Reviews, amendments, controlled reversals, archive reasons, report exports and audit details open in focused dialogs. Worksheets and builders keep their full-page workspace. Desktop page search supports Ctrl/Cmd+K; mobile navigation and dialogs support keyboard focus and Escape.
 
 ## Simplified from earlier releases
 
@@ -32,7 +32,7 @@ The retired pages and API routes answer 404. See [Simplified architecture](docs/
 
 The supplied `initial` commit (`03f8184`) introduced modal editors for accounts, master data and roles, plus dialogs for synchronization conflicts and lot details. Its [GitHub Actions run](https://github.com/curib123/ppms/actions/runs/48439349740) passed installation, PHP lint, domain tests, JavaScript syntax, all ten MySQL integration commands and encrypted backup/restore. Browser acceptance passed **42 of 44 scenarios**; two failures showed that editing a person or master record lost the table's search filter.
 
-The repair preserves table search and pagination after editor saves, keeps AJAX errors recoverable and asks administrators to sign in again when they change an assigned role's access. PHP lint, domain/form/graph tests, JavaScript syntax and **all six affected browser scenarios** pass locally. The full MySQL 8.4, backup/restore and browser suite runs in [GitHub Actions](https://github.com/curib123/ppms/actions/workflows/verify.yml); see [ACCEPTANCE.md](docs/ACCEPTANCE.md) for the recorded evidence and environments. Earlier acceptance results remain dated historical evidence. No production deployment or plant sign-off is claimed; manufacturing rules still require authorized plant decisions and validation. No Flutter application is included.
+The initial editor repair (`64f4a59`) preserves table search and pagination after editor saves, keeps AJAX errors recoverable and asks administrators to sign in again when they change an assigned role's access. Its [full GitHub Actions run](https://github.com/curib123/ppms/actions/runs/48441382195) passed PHP/domain/form/graph checks, JavaScript syntax, all ten MySQL 8.4 integration commands, encrypted backup/restore and **45 of 45 browser scenarios**. See [ACCEPTANCE.md](docs/ACCEPTANCE.md) for the subsequent modal/navigation refinement and its measured verification. Earlier acceptance results remain dated historical evidence. No production deployment or plant sign-off is claimed; manufacturing rules still require authorized plant decisions and validation. No Flutter application is included.
 
 ## Upgrading an installation
 

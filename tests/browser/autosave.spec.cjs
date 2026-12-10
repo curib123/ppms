@@ -1,4 +1,5 @@
 const {test,expect}=require('./fixtures.cjs');
+const {openProductionChooser}=require('./helpers.cjs');
 const {randomUUID}=require('node:crypto');
 const password=process.env.PPMS_BROWSER_PASSWORD;
 
@@ -9,6 +10,7 @@ async function openDraft(page,pauseBeforeEditing=false) {
     await page.locator('#password').fill(password);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     await page.getByRole('link',{name:'Production',exact:true}).click();
+    await openProductionChooser(page);
     await page.getByRole('link',{name:'Browser receipt',exact:false}).click();
     // Pause before editing. The margin covers the entire test deadline, so a slow
     // runner cannot advance past the target between the two browser calls.

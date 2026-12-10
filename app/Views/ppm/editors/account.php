@@ -77,9 +77,9 @@ $accountAction = $editingUser ? 'administration/users/' . $editingUser['id'] : '
                 </div>
             <?php endif ?>
         </div>
-        <div class="d-flex gap-2 mt-4">
-            <button class="btn btn-primary"><?= $editingUser ? 'Save account' : 'Create account' ?></button>
+        <div class="ppm-dialog-actions">
             <button class="btn btn-outline-secondary" type="button" data-editor-close>Cancel</button>
+            <button class="btn btn-primary"><?= $editingUser ? 'Save account' : 'Create account' ?></button>
         </div>
     </form>
 </div>

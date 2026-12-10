@@ -1,4 +1,5 @@
 const {test,expect}=require('./fixtures.cjs');
+const {openProductionChooser}=require('./helpers.cjs');
 const password=process.env.PPMS_BROWSER_PASSWORD;
 
 async function login(page) {
@@ -142,6 +143,7 @@ test('visual builder creates, saves, publishes and renders a multi-table product
     await page.getByRole('button',{name:'Publish revision',exact:true}).click();
     await expect(page.getByText('New immutable template revision published.',{exact:true})).toBeVisible();
     await page.getByRole('link',{name:'Production',exact:true}).click();
+    await openProductionChooser(page);
     await page.getByRole('link',{name:new RegExp(title)}).click();
     await expect(page.locator('[name="header[header_1]"]')).toHaveValue('Day shift');
     await page.locator('[name="rows[0][field_1]"]').fill('12.5');

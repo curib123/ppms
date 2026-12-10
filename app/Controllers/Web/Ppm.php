@@ -145,7 +145,7 @@ final class Ppm extends BaseController
         },false,true);
     }
     public function archiveTemplate($id){return $this->run(function($u,$db)use($id){
-        (new ConfigurationService($db))->archive($u,(int)$id);
+        (new ConfigurationService($db))->archive($u,(int)$id,$this->request->getPost('reason'));
         return redirect()->to(site_url('configuration'))->with('success','Revision archived. Existing records and their history remain available.');
     },false,true);}
     public function templateData($id){return $this->run(function($u,$db)use($id){

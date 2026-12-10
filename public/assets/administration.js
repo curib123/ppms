@@ -34,7 +34,7 @@
     validatePassword();
   });
   const table = (element, options) => window.PPMS?.table ? window.PPMS.table(element, options) : new DataTable(element, options);
-  const refreshGrid = grid => {
+  const refreshGrid = (grid, focus) => {
     // A row can open before DataTables' search debounce runs. Commit the visible
     // query before reloading, otherwise its search event restores the old query.
     const search = grid.table().container().querySelector('.dt-search input');
@@ -42,7 +42,16 @@
       grid.search(search.value);
       grid.page('first');
     }
-    grid.ajax.reload(null, false);
+    const opener = focus?.table === grid.table().node() ? focus.opener : null;
+    grid.ajax.reload(() => {
+      if (!opener) return;
+      const active = document.activeElement;
+      // A user may have moved to a stable control while the rows were loading.
+      if (active !== document.body && active !== opener && active?.isConnected) return;
+      const replacement = [...grid.table().node().querySelectorAll('a[data-editor-link]')]
+        .find(link => link.href === opener.href);
+      (replacement || search)?.focus({ preventScroll: true });
+    }, false);
   };
   const people = document.querySelector('#people-grid');
   if (people) {
@@ -68,7 +77,7 @@
       ]
     });
     accountState.addEventListener('change', () => grid.ajax.reload());
-    document.addEventListener('ppms:record-editor-saved', () => refreshGrid(grid));
+    document.addEventListener('ppms:record-editor-saved', event => refreshGrid(grid, event.detail));
   }
   const master = document.querySelector('#master-data-grid');
   if (master) {
@@ -82,6 +91,6 @@
         { data: 'id', orderable: false, searchable: false, render: id => `<a class="btn btn-sm btn-outline-secondary" data-editor-link="master-editor" aria-haspopup="dialog" href="${base}/administration?type=${encodeURIComponent(master.dataset.type)}&master=${encodeURIComponent(id)}#master-editor">Edit</a>` }
       ]
     });
-    document.addEventListener('ppms:record-editor-saved', () => refreshGrid(grid));
+    document.addEventListener('ppms:record-editor-saved', event => refreshGrid(grid, event.detail));
   }
 })();

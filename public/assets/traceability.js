@@ -194,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function inspectLot(lot) {
+    function inspectLot(lot, opener) {
         lotHeading.textContent = lot.code;
         detail.replaceChildren(create('p', lot.material, 'mb-2 text-secondary'), availabilityBadge(lot.availability));
         const facts = create('dl');
@@ -212,8 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
             graph.$(':selected').unselect();
             graph.getElementById(lot.id).select();
         }
-        if (!lotDialog.open) lotDialog.showModal();
-        lotHeading.focus();
+        PPMS.openDialog(lotDialog, opener);
     }
 
     function appendLot(lot) {
@@ -231,7 +230,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const card = lotCard(lot, 'trace-lot-card', true);
         card.setAttribute('aria-haspopup', 'dialog');
-        card.addEventListener('click', () => inspectLot(lot));
+        card.addEventListener('click', () => inspectLot(lot, card));
         group.append(card);
     }
 

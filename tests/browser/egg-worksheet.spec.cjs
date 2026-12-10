@@ -1,4 +1,5 @@
 const {test, expect} = require('./fixtures.cjs');
+const {openProductionChooser} = require('./helpers.cjs');
 const {randomUUID} = require('node:crypto');
 
 const password = process.env.PPMS_BROWSER_PASSWORD;
@@ -22,6 +23,7 @@ async function loginOperator(page) {
 }
 
 async function openSheet(page, code) {
+    await openProductionChooser(page);
     await page.getByRole('link', {name:new RegExp(code)}).click();
     await page.waitForLoadState('domcontentloaded');
     await expect(page.locator('#document.sheet-document')).toBeVisible();

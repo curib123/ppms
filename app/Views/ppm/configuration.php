@@ -10,6 +10,7 @@ $showBuilder = !empty($creating) || isset($editing);
         <p><?= $isEditing ? esc($editing['title'] . ' · ' . $editing['document_number']) : 'Set up the forms your team fills in under Production.' ?></p>
     </div>
     <div class="page-actions">
+        <button class="btn btn-outline-secondary" type="button" data-dialog-open="form-setup-guide">Setup guide</button>
         <?php if (!$showBuilder): ?>
             <a class="btn btn-primary" href="<?= site_url('configuration') ?>?create=1"><?= view('ppm/components/icon', ['name'=>'plus']) ?>New form</a>
         <?php endif ?>
@@ -183,5 +184,27 @@ $settings = ['fields'=>'Field settings', 'calculations'=>'Calculations', 'proces
     </div>
 </div>
 </form></section>
-<?php if($isEditing && $editing['status']!=='archived'): ?><section class="panel mt-4"><details><summary class="small text-secondary">Archive this revision</summary><p class="form-text mt-3">Archived revisions remain available in historical records and cannot be selected for new production.</p><form action="<?= site_url('configuration/template/'.$editing['id'].'/archive') ?>" method="post"><?= csrf_field() ?><div class="d-flex gap-2"><input class="form-control" name="reason" aria-label="Archive reason" placeholder="Reason for archiving" required><button class="btn btn-outline-danger">Archive revision</button></div></form></details></section><?php endif ?>
+<?php if ($isEditing && $editing['status'] !== 'archived'):
+    $recoverArchive = old('_dialog', '', false) === 'template-archive-dialog' && old('_template_id', '', false) === (string) $editing['id'];
+    $archiveReason = $recoverArchive ? old('reason', '', false) : '';
+    if (!is_string($archiveReason)) $archiveReason = '';
+?>
+<div class="d-flex justify-content-end mt-3"><button class="btn btn-outline-danger" type="button" data-dialog-open="template-archive-dialog">Archive this revision</button></div>
+<dialog class="ppm-dialog" id="template-archive-dialog" aria-labelledby="template-archive-title" <?= $recoverArchive ? 'data-dialog-auto-open' : '' ?>>
+    <?= view('ppm/components/dialog_header', ['heading' => 'template-archive-title', 'title' => 'Archive revision']) ?>
+    <div class="ppm-dialog-body">
+        <?php if ($recoverArchive && session('error')): ?><div class="alert alert-danger" role="alert"><?= esc(session('error')) ?></div><?php endif ?>
+        <p><strong><?= esc($editing['title']) ?></strong> · Revision <?= esc($editing['document_revision'] ?? $editing['revision']) ?></p>
+        <p class="text-secondary">This revision will no longer be available for new production. Existing records and their history remain available.</p>
+        <form action="<?= site_url('configuration/template/' . $editing['id'] . '/archive') ?>" method="post" data-dialog-busy-text="Archiving revision…">
+            <?= csrf_field() ?>
+            <input type="hidden" name="_dialog" value="template-archive-dialog">
+            <input type="hidden" name="_template_id" value="<?= esc($editing['id'], 'attr') ?>">
+            <label class="form-label" for="archive-reason">Archive reason</label>
+            <textarea id="archive-reason" class="form-control" name="reason" maxlength="500" rows="3" required><?= esc($archiveReason) ?></textarea>
+            <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-danger">Archive revision</button></div>
+        </form>
+    </div>
+</dialog>
+<?php endif ?>
 <script type="application/json" id="builder-references"><?= json_encode(['materials'=>$references['materials']??[]],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>

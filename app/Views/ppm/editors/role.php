@@ -62,17 +62,10 @@ $action = $editingRole ? site_url('administration/roles/' . $editingRole['code']
                     </div>
                 </fieldset>
             </div>
-            <div class="d-flex gap-2 mt-4">
-                <button class="btn btn-primary"><?= $editingRole ? 'Save role' : 'Create role' ?></button>
+            <div class="ppm-dialog-actions">
                 <button class="btn btn-outline-secondary" type="button" data-editor-close>Cancel</button>
+                <button class="btn btn-primary"><?= $editingRole ? 'Save role' : 'Create role' ?></button>
             </div>
         </form>
     <?php endif ?>
 </div>
-
-
-
-
-
-
-

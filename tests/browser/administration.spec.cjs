@@ -42,6 +42,27 @@ test('account administration creates, suspends and protects accounts',async({pag
     await expect(page.locator('.alert[role="status"]')).toContainText('Account and department access updated.');
     await expect(page.locator('#people-grid_wrapper input[type="search"]')).toHaveValue(accountName);
     await expect(page.locator('#people-grid tbody')).toContainText('Disabled');
+    const editedAccount = page.getByRole('row').filter({hasText:accountName}).getByRole('link',{name:'Edit account'});
+    await expect(editedAccount).toBeFocused();
+    // Keep a user's later focus choice when the list response arrives slowly.
+    const previousEdit = await editedAccount.elementHandle();
+    await editedAccount.click();
+    await page.locator('#account-reason').fill('Preserve focus while refreshing the list.');
+    let releaseRefresh;
+    const refreshGate = new Promise(resolve => { releaseRefresh = resolve; });
+    const holdRefresh = async route => { await refreshGate; await route.continue(); };
+    await page.route('**/administration/users/grid?**', holdRefresh);
+    try {
+        await page.getByRole('button',{name:'Save account',exact:true}).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await page.getByLabel('Account state',{exact:true}).focus();
+        releaseRefresh();
+        await expect.poll(() => previousEdit.evaluate(element => element.isConnected)).toBe(false);
+        await expect(page.getByLabel('Account state',{exact:true})).toBeFocused();
+    } finally {
+        releaseRefresh();
+        await page.unroute('**/administration/users/grid?**', holdRefresh);
+    }
     const suspended=await request.post('/api/v1/auth/login',{data:{email:accountEmail,password}});expect(suspended.status()).toBe(401);
     await page.goto('/administration?user='+me.id);
     await page.getByLabel('Administrator',{exact:true}).uncheck();await page.getByLabel('Quality officer',{exact:true}).check();

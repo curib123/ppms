@@ -1,4 +1,5 @@
 const {test,expect} = require('./fixtures.cjs');
+const {openProductionChooser} = require('./helpers.cjs');
 const {randomUUID} = require('node:crypto');
 
 const password = process.env.PPMS_BROWSER_PASSWORD;
@@ -23,6 +24,7 @@ async function pasteRange(cell, text) {
 test('Excel ranges enter production rows atomically and use the existing save and submit workflow', async ({page}) => {
     await login(page);
     await page.getByRole('link', {name:'Production', exact:true}).click();
+    await openProductionChooser(page);
     await page.getByRole('link', {name:'Browser receipt', exact:false}).click();
     await page.waitForLoadState('domcontentloaded');
 

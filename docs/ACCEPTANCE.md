@@ -1,5 +1,29 @@
 # PPMS acceptance and verification log
 
+## Modal workflow and navigation refinement (December 10, 2026)
+
+This follow-up builds on the merged initial-editor repair (`843e7b7`). Short tasks now use shared dialogs: choosing a production form, record follow-up, amendment, controlled reversal, template archive, setup help, report exports and audit details. Worksheets, builders, report filters and record history remain on their full pages. The shared interface has a quieter light/dark palette, compact table controls, grouped navigation, desktop Ctrl/Cmd+K page search and a mobile navigation focus trap.
+
+Dialog behavior includes focus entry/return, Escape while idle, preserved input after backdrop clicks, pending-save dismissal/duplicate protection and validation recovery. Account and master-data saves restore the replacement row's Edit link, use the search field if the row leaves the filter, and preserve a user's later focus choice while a response is pending. The archive reason is now required server-side and retained in the existing audit event; no migration is needed.
+
+### Local verification
+
+PHP 8.4.28, MariaDB 11.8.9 and Playwright 1.51.1 Chromium were used with disposable test accounts and a freshly migrated/seeded database.
+
+| Gate | Observed result |
+| --- | --- |
+| PHP lint; domain, form/schema and 10,000-node graph checks | Passed |
+| Application JavaScript and browser-spec syntax; `git diff --check` | Passed |
+| Complete Chromium suite | **55 passed, 0 failed** in 3.9 minutes; one worker, no retries |
+| Final focus/save regression run after the focus refinement | **10 passed, 0 failed** in 34.6 seconds on a freshly rebuilt database: administration, master data/synchronization, modal navigation and roles |
+| New workflow coverage | Ten scenarios cover the searchable chooser, actual filtered exports, safe audit details, keyboard/mobile navigation, dialog busy state, native submission semantics, record-action recovery and audited archive reasons |
+
+The full run also covers existing autosave/recovery, source worksheets, Excel entry, printing, fullscreen zoom/pan, traceability, roles, permissions and reports. Existing tests now open the production chooser before selecting a form. Visual checks covered desktop and 390-pixel mobile layouts, including light/dark dialog styles and scroll bounds.
+
+An initial targeted rerun reused the full run's conflict fixtures: the existing synchronization assertion matched two identical resolution notes. Rebuilding the disposable database removed that fixture collision; the assertion and application behavior were not weakened.
+
+The [follow-up branch's GitHub Actions runs](https://github.com/curib123/ppms/actions?query=branch%3Abuild%2Frefine-modal-workflows) provide the separate PHP 8.3/MySQL 8.4 integration, encrypted backup/restore and complete browser-suite gate. The pull request records the exact final run. Local MariaDB results do not substitute for that MySQL gate.
+
 ## Initial modal-editor completion (December 10, 2026)
 
 The supplied [`initial` commit, `03f8184`](https://github.com/curib123/ppms/commit/03f81842dc3123153e1b0a6c88c24b96db95cdb4) moves account, master-data and role editing into dialogs and adds dialogs for synchronization conflict resolution and traceability lot details. This section tracks completion of that change. The older sections below describe earlier revisions and do not establish the result of this repair.
@@ -36,7 +60,7 @@ Local verification used PHP 8.4.28, a fresh disposable MariaDB 11.8.9 database a
 
 The new assigned-role regression uses its own administrator account. It verifies that a metadata edit keeps the session, a permission edit immediately returns to sign-in, and the saved permission is present after signing in again. Existing account/master search assertions remain unchanged. A separate browser reproduction using the actual DataTables and editor assets also confirmed the original empty-search failure and the repaired retained query.
 
-The [repair branch's GitHub Actions runs](https://github.com/curib123/ppms/actions?query=branch%3Abuild%2Fcomplete-initial-editors) provide the separate MySQL 8.4 integration, encrypted backup/restore and complete browser-suite results. The six local browser passes above do not establish that CI outcome. The supplied commit's results remain baseline evidence. No deployment or plant acceptance is claimed.
+The repair commit [`64f4a59`](https://github.com/curib123/ppms/commit/64f4a591a35c5eee29bc42e88e0a8b4204909b2e) subsequently passed [GitHub Actions run 48441382195](https://github.com/curib123/ppms/actions/runs/48441382195): all ten MySQL 8.4 integration commands, encrypted backup/restore and **45 of 45 Chromium scenarios**, with no retries. [PR #8](https://github.com/curib123/ppms/pull/8) was merged into `master` as `843e7b7`. The supplied commit's results remain baseline evidence. No deployment or plant acceptance is claimed.
 
 ## Quality assurance removed (December 9, 2026)
 

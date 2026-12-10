@@ -48,6 +48,17 @@ test('People and Master data load one table at a time and preserve the selected 
     await expect(page.locator('#master-data-grid_wrapper input[type="search"]')).toHaveValue(supplierName);
     await expect(page.getByLabel('Reference category')).toHaveValue('suppliers');
     await expect(page.locator('#people-grid')).toHaveCount(0);
+    const editedSupplier = page.getByRole('row').filter({ hasText: supplierName }).getByRole('link', { name: 'Edit', exact: true });
+    await expect(editedSupplier).toBeFocused();
+
+    // Renaming a result out of the active search returns focus to that search.
+    await editedSupplier.click();
+    await page.getByLabel('Name', { exact: true }).fill('Renamed supplier ' + suffix);
+    await page.getByLabel('Reason for change').fill('Verify focus when an edited record leaves the search.');
+    await page.getByRole('button', { name: 'Save master data' }).click();
+    await expect(page.locator('#master-data-grid tbody')).not.toContainText(supplierName);
+    await expect(page.locator('#master-data-grid_wrapper input[type="search"]')).toBeFocused();
+    await expect(page.locator('#master-data-grid_wrapper input[type="search"]')).toHaveValue(supplierName);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await tabs.getByRole('link', { name: 'People' }).click();

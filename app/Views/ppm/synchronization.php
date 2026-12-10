@@ -39,7 +39,10 @@
             <?= csrf_field() ?>
             <label for="conflict-resolution-note" class="form-label">Resolution notes</label>
             <textarea id="conflict-resolution-note" name="resolution" class="form-control" rows="3" maxlength="1000" required></textarea>
-            <button class="btn btn-primary mt-3" type="submit">Mark resolved</button>
+            <div class="ppm-dialog-actions">
+                <button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button>
+                <button class="btn btn-primary" type="submit">Mark resolved</button>
+            </div>
         </form>
     </div>
 </dialog>

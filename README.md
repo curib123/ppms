@@ -30,7 +30,9 @@ The retired pages and API routes answer 404. See [Simplified architecture](docs/
 
 ## Verification status
 
-After quality assurance was removed, the system was verified on a clean disposable MySQL 8.4 database: PHP lint and domain tests, all ten MySQL integration commands (posting, forms, accounts, system, synchronization, concurrency, operational reports, reviews, amendments, passwords), JavaScript syntax checks and the Chromium browser acceptance suite (40 scenarios). [ACCEPTANCE.md](docs/ACCEPTANCE.md) records the results, including one print scenario that failed once and passed on rerun. **This pass has not been through GitHub Actions**, and no deployment or plant sign-off is claimed. Manufacturing rules still require authorized plant decisions and validation. No Flutter application or production deployment is included.
+The supplied `initial` commit (`03f8184`) introduced modal editors for accounts, master data and roles, plus dialogs for synchronization conflicts and lot details. Its [GitHub Actions run](https://github.com/curib123/ppms/actions/runs/48439349740) passed installation, PHP lint, domain tests, JavaScript syntax, all ten MySQL integration commands and encrypted backup/restore. Browser acceptance passed **42 of 44 scenarios**; two failures showed that editing a person or master record lost the table's search filter.
+
+The repair preserves table search and pagination after editor saves, keeps AJAX errors recoverable and asks administrators to sign in again when they change an assigned role's access. PHP lint, domain/form/graph tests, JavaScript syntax and **all six affected browser scenarios** pass locally. The full MySQL 8.4, backup/restore and browser suite runs in [GitHub Actions](https://github.com/curib123/ppms/actions/workflows/verify.yml); see [ACCEPTANCE.md](docs/ACCEPTANCE.md) for the recorded evidence and environments. Earlier acceptance results remain dated historical evidence. No production deployment or plant sign-off is claimed; manufacturing rules still require authorized plant decisions and validation. No Flutter application is included.
 
 ## Upgrading an installation
 

@@ -54,7 +54,7 @@ async function request(path, options = {}) {
 
 function checkPack(pack, owner) {
     if (!/^[0-9a-f]{64}$/.test(pack.owner) || (owner && owner !== pack.owner) || !Array.isArray(pack.forms)
-        || !pack.lookups || !Number.isFinite(pack.expiresAt)) {
+        || !pack.lookups || !Number.isFinite(pack.preparedAt)) {
         throw new Error('The assigned forms belong to another account or could not be read.');
     }
     return pack;
@@ -117,16 +117,15 @@ async function unlock() {
 function render() {
     if (!workspace) return;
     const {pack, entries} = workspace;
-    const expired = pack.expiresAt <= Date.now();
     const choices = el('offline-form');
     const selected = choices.value;
     choices.replaceChildren(...pack.forms.map(form => new Option(form.label, form.id)));
     if (pack.forms.some(form => String(form.id) === selected)) choices.value = selected;
     el('offline-owner').textContent = pack.name;
-    el('offline-validity').textContent = expired
-        ? 'Refresh your assigned forms online to continue entering records. Saved records can still be uploaded or exported.'
-        : 'Assigned forms available until ' + new Date(pack.expiresAt).toLocaleString('en-PH', {timeZone: 'Asia/Manila'}) + ' (Manila).';
-    el('offline-new').querySelector('button').disabled = expired || !pack.forms.length;
+    el('offline-validity').textContent = 'Forms downloaded '
+        + new Date(pack.preparedAt).toLocaleString('en-PH', {timeZone: 'Asia/Manila'})
+        + ' (Manila). Refresh when PPMS is available for the latest forms and lots.';
+    el('offline-new').querySelector('button').disabled = !pack.forms.length;
     el('offline-sync').disabled = syncing || ![...entries.values()].some(entry => entry.status === 'queued');
     el('offline-lock').disabled = syncing;
     const labels = {draft: 'Saved here', queued: 'Waiting to upload', attention: 'Needs attention', submitted: 'Accepted by PPMS'};
@@ -150,7 +149,7 @@ function render() {
         const actions = document.createElement('div');
         actions.className = 'd-flex flex-wrap gap-2';
         const form = pack.forms.find(item => item.id === entry.record.form_version_id);
-        if (form && !expired && ['draft', 'attention'].includes(entry.status)) {
+        if (form && ['draft', 'attention'].includes(entry.status)) {
             actions.append(actionButton('Edit record', () => openEditor(form, entry)));
         }
         if (entry.status === 'submitted') {
@@ -199,7 +198,6 @@ async function persistEntry(entry) {
 
 function openEditor(form, entry = null) {
     if (editing) return;
-    if (workspace.pack.expiresAt <= Date.now()) throw new Error('Refresh your assigned forms online to continue entering records.');
     const id = entry?.record.id ?? crypto.randomUUID();
     const lookups = workspace.pack.lookups;
     const frame = document.createElement('iframe');

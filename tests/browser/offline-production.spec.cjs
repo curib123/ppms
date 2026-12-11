@@ -53,6 +53,7 @@ test('assigned worksheets survive an outage and upload exactly once after reconn
     // A fresh page has no editor state in memory and the server is still unavailable.
     await page.close();
     const resumed = await context.newPage();
+    await resumed.clock.setFixedTime(new Date(Date.now() + 8 * 86400000));
     const cached = await resumed.goto('/offline-production.html');
     expect(cached.fromServiceWorker()).toBeTruthy();
     await unlock(resumed, 'a different offline passphrase');
@@ -79,6 +80,7 @@ test('assigned worksheets survive an outage and upload exactly once after reconn
         await route.abort('failed');
         committed();
     }, {times: 1});
+    await resumed.clock.setFixedTime(new Date());
     await context.setOffline(false);
     await receiptLost;
     await expect(resumed.getByText(/Waiting to upload/)).toBeVisible();

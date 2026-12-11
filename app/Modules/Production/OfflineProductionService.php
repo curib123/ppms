@@ -64,7 +64,7 @@ final class OfflineProductionService
             'materialId' => (string) $lot['material_id'], 'expiresOn' => $lot['expires_on'],
         ], $lots);
 
-        return ['owner' => $owner, 'name' => $user->username, 'expiresAt' => (time() + 7 * 86400) * 1000, 'forms' => $forms, 'lookups' => $lookups];
+        return ['owner' => $owner, 'name' => $user->username, 'preparedAt' => time() * 1000, 'forms' => $forms, 'lookups' => $lookups];
     }
 
     public function replay(object $user, array $entry): array

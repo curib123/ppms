@@ -74,8 +74,9 @@ final class RecordService
         foreach($rows as &$row)$row=Schema::defaults($definitions[$row['_table']??'main']['columns'],$row,['user_id'=>$user->id]);unset($row);
         $preview=$this->preview($t['schema'],$header,$rows,(int)$user->id);
         $draftSummary = $paper ? Values::json($preview['summary'] ?? new \stdClass()) : '{}';
-        return Transaction::run($this->db,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview,$draftSummary){
+        return Transaction::run($this->db,function()use($user,$data,$id,$tid,$t,$date,$header,$rows,$preview,$draftSummary){
             Transaction::graphLock($this->db);
+            Access::department($this->db, $user, (int) $t['department_id'], 'ppm.read', 'ppm.submit');
             return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview,$draftSummary){
                 $existing=$this->db->query('SELECT * FROM form_records WHERE id=? FOR UPDATE',[$id])->getRowArray();
                 $record=['production_date'=>$date,'header_json'=>Values::json($header),'summary_json'=>$draftSummary];
@@ -104,8 +105,9 @@ final class RecordService
         Access::require($user,'ppm.submit');$id=Values::uuid($id);
         return Transaction::run($this->db,function()use($user,$id,$data){
             Transaction::graphLock($this->db);
-            return $this->idempotent($user,['record_id'=>$id,'action'=>'submit']+$data,function()use($user,$id,$data){
-                $r=$this->get($user,$id);
+            $r=$this->get($user,$id);
+            Access::department($this->db, $user, (int) $r['department_id'], 'ppm.submit');
+            return $this->idempotent($user,['record_id'=>$id,'action'=>'submit']+$data,function()use($user,$id,$data,$r){
                 if((int)$r['user_id']!==(int)$user->id)throw new Forbidden('Only the submitting personnel may post this draft.');
                 if($r['status']!=='draft'||(int)$r['version']!==(int)($data['version']??0))throw new Conflict('Draft version no longer current.');
                 $t=$this->template($user,(int)$r['form_version_id']);$schema=$t['schema'];

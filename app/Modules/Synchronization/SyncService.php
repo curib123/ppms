@@ -52,8 +52,11 @@ final class SyncService
     private function scope(object $user): string
     {
         $departments=$this->db->table('department_members')->select('department_id')->where('user_id',$user->id)->orderBy('department_id')->get()->getResultArray();
-        $permissions=[];foreach(array_keys(config('AuthGroups')->permissions) as $p)$permissions[$p]=$user->can($p);
-        return Values::fingerprint(['departments'=>$departments,'all'=>Access::allDepartments($user),'permissions'=>$permissions]);
+        $permissions=[];
+        foreach(array_keys(config('AuthGroups')->permissions) as $p){
+            $permissions[$p]=$user->can($p)?(Access::allDepartments($user,$p)?'all':'assigned'):null;
+        }
+        return Values::fingerprint(['departments'=>$departments,'permissions'=>$permissions]);
     }
     private function cursor(object $user,string $device,int $after,string $scope): string
     {

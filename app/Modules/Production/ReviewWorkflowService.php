@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Production;
 
-use App\Modules\Core\{Access, Conflict, Forbidden, Transaction};
+use App\Modules\Core\{Access, Conflict, Forbidden, Transaction, Values};
 use App\Modules\Reporting\QueryService;
+use Config\AuthGroups;
 use DomainException;
 
 final class ReviewWorkflowService
@@ -35,8 +36,7 @@ final class ReviewWorkflowService
 
     public function editor(object $user, int $formVersion): array
     {
-        Access::require($user, 'ppm.configure');
-        $forms = array_column((new QueryService($this->db))->templates($user), null, 'id');
+        $forms = array_column((new QueryService($this->db))->templates($user, false, AuthGroups::MANAGE_REVIEW_WORKFLOWS), null, 'id');
         if ($formVersion && !isset($forms[$formVersion])) {
             throw new Conflict('Select the current published revision of a form.');
         }
@@ -53,7 +53,7 @@ final class ReviewWorkflowService
 
     public function save(object $user, int $formVersion, mixed $expected, mixed $steps): int
     {
-        Access::require($user, 'ppm.configure');
+        Access::require($user, AuthGroups::MANAGE_REVIEW_WORKFLOWS);
         $expected = filter_var($expected, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
         if ($expected === false || !is_array($steps) || !array_is_list($steps) || count($steps) > self::MAX_STEPS) {
             throw new DomainException('Invalid document review workflow.');
@@ -61,7 +61,7 @@ final class ReviewWorkflowService
 
         return Transaction::run($this->db, function () use ($user, $formVersion, $expected, $steps) {
             Transaction::graphLock($this->db);
-            $forms = array_column((new QueryService($this->db))->templates($user), null, 'id');
+            $forms = array_column((new QueryService($this->db))->templates($user, false, AuthGroups::MANAGE_REVIEW_WORKFLOWS), null, 'id');
             if (!isset($forms[$formVersion])) {
                 throw new Conflict('This form revision is no longer current. Choose the latest published revision.');
             }
@@ -120,6 +120,18 @@ final class ReviewWorkflowService
         }
         $position = (int) ($run['position'] ?? 1);
         $status = $run['status'] ?? 'pending';
+        if ($run) {
+            $reassigned = $this->db->table('record_review_assignments a')
+                ->select("a.position, a.reviewer_id, COALESCE(u.username, CONCAT('User ', a.reviewer_id)) AS reviewer_name", false)
+                ->join('users u', 'u.id=a.reviewer_id', 'left')
+                ->where(['a.record_id' => $record['id'], 'a.record_version' => $record['version']])
+                ->get()->getResultArray();
+            foreach ($reassigned as $assignment) {
+                $index = (int) $assignment['position'] - 1;
+                $steps[$index]['reviewer_id'] = $assignment['reviewer_id'];
+                $steps[$index]['reviewer_name'] = $assignment['reviewer_name'];
+            }
+        }
         $step = $steps[$position - 1];
         return [
             'id' => $workflowId,
@@ -127,8 +139,67 @@ final class ReviewWorkflowService
             'status' => $status,
             'steps' => $steps,
             'can_act' => $status === 'pending' && (int) $step['reviewer_id'] === (int) $user->id
-                && $user->can('ppm.review') && $user->can(self::permission($step['action'])),
+                && Access::allowsInScope($user, Access::assignedDepartment($this->db, $user, (int) $record['department_id']),
+                    'ppm.review', self::permission($step['action'])),
         ];
+    }
+
+    public function replacements(object $user, array $record, array $state, bool $assigned): array
+    {
+        if ($state['status'] !== 'pending' || !Access::allowsInScope($user, $assigned, AuthGroups::MANAGE_REVIEW_WORKFLOWS)) {
+            return [];
+        }
+        $step = $state['steps'][$state['position'] - 1];
+        return array_filter($this->reviewers((int) $record['department_id']), static fn (array $reviewer): bool =>
+            $reviewer['id'] !== (int) $step['reviewer_id'] && in_array($step['action'], $reviewer['actions'], true));
+    }
+
+    public function reassign(object $user, string $id, array $data): void
+    {
+        Access::require($user, AuthGroups::MANAGE_REVIEW_WORKFLOWS);
+        $reason = Values::text($data['reason'] ?? null, 500);
+        Transaction::run($this->db, function () use ($user, $id, $data, $reason): void {
+            Transaction::graphLock($this->db);
+            $record = (new RecordService($this->db))->get($user, $id);
+            $department = (int) $record['department_id'];
+            Access::department($this->db, $user, $department, AuthGroups::MANAGE_REVIEW_WORKFLOWS);
+            $state = $this->state($user, $record);
+            if (!$state || $state['status'] !== 'pending'
+                || filter_var($data['version'] ?? null, FILTER_VALIDATE_INT) !== (int) $record['version']
+                || filter_var($data['workflow_id'] ?? null, FILTER_VALIDATE_INT) !== $state['id']
+                || filter_var($data['workflow_step'] ?? null, FILTER_VALIDATE_INT) !== $state['position']) {
+                throw new Conflict('The review step changed. Reload before reassigning it.');
+            }
+            $current = (int) $state['steps'][$state['position'] - 1]['reviewer_id'];
+            if (filter_var($data['current_reviewer_id'] ?? null, FILTER_VALIDATE_INT) !== $current) {
+                throw new Conflict('The assigned reviewer changed. Reload before reassigning this step.');
+            }
+            $reviewer = filter_var($data['reviewer_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!isset($this->replacements($user, $record, $state, Access::assignedDepartment($this->db, $user, $department))[$reviewer])) {
+                throw new DomainException('Choose an eligible replacement reviewer for the current step.');
+            }
+
+            $key = ['record_id' => $id, 'record_version' => $record['version']];
+            if (!$this->db->table('record_review_workflows')->where($key)->countAllResults()) {
+                $this->db->table('record_review_workflows')->insert($key + [
+                    'workflow_id' => $state['id'], 'position' => $state['position'], 'status' => 'pending',
+                ]);
+            }
+            $stepKey = $key + ['position' => $state['position']];
+            if ($this->db->table('record_review_assignments')->where($stepKey)->countAllResults()) {
+                $this->db->table('record_review_assignments')->where($stepKey)->update(['reviewer_id' => $reviewer]);
+            } else {
+                $this->db->table('record_review_assignments')->insert($stepKey + ['reviewer_id' => $reviewer]);
+            }
+            Transaction::audit($this->db, (int) $user->id, 'review.reassign', $id, [
+                'record_version' => (int) $record['version'],
+                'workflow_id' => $state['id'],
+                'workflow_step' => $state['position'],
+                'previous_reviewer_id' => $current,
+                'reviewer_id' => $reviewer,
+                'reason' => $reason,
+            ]);
+        });
     }
 
     /** Validates and advances an assigned review inside the review transaction. */
@@ -186,12 +257,12 @@ final class ReviewWorkflowService
         $users = auth()->getProvider()->where('active', 1)->orderBy('username')->findAll();
         $reviewers = [];
         foreach ($users as $user) {
-            if ($user->isBanned() || !$user->isActivated() || !$user->can('ppm.read') || !$user->can('ppm.review')
-                || (!isset($members[$user->id]) && !Access::allDepartments($user))) {
+            $assigned = isset($members[$user->id]);
+            if (!Access::allowsInScope($user, $assigned, 'ppm.read', 'ppm.review')) {
                 continue;
             }
             $actions = array_keys(array_filter(self::ACTIONS, static fn (string $action): bool =>
-                $user->can(self::permission($action)), ARRAY_FILTER_USE_KEY));
+                Access::allowsInScope($user, $assigned, self::permission($action)), ARRAY_FILTER_USE_KEY));
             $reviewers[$user->id] = ['id' => (int) $user->id, 'name' => $user->username, 'actions' => $actions];
         }
         return $reviewers;

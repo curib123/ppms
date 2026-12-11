@@ -21,6 +21,7 @@ final class FollowupService
         Transaction::run($this->db,function()use($user,$id,$action,$version,$position,$remarks,$data){
             Transaction::graphLock($this->db);
             $r=(new RecordService($this->db))->get($user,$id);
+            Access::department($this->db, $user, (int) $r['department_id'], 'ppm.review', ReviewWorkflowService::permission($action));
             if($r['status']!=='submitted'||$r['reversed_at']!==null)throw new DomainException('Review requires a submitted record that has not been reversed.');
             if((int)$r['version']!==$version)throw new Conflict('Record changed. Reload its current version before recording a review.');
             $workflow = new ReviewWorkflowService($this->db);

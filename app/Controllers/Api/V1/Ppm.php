@@ -1,7 +1,7 @@
 <?php
 namespace App\Controllers\Api\V1;
 use App\Controllers\BaseController;
-use App\Modules\Core\{Forbidden,Conflict};
+use App\Modules\Core\{Access,Forbidden,Conflict};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService,ReviewWorkflowService};
 use App\Modules\Traceability\TraceService;
@@ -17,6 +17,7 @@ final class Ppm extends BaseController
         try {
             $user=auth('tokens')->user();
             if(!$user)throw new Forbidden('Authentication required.');
+            Access::require($user,'ppm.read');
             $db=db_connect();
             return $this->response->setJSON(['success'=>true,'data'=>$work($user,$db),'errors'=>[]]);
         }catch(Forbidden $e){return $this->fail(403,$e->getMessage());}

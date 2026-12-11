@@ -60,9 +60,9 @@ final class OperationalReportService
     {
         if(count($rows)>self::LIMIT)throw new DomainException('This report exceeds 10,000 rows. Narrow the date range.');
     }
-    private function scope($query,object $user):void
+    private function scope($query,object $user,string $permission='ppm.read'):void
     {
-        if(!Access::allDepartments($user))$query->whereIn('t.department_id',$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
+        if(!Access::allDepartments($user)||!Access::allDepartments($user,$permission))$query->whereIn('t.department_id',$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
     }
     private static function localTime(string $timestamp):string
     {
@@ -162,7 +162,7 @@ final class OperationalReportService
             ->join('form_records r','r.id=a.record_id')->join('form_versions v','v.id=r.form_version_id')
             ->join('form_templates t','t.id=v.template_id')->join('departments d','d.id=t.department_id')
             ->where('a.created_at >=',$range['start_utc'])->where('a.created_at <',$range['end_utc']);
-        $this->scope($query,$user);
+        $this->scope($query,$user,'ppm.review');
         $source=$query->orderBy('a.created_at')->orderBy('a.id')->limit(self::LIMIT+1)->get()->getResultArray();$this->bounded($source);
         $rows=array_map(static fn($row)=>['recorded_at'=>self::localTime($row['created_at']),'production_date'=>$row['production_date'],
             'document_number'=>$row['document_number'],'process'=>$row['title'],'department'=>$row['department'],

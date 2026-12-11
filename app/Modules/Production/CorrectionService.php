@@ -11,12 +11,10 @@ use DomainException;
 final class CorrectionService
 {
     public function __construct(private $db){}
-    private function record(object $user,string $id,array $data): array
+    private function assertCurrent(array $r, array $data): void
     {
-        $r=(new RecordService($this->db))->get($user,$id);
         if($r['status']!=='submitted'||$r['reversed_at']!==null)throw new Conflict('Only an active submitted record can be corrected.');
         if((int)$r['version']!==(int)($data['version']??0))throw new Conflict('Record version changed.');
-        return $r;
     }
     public function amend(object $user,string $id,array $data): array
     {
@@ -27,8 +25,10 @@ final class CorrectionService
         $stock=new InventoryService($this->db);
         return Transaction::run($this->db,function()use($user,$id,$data,$reason,$changes,$operation,$stock){
             Transaction::graphLock($this->db);
-            return $stock->once($user,$operation,['action'=>'amend','record_id'=>$id]+$data,function()use($user,$id,$data,$reason,$changes,$operation){
-                $r=$this->record($user,$id,$data);
+            $r=(new RecordService($this->db))->get($user,$id);
+            Access::department($this->db, $user, (int) $r['department_id'], 'ppm.amend');
+            return $stock->once($user,$operation,['action'=>'amend','record_id'=>$id]+$data,function()use($user,$id,$data,$reason,$changes,$operation,$r){
+                $this->assertCurrent($r, $data);
                 $t=(new RecordService($this->db))->template($user,(int)$r['form_version_id']);
                 $schema=$t['schema'];$protected=[];
                 $paper = PaperLayout::load($schema['paper_layout'] ?? null);
@@ -105,8 +105,11 @@ final class CorrectionService
         $reason=Values::text($data['reason']??null,500);$stock=new InventoryService($this->db);
         return Transaction::run($this->db,function()use($user,$id,$data,$operation,$reason,$stock){
             Transaction::graphLock($this->db);
-            return $stock->once($user,$operation,['action'=>'reverse','record_id'=>$id]+$data,function()use($user,$id,$data,$operation,$reason,$stock){
-                $r=$this->record($user,$id,$data);$actor=(int)$user->id;
+            $r=(new RecordService($this->db))->get($user,$id);
+            Access::department($this->db, $user, (int) $r['department_id'], 'ppm.amend', 'ppm.reverse');
+            return $stock->once($user,$operation,['action'=>'reverse','record_id'=>$id]+$data,function()use($user,$id,$data,$operation,$reason,$stock,$r){
+                $this->assertCurrent($r, $data);
+                $actor=(int)$user->id;
                 $events=$this->db->table('production_events')->where('record_id',$id)->get()->getResultArray();
                 // Reject dependent usage, earlier dispatch or stock changes, active reservations,
                 // or legacy events lacking their original location allocations.

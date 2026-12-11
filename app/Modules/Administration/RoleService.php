@@ -78,6 +78,9 @@ final class RoleService
             if (!$editing && $before !== null) {
                 throw new Conflict('This role key already exists.');
             }
+            if ($before && $before['department_scope'] === 'all' && $clean['department_scope'] === 'assigned') {
+                $this->requireMembersHaveDepartments($code);
+            }
 
             $after = ['code' => $code, ...$clean, 'version' => ($before['version'] ?? 0) + 1];
             $stored = $after;
@@ -128,6 +131,19 @@ final class RoleService
         $permissions = config(AuthGroups::class)->permissions;
         unset($permissions['ppm.manage'], $permissions[AuthGroups::ALL_DEPARTMENTS]);
         return $permissions;
+    }
+
+    private function requireMembersHaveDepartments(string $code): void
+    {
+        $tables = config('Auth')->tables;
+        $assigned = $this->db->table('department_members')->select('user_id');
+        $unassigned = $this->db->table($tables['groups_users'] . ' g')
+            ->join($tables['users'] . ' u', 'u.id=g.user_id')
+            ->where('g.group', $code)->where('u.active', 1)->where('u.deleted_at', null)
+            ->whereNotIn('g.user_id', $assigned)->countAllResults();
+        if ($unassigned) {
+            throw new Conflict('Assign a department to each active member before limiting this role to assigned departments.');
+        }
     }
 
     private function input(array $data): array

@@ -10,6 +10,7 @@ class AuthGroups extends ShieldAuthGroups
 {
     public const ADMIN_ROLE = 'admin';
     public const ALL_DEPARTMENTS = 'ppm.departments.all';
+    public const MANAGE_REVIEW_WORKFLOWS = 'ppm.review.configure';
     public const PLANT_WIDE_PERMISSIONS = ['ppm.configure', 'ppm.audit'];
 
     public string $defaultGroup = 'personnel';
@@ -23,6 +24,7 @@ class AuthGroups extends ShieldAuthGroups
         'ppm.submit' => 'Submit production records',
         'ppm.configure' => 'Configure plant-wide master data and templates',
         'ppm.review' => 'Record optional review actions',
+        self::MANAGE_REVIEW_WORKFLOWS => 'Manage document review workflows',
         'ppm.manage' => 'Administer accounts and roles',
         'ppm.evaluate' => 'Evaluate submitted records',
         'ppm.check' => 'Check submitted records',

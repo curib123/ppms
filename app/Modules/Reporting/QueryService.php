@@ -3,14 +3,15 @@ declare(strict_types=1);
 namespace App\Modules\Reporting;
 use App\Modules\Core\{Access,Values};
 use App\Modules\Inventory\LotState;
+use App\Modules\Production\ReviewWorkflowService;
 use DomainException;
 
 final class QueryService
 {
     public function __construct(private $db){}
-    private function scope($q,object $user,string $column): void
+    private function scope($q,object $user,string $column,string $permission = 'ppm.read'): void
     {
-        if(!Access::allDepartments($user))$q->whereIn($column,$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
+        if(!Access::allDepartments($user,$permission))$q->whereIn($column,$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
     }
     public function records(object $user)
     {
@@ -21,12 +22,14 @@ final class QueryService
         if(!$user->can('ppm.configure'))$q->groupStart()->where('r.status','submitted')->orWhere('r.user_id',$user->id)->groupEnd();
         return $q;
     }
-    public function templates(object $user,bool $all=false): array
+    public function templates(object $user,bool $all=false,string $permission='ppm.read'): array
     {
         Access::require($user,'ppm.read');
+        Access::require($user,$permission);
         $q=$this->db->table('form_versions v')->select('v.id,v.revision,v.status,v.review_enabled,t.title,t.template_key,t.document_number,t.department_id,d.name AS department')
             ->join('form_templates t','t.id=v.template_id')->join('departments d','d.id=t.department_id');
         $this->scope($q,$user,'t.department_id');
+        if ($permission !== 'ppm.read') $this->scope($q,$user,'t.department_id',$permission);
         if(!$all||!$user->can('ppm.configure')){
             $q->where(['v.status'=>'published','t.active'=>1])
                 ->where('v.revision = (SELECT MAX(v2.revision) FROM form_versions v2 WHERE v2.template_id=v.template_id AND v2.status="published")',null,false);
@@ -176,18 +179,30 @@ final class QueryService
         $q = $this->records($user)
             ->join('record_review_workflows run', 'run.record_id=r.id AND run.record_version=r.version', 'left')
             ->join('form_review_steps step', "step.workflow_id=COALESCE(run.workflow_id,$currentWorkflow) AND step.position=COALESCE(run.position,1)", 'left', false)
-            ->join('users reviewer', 'reviewer.id=step.reviewer_id', 'left')
+            ->join('record_review_assignments assignment', 'assignment.record_id=run.record_id AND assignment.record_version=run.record_version AND assignment.position=run.position', 'left')
+            ->join('users reviewer', 'reviewer.id=COALESCE(assignment.reviewer_id,step.reviewer_id)', 'left', false)
             ->select("CASE WHEN step.workflow_id IS NOT NULL THEN run.status ELSE COALESCE($decision,$progress) END AS review_status", false)
             ->select("CASE WHEN COALESCE(run.status,'pending')='pending' THEN reviewer.username END AS next_reviewer", false)
             ->where('r.status', 'submitted')->where('r.reversed_at', null)
             ->groupStart()->where('v.review_enabled', 1)->orWhere('step.workflow_id IS NOT NULL', null, false)->groupEnd();
+        $this->scope($q, $user, 't.department_id', 'ppm.review');
         $total=(clone $q)->countAllResults();
         $status = $params['status'] ?? 'pending';
         if ($status === 'pending') {
             $q->where("CASE WHEN step.workflow_id IS NOT NULL THEN COALESCE(run.status,'pending') <> 'completed'
                 ELSE COALESCE($decision,'') NOT IN ('reviewed','approved') END", null, false);
         } elseif ($status === 'mine') {
-            $q->where('step.reviewer_id', (int) $user->id)->where("COALESCE(run.status,'pending')='pending'", null, false);
+            $q->where('reviewer.id', (int) $user->id)->where("COALESCE(run.status,'pending')='pending'", null, false);
+            $q->groupStart();
+            foreach (array_keys(ReviewWorkflowService::ACTIONS) as $action) {
+                $permission = ReviewWorkflowService::permission($action);
+                if ($user->can($permission)) {
+                    $q->orGroupStart()->where('step.action', $action);
+                    $this->scope($q, $user, 't.department_id', $permission);
+                    $q->groupEnd();
+                }
+            }
+            $q->groupEnd();
         }
         $search=mb_substr((string)($params['search']['value']??''),0,100);
         if($search!=='')$q->groupStart()->like('t.title',$search)->orLike('t.document_number',$search)->orLike('r.production_date',$search)->groupEnd();

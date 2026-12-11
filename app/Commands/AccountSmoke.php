@@ -1,13 +1,15 @@
 <?php
 namespace App\Commands;
 
-use App\Modules\Administration\AdministrationService;
-use App\Modules\Core\{Conflict,Forbidden,Transaction,Values};
+use App\Modules\Administration\{AdministrationService, RoleService};
+use App\Modules\Core\{Access, Conflict, Forbidden, Transaction, Values};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Inventory\LotState;
-use App\Modules\Production\RecordService;
+use App\Modules\Production\{FollowupService, RecordService, ReviewWorkflowService};
+use App\Modules\Reporting\QueryService;
 use CodeIgniter\CLI\{BaseCommand,CLI};
 use CodeIgniter\Shield\Entities\User;
+use Config\AuthGroups;
 
 final class AccountSmoke extends BaseCommand
 {
@@ -24,6 +26,89 @@ final class AccountSmoke extends BaseCommand
     {
         try {$operation();} catch (\Throwable $error) {if ($error instanceof $exception) return; throw $error;}
         throw new \RuntimeException($message);
+    }
+
+    private function scopedReviews($db, object $admin, string $prefix, string $password, int $department): void
+    {
+        $forms = new ConfigurationService($db);
+        $records = new RecordService($db);
+        $reviews = new FollowupService($db);
+        $workflows = new ReviewWorkflowService($db);
+        $queries = new QueryService($db);
+        $roles = new RoleService($db);
+        $accounts = new AdministrationService($db);
+        $other = $forms->master($admin, 'departments', ['code' => $prefix . '_other', 'name' => 'Other review department']);
+        $create = function (string $suffix, array $groups, array $departments) use ($accounts, $admin, $prefix, $password): object {
+            $username = $prefix . '_' . $suffix;
+            $account = $accounts->createUser($admin, [
+                'username' => $username, 'email' => $username . '@example.test', 'password' => $password,
+                'groups' => $groups, 'department_ids' => $departments, 'enabled' => true,
+            ]);
+            return auth()->getProvider()->findById($account['id']);
+        };
+        $teamLeader = $create('mixed', ['warehouse', 'team_leader'], [$department]);
+        $outsider = $create('other', ['warehouse', 'team_leader'], [$other]);
+        $managerRole = $roles->save($admin, null, [
+            'code' => $prefix . '_workflow', 'title' => 'Scoped workflow manager', 'department_scope' => 'assigned',
+            'permissions' => ['ppm.read', AuthGroups::MANAGE_REVIEW_WORKFLOWS],
+        ]);
+        $manager = $create('manager', ['warehouse', $managerRole], [$department]);
+        $this->check(!$manager->can('ppm.configure') && !$manager->can('ppm.review'), 'Workflow management granted unrelated permissions.');
+
+        $plantRole = $roles->save($admin, null, [
+            'code' => $prefix . '_plant', 'title' => 'Plant reader', 'department_scope' => 'all', 'permissions' => ['ppm.read'],
+        ]);
+        $create('plant', [$plantRole], []);
+        $this->rejects(fn () => $roles->save($admin, $plantRole, [
+            'title' => 'Plant reader', 'department_scope' => 'assigned', 'permissions' => ['ppm.read'], 'version' => 1,
+        ]), Conflict::class, 'Role scope narrowed without first assigning its active member a department.');
+
+        $form = static function (string $suffix, int $dept) use ($forms, $admin, $prefix): int {
+            return $forms->publish($admin, [
+                'template_key' => $prefix . '_' . $suffix, 'document_number' => $prefix, 'title' => 'Permission test ' . $suffix,
+                'department_id' => $dept, 'review_enabled' => true,
+                'schema' => ['columns' => [['key' => 'qty', 'type' => 'decimal', 'label' => 'Quantity', 'required' => true]]],
+            ]);
+        };
+        $localForm = $form('local', $department);
+        $outsideForm = $form('outside', $other);
+        $draft = fn (object $user, int $formId): array => $records->saveDraft($user, [
+            'form_version_id' => $formId, 'operation_id' => Values::uuid(), 'production_date' => LotState::today(),
+            'rows' => [['qty' => '1']],
+        ]);
+        $post = fn (array $draft): array => $records->submit($admin, $draft['id'], [
+            'operation_id' => Values::uuid(), 'version' => $draft['version'],
+        ]);
+        $localRecord = $post($draft($admin, $localForm));
+        $outsideRecord = $post($draft($admin, $outsideForm));
+        $this->check($records->get($teamLeader, $outsideRecord['id'])['id'] === $outsideRecord['id'], 'Plant-wide read access was lost.');
+        $this->check($draft($teamLeader, $localForm)['status'] === 'draft', 'Department production access was lost.');
+        $this->rejects(fn () => $draft($teamLeader, $outsideForm), Forbidden::class, 'Plant-wide reading widened department submission.');
+        $this->check(!Access::allDepartments($teamLeader, 'ppm.review'), 'Plant-wide reading widened department reviews.');
+        $listed = $queries->reviews($teamLeader, ['status' => 'all', 'search' => ['value' => $prefix]]);
+        $this->check(array_column($listed['data'], 'id') === [$localRecord['id']], 'Review queue included a record outside review scope.');
+        $this->rejects(fn () => $reviews->review($teamLeader, $outsideRecord['id'], [
+            'version' => $outsideRecord['version'], 'action' => 'reviewed', 'position' => 'Team leader', 'remarks' => 'Out of scope.',
+        ]), Forbidden::class, 'Plant-wide reading widened review actions.');
+        $this->rejects(fn () => $workflows->editor($teamLeader, $localForm), Forbidden::class, 'A reviewer gained access to the workflow builder.');
+        $this->rejects(fn () => $workflows->editor($manager, $outsideForm), Conflict::class, 'Workflow management exceeded its department.');
+        $this->rejects(fn () => $workflows->save($manager, $localForm, 0, [
+            ['action' => 'reviewed', 'reviewer_id' => $outsider->id],
+        ]), \DomainException::class, 'A reviewer outside the department was assignable.');
+        $workflow = $workflows->save($manager, $localForm, 0, [['action' => 'reviewed', 'reviewer_id' => $teamLeader->id]]);
+        $reassignment = [
+            'version' => $localRecord['version'], 'workflow_id' => $workflow, 'workflow_step' => 1,
+            'current_reviewer_id' => $teamLeader->id, 'reviewer_id' => $admin->id, 'reason' => 'Reassign the pending review.',
+        ];
+        $this->rejects(fn () => $workflows->reassign($teamLeader, $localRecord['id'], $reassignment), Forbidden::class, 'A reviewer could manage their own assignment.');
+        $workflows->reassign($manager, $localRecord['id'], $reassignment);
+        $this->rejects(fn () => $workflows->reassign($manager, $localRecord['id'], $reassignment), Conflict::class, 'A stale reassignment overwrote the current reviewer.');
+        $reviewData = $reassignment + ['action' => 'reviewed', 'position' => 'Administrator', 'remarks' => 'Complete.'];
+        $this->rejects(fn () => $reviews->review($teamLeader, $localRecord['id'], $reviewData), Forbidden::class, 'The original reviewer retained authority after reassignment.');
+        $reviews->review($admin, $localRecord['id'], $reviewData);
+        $state = $workflows->state($admin, $records->get($admin, $localRecord['id']));
+        $this->check($state['status'] === 'completed' && (int) $state['steps'][0]['reviewer_id'] === (int) $admin->id,
+            'The replacement reviewer could not complete the original workflow step.');
     }
 
     public function run(array $params)
@@ -51,6 +136,7 @@ final class AccountSmoke extends BaseCommand
             $this->rejects(fn()=>$administration->createUser($person,$reviewerPayload),Forbidden::class,'Personnel created an account.');
             $this->rejects(fn()=>$administration->createUser($admin,array_replace($reviewerPayload,['groups'=>['unknown']])),\DomainException::class,'Invalid role was accepted.');
             $this->rejects(fn()=>$administration->createUser($admin,array_replace($reviewerPayload,['groups'=>['personnel'],'department_ids'=>[]])),\DomainException::class,'Personnel without a department was accepted.');
+            $this->scopedReviews($db, $admin, $prefix, $password, $department);
 
             // ---- Lot rules that production enforces.
             $qty=['key'=>'qty','type'=>'decimal','label'=>'Quantity','required'=>true];

@@ -117,13 +117,25 @@ test('the workflow wizard assigns ordered reviews to submitted records', async (
     const inherited = (await reviewer.get('/api/v1/records/' + newerRecord.id)).review_workflow;
     expect(inherited.steps).toHaveLength(1);
     expect(inherited).toMatchObject({ position: 1, can_act: true });
-    await reviewer.post('/api/v1/reviews/' + newerRecord.id, {
+    await page.goto('/production/record/' + newerRecord.id);
+    const reassign = page.getByRole('button', { name: 'Reassign current step' });
+    await expect(reassign).toHaveAttribute('aria-haspopup', 'dialog');
+    await reassign.click();
+    const reassignment = page.getByRole('dialog', { name: 'Reassign current review step' });
+    await reassignment.getByLabel('Replacement reviewer').selectOption(String((await admin.me()).id));
+    await reassignment.getByLabel('Reason for reassignment').fill('Original reviewer is unavailable.');
+    await reassignment.getByRole('button', { name: 'Reassign step' }).click();
+    await expect(page.locator('.alert-success[role="status"]')).toContainText('Review step reassigned.');
+
+    const correction = {
         ...first,
         version: newerRecord.version,
         workflow_id: inherited.id,
         action: 'correction_requested',
         remarks: 'Confirm the quantity.',
-    });
+    };
+    expect((await reviewer.raw.post('/api/v1/reviews/' + newerRecord.id, correction)).status()).toBe(403);
+    await admin.post('/api/v1/reviews/' + newerRecord.id, correction);
     const returned = await reviewer.get('/api/v1/records/' + newerRecord.id);
     expect(returned.status).toBe('submitted');
     expect(returned.review_workflow).toMatchObject({ status: 'correction_requested', can_act: false });

@@ -112,7 +112,17 @@ test('administrators can assign and update a role and its department scope', asy
         await page.locator('#role-editor input[name="version"]').evaluate(input => { input.value = '1'; });
         await page.getByRole('button', { name: 'Save role' }).click();
         await expect(page.getByRole('alert')).toContainText('This role changed.');
+        let releaseReload;
+        const reloadPending = new Promise(resolve => { releaseReload = resolve; });
+        await page.route(url => url.pathname === '/administration/roles' && url.searchParams.get('editor') === '1',
+            async route => { await reloadPending; await route.continue(); }, { times: 1 });
         await page.getByRole('button', { name: 'Reload form' }).click();
+        try {
+            await expect(page.getByRole('button', { name: 'Save role' })).toBeDisabled();
+        } finally {
+            releaseReload();
+        }
+        await expect(page.locator('#role-editor input[name="version"]')).toHaveValue('2');
         await expect(page.getByLabel('Department scope')).toHaveValue('all');
         expect((await request.get('/api/v1/auth/me', { headers: expandedHeaders })).status()).toBe(200);
 

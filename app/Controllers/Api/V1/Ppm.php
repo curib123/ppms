@@ -3,7 +3,7 @@ namespace App\Controllers\Api\V1;
 use App\Controllers\BaseController;
 use App\Modules\Core\{Forbidden,Conflict};
 use App\Modules\Forms\ConfigurationService;
-use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
+use App\Modules\Production\{RecordService,FollowupService,CorrectionService,ReviewWorkflowService};
 use App\Modules\Traceability\TraceService;
 use App\Modules\Reporting\QueryService;
 use DomainException;
@@ -31,7 +31,14 @@ final class Ppm extends BaseController
     public function templates(){return $this->run(fn($u,$db)=>(new QueryService($db))->templates($u));}
     public function template($id){return $this->run(fn($u,$db)=>(new RecordService($db))->template($u,(int)$id));}
     public function records(){return $this->run(fn($u,$db)=>(new QueryService($db))->grid($u,'records',$this->request->getGet()));}
-    public function record($id){return $this->run(fn($u,$db)=>(new RecordService($db))->get($u,$id));}
+    public function record($id)
+    {
+        return $this->run(function ($user, $db) use ($id) {
+            $record = (new RecordService($db))->get($user, $id);
+            $workflow = (new ReviewWorkflowService($db))->state($user, $record);
+            return $workflow ? $record + ['review_workflow' => $workflow] : $record;
+        });
+    }
     public function save(){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,$this->body()));}
     public function patch($id){return $this->run(fn($u,$db)=>(new RecordService($db))->saveDraft($u,['id'=>$id]+$this->body()));}
     public function submit($id){return $this->run(fn($u,$db)=>(new RecordService($db))->submit($u,$id,$this->body()));}

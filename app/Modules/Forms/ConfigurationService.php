@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace App\Modules\Forms;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict};
+use App\Modules\Production\ReviewWorkflowService;
 use DomainException;
 
 final class ConfigurationService
@@ -94,6 +95,9 @@ final class ConfigurationService
             }
             // New publication never changes the old schema or process definition.
             $this->db->table('form_versions')->insert(['template_id'=>$tid,'revision'=>$rev,'process_version_id'=>$pv,'schema_json'=>Values::json($schema),'document_revision'=>$docRevision,'effective_on'=>$effective,'series_number'=>$series,'status'=>$status,'review_enabled'=>!empty($data['review_enabled']),'created_by'=>$user->id]);$id=(int)$this->db->insertID();
+            if ($status === 'published') {
+                (new ReviewWorkflowService($this->db))->inherit($tid, $id, (int) $user->id);
+            }
             Transaction::audit($this->db,(int)$user->id,'template.'.($status==='published'?'publish':'draft'),(string)$id,['template'=>$key,'revision'=>$rev]);
             return $id;
         });

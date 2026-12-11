@@ -33,7 +33,7 @@ if ($reviewWorkflow) {
     $reviewActions = array_intersect_key($reviewActions, [$assignedAction => true, 'correction_requested' => true]);
 }
 $canReverse = $canAmend && Access::allowsInScope($user, $assignedDepartment, 'ppm.reverse');
-$recoveredDialog = old('_record_id', '', false) === $record['id'] ? old('_dialog', '', false) : '';
+$recoveredDialog = !$offlineWorksheet && old('_record_id', '', false) === $record['id'] ? old('_dialog', '', false) : '';
 if (!in_array($recoveredDialog, ['record-review-dialog', 'record-reassign-dialog', 'record-amendment-dialog', 'record-reversal-dialog'], true)) $recoveredDialog = '';
 $actionValue = static function (string $dialog, string $name, string $default = '') use ($recoveredDialog): string {
     $value = $recoveredDialog === $dialog ? old($name, $default, false) : $default;

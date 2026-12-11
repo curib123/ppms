@@ -3,6 +3,7 @@
 (() => {
     const states = new WeakMap();
     const submissions = new WeakMap();
+    let pendingOpener;
     const resolve = target => typeof target === 'string' ? document.getElementById(target.replace(/^#/, '')) : target;
     const isBusy = dialog => dialog.hasAttribute('data-dialog-busy');
 
@@ -98,7 +99,12 @@
     document.addEventListener('click', event => {
         const open = event.target.closest('[data-dialog-open]');
         if (open && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-            if (openDialog(open.dataset.dialogOpen, open)) event.preventDefault();
+            if (openDialog(open.dataset.dialogOpen, open)) {
+                event.preventDefault();
+            } else if (document.readyState === 'loading') {
+                pendingOpener = open;
+                event.preventDefault();
+            }
             return;
         }
         const close = event.target.closest('[data-dialog-close], [data-editor-close]');
@@ -140,14 +146,15 @@
             setDialogBusy(dialog, false);
         });
     });
-    document.querySelectorAll('[data-dialog-open]').forEach(button => {
-        button.setAttribute('aria-haspopup', 'dialog');
-        button.setAttribute('aria-controls', button.dataset.dialogOpen);
-        button.setAttribute('aria-expanded', 'false');
-    });
     window.PPMS = Object.assign(window.PPMS || {}, { openDialog, closeDialog, setDialogBusy });
     document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('[data-dialog-open]').forEach(button => {
+            button.setAttribute('aria-haspopup', 'dialog');
+            button.setAttribute('aria-controls', button.dataset.dialogOpen);
+            if (!button.hasAttribute('aria-expanded')) button.setAttribute('aria-expanded', 'false');
+        });
+        if (pendingOpener?.isConnected && openDialog(pendingOpener.dataset.dialogOpen, pendingOpener)) return;
         const dialog = document.querySelector('dialog[data-dialog-auto-open]');
-        if (dialog) openDialog(dialog);
+        if (dialog && !document.querySelector('dialog[open]')) openDialog(dialog);
     });
 })();

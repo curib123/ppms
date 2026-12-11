@@ -2,6 +2,30 @@ const { randomUUID } = require('node:crypto');
 const { test, expect } = require('./fixtures.cjs');
 const { signIn, apiAs, password } = require('./helpers.cjs');
 
+test('the first dialog click works when the shared dialog script loads slowly', async ({ page }) => {
+    await signIn(page, 'admin@example.test');
+    let release;
+    let requested;
+    const scriptHeld = new Promise(resolve => { release = resolve; });
+    const scriptRequested = new Promise(resolve => { requested = resolve; });
+    await page.route('**/assets/dialogs.js', async route => {
+        requested();
+        await scriptHeld;
+        await route.continue();
+    }, { times: 1 });
+
+    const opener = page.getByRole('button', { name: 'New record', exact: true });
+    try {
+        await page.goto('/production', { waitUntil: 'commit' });
+        await scriptRequested;
+        await expect(opener).not.toBeVisible();
+    } finally {
+        release();
+    }
+    await opener.click();
+    await expect(page.getByRole('dialog', { name: 'New record', exact: true })).toBeVisible();
+});
+
 test('workspace search supports the keyboard shortcut and arrow-key navigation', async ({ page }) => {
     await signIn(page, 'admin@example.test');
     await page.setViewportSize({ width: 1440, height: 900 });

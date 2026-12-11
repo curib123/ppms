@@ -25,6 +25,7 @@ $username = (string)($user->username ?? 'Personnel');
 <meta name="theme-color" content="#b42332">
 <title><?= esc($currentLabel) ?> · PPMS</title>
 <?= view('ppm/components/theme') ?>
+<script src="<?= base_url('assets/dialogs.js') ?>"></script>
 <link rel="stylesheet" href="<?= base_url('assets/vendor/bootstrap.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/vendor/dataTables.bootstrap5.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/vendor/tom-select.bootstrap5.min.css') ?>">
@@ -44,7 +45,7 @@ $username = (string)($user->username ?? 'Personnel');
 <script src="<?= base_url('assets/vendor/'.$asset) ?>" defer></script>
 <?php endforeach ?>
 <?php
-$scripts = array_unique(array_merge(['ui.js','dialogs.js','ppm.js','builder.js','document.js','report-builder.js',$page.'.js'], $pageScripts ?? []));
+$scripts = array_unique(array_merge(['ppm.js','builder.js','document.js','report-builder.js',$page.'.js'], $pageScripts ?? []));
 if (in_array($page, ['administration', 'roles'], true)) $scripts[] = 'editors.js';
 if ($page === 'record') $scripts[] = 'record-actions.js';
 foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script) && is_file(FCPATH.'assets/'.$script)):
@@ -53,10 +54,10 @@ foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar">
     <a href="<?= site_url('/') ?>" class="brand" aria-label="PPMS dashboard"><span class="brand-mark">P</span><span>PPMS<small>Production workspace</small></span></a>
-    <button class="icon-button mobile-menu" id="menu-toggle" type="button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false"><?= view('ppm/components/icon',['name'=>'menu']) ?></button>
+    <button class="icon-button mobile-menu" id="menu-toggle" type="button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false" disabled><?= view('ppm/components/icon',['name'=>'menu']) ?></button>
     <div class="topbar-context"><span>Workspace</span><?= view('ppm/components/icon',['name'=>'chevron']) ?><strong><?= esc($currentLabel) ?></strong></div>
     <div class="topbar-actions">
-        <div class="workspace-search"><label for="workspace-search" class="visually-hidden">Find a workspace</label><?= view('ppm/components/icon',['name'=>'search']) ?><input id="workspace-search" type="search" placeholder="Find a page…" autocomplete="off" aria-controls="workspace-results" aria-expanded="false" aria-keyshortcuts="Control+k Meta+k"><kbd aria-hidden="true">Ctrl K</kbd><div id="workspace-results" class="workspace-results" hidden></div></div>
+        <div class="workspace-search"><label for="workspace-search" class="visually-hidden">Find a workspace</label><?= view('ppm/components/icon',['name'=>'search']) ?><input id="workspace-search" type="search" placeholder="Find a page…" autocomplete="off" aria-controls="workspace-results" aria-expanded="false" aria-keyshortcuts="Control+k Meta+k" disabled><kbd aria-hidden="true">Ctrl K</kbd><div id="workspace-results" class="workspace-results" hidden></div></div>
         <button type="button" class="icon-button theme-toggle" data-theme-toggle aria-label="Switch color theme"><span class="theme-sun"><?= view('ppm/components/icon',['name'=>'sun']) ?></span><span class="theme-moon"><?= view('ppm/components/icon',['name'=>'moon']) ?></span></button>
         <span class="user-avatar" title="<?= esc($username,'attr') ?>"><?= esc(mb_strtoupper(mb_substr($username,0,1))) ?></span>
     </div>
@@ -73,6 +74,7 @@ foreach ($scripts as $script): if (preg_match('/^[a-zA-Z0-9_.-]+\.js$/D',$script
     <div class="sidebar-account"><span class="user-avatar"><?= esc(mb_strtoupper(mb_substr($username,0,1))) ?></span><div><strong><?= esc($username) ?></strong><span>Plant workspace</span></div><form action="<?= site_url('logout') ?>" method="post"><?= csrf_field() ?><button class="icon-button" title="Sign out" aria-label="Sign out"><?= view('ppm/components/icon',['name'=>'logout']) ?></button></form></div>
 </nav>
 <main id="main" class="workspace" tabindex="-1">
+<script src="<?= base_url('assets/ui.js') ?>"></script>
 <?php if ($error = $pageNotice['error'] ?? session('error')): ?>
     <div role="alert" class="alert alert-danger"><?= esc($error) ?></div>
 <?php endif ?>

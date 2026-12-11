@@ -170,22 +170,9 @@
         });
         return api;
     }
-    window.PPMS = Object.assign(window.PPMS || {},{create,url,enhanceSelects,table,badge,parseClipboardTable});
-    document.addEventListener('DOMContentLoaded',() => {
-        const themeButtons=document.querySelectorAll('[data-theme-toggle]');
-        const updateThemeLabel=() => themeButtons.forEach(button => {
-            const dark=document.documentElement.dataset.bsTheme==='dark';
-            button.setAttribute('aria-label','Switch to ' + (dark?'light':'dark') + ' mode');
-            button.title=button.getAttribute('aria-label');
-        });
-        themeButtons.forEach(button=>button.addEventListener('click',() => {
-            const theme=document.documentElement.dataset.bsTheme==='dark'?'light':'dark';
-            document.documentElement.dataset.bsTheme=theme;document.documentElement.style.colorScheme=theme;
-            try{localStorage.setItem('ppms-theme',theme);}catch{}
-            updateThemeLabel();document.dispatchEvent(new CustomEvent('ppms:theme',{detail:{theme}}));
-        }));
-        updateThemeLabel();
+    function initWorkspaceNavigation() {
         const menu=document.getElementById('menu-toggle'), sidebar=document.getElementById('sidebar'), backdrop=document.getElementById('sidebar-backdrop');
+        if (!menu || !sidebar) return;
         const main=document.getElementById('main'),topbarActions=document.querySelector('.topbar-actions'),brand=document.querySelector('.topbar .brand');
         const setMenu=open=>{
             sidebar?.classList.toggle('open',open);menu?.setAttribute('aria-expanded',String(open));
@@ -213,10 +200,6 @@
             }
         });
         window.matchMedia('(min-width:768px)').addEventListener('change',event=>{if(event.matches)closeMenu(false);});
-        document.querySelectorAll('[data-password-toggle]').forEach(button=>button.addEventListener('click',()=>{
-            const input=document.getElementById(button.dataset.passwordToggle);if(!input)return;
-            const show=input.type==='password';input.type=show?'text':'password';button.textContent=show?'Hide':'Show';button.setAttribute('aria-label',(show?'Hide':'Show')+' password');
-        }));
         const search=document.getElementById('workspace-search'),results=document.getElementById('workspace-results');
         const shortcut=search?.parentElement.querySelector('kbd');
         if(shortcut&&/Mac|iPhone|iPad/.test(navigator.platform))shortcut.textContent='⌘ K';
@@ -241,6 +224,30 @@
             else if(['ArrowDown','ArrowUp'].includes(event.key)&&links.length){event.preventDefault();links[(index+(event.key==='ArrowDown'?1:-1)+links.length)%links.length].focus();}
         });
         document.addEventListener('click',event=>{if(results&&!event.target.closest('.workspace-search')){results.hidden=true;search.setAttribute('aria-expanded','false');}});
+        menu.disabled = false;
+        if (search) search.disabled = false;
+    }
+
+    window.PPMS = Object.assign(window.PPMS || {},{create,url,enhanceSelects,table,badge,parseClipboardTable});
+    initWorkspaceNavigation();
+    document.addEventListener('DOMContentLoaded',() => {
+        const themeButtons=document.querySelectorAll('[data-theme-toggle]');
+        const updateThemeLabel=() => themeButtons.forEach(button => {
+            const dark=document.documentElement.dataset.bsTheme==='dark';
+            button.setAttribute('aria-label','Switch to ' + (dark?'light':'dark') + ' mode');
+            button.title=button.getAttribute('aria-label');
+        });
+        themeButtons.forEach(button=>button.addEventListener('click',() => {
+            const theme=document.documentElement.dataset.bsTheme==='dark'?'light':'dark';
+            document.documentElement.dataset.bsTheme=theme;document.documentElement.style.colorScheme=theme;
+            try{localStorage.setItem('ppms-theme',theme);}catch{}
+            updateThemeLabel();document.dispatchEvent(new CustomEvent('ppms:theme',{detail:{theme}}));
+        }));
+        updateThemeLabel();
+        document.querySelectorAll('[data-password-toggle]').forEach(button=>button.addEventListener('click',()=>{
+            const input=document.getElementById(button.dataset.passwordToggle);if(!input)return;
+            const show=input.type==='password';input.type=show?'text':'password';button.textContent=show?'Hide':'Show';button.setAttribute('aria-label',(show?'Hide':'Show')+' password');
+        }));
         // Give existing labels explicit relationships, including older form views.
         document.querySelectorAll('label.form-label').forEach(label=>{
             const control=label.nextElementSibling;

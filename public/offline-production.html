@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Offline production · PPMS</title>
+    <link rel="stylesheet" href="assets/vendor/bootstrap.min.css?ppms-offline">
+    <link rel="stylesheet" href="assets/ppm.css?ppms-offline">
+    <script type="module" src="assets/offline-production.js?ppms-offline"></script>
+</head>
+<body>
+<main class="container-xl py-4">
+    <header class="page-heading">
+        <div><h1>Offline production</h1><p>Enter records on this device and upload them when PPMS is available.</p></div>
+        <a class="btn btn-outline-secondary" href="production">Online production</a>
+    </header>
+    <p class="alert alert-info" id="offline-message" role="status" aria-live="polite">Checking this browser for offline production.</p>
+    <section class="panel mb-3" id="offline-access" hidden>
+        <form id="offline-unlock" hidden>
+            <h2>Open saved workspace</h2>
+            <div class="mb-3"><label class="form-label" for="offline-account">Workspace account</label><select class="form-select" id="offline-account" required></select></div>
+            <div class="mb-3"><label class="form-label" for="unlock-passphrase">Offline passphrase</label><input class="form-control" id="unlock-passphrase" type="password" autocomplete="current-password" required></div>
+            <button class="btn btn-primary">Unlock workspace</button>
+        </form>
+        <details class="mt-3" id="offline-setup">
+            <summary>Prepare this device</summary>
+            <form class="mt-3" id="offline-prepare">
+                <p>Sign in online to download your assigned forms. Choose an offline passphrase of at least 12 characters.</p>
+                <div class="mb-3"><label class="form-label" for="new-offline-passphrase">New offline passphrase</label><input class="form-control" id="new-offline-passphrase" type="password" autocomplete="new-password" minlength="12" required></div>
+                <div class="mb-3"><label class="form-label" for="confirm-offline-passphrase">Confirm offline passphrase</label><input class="form-control" id="confirm-offline-passphrase" type="password" autocomplete="new-password" minlength="12" required></div>
+                <button class="btn btn-primary">Download assigned forms</button>
+            </form>
+        </details>
+    </section>
+    <div id="offline-workspace" hidden>
+        <section class="panel mb-3">
+            <h2 id="offline-owner"></h2>
+            <p id="offline-validity"></p>
+            <form class="d-flex align-items-end flex-wrap gap-2" id="offline-new">
+                <div class="flex-grow-1"><label class="form-label" for="offline-form">Assigned production form</label><select class="form-select" id="offline-form" required></select></div>
+                <button class="btn btn-primary">New offline record</button>
+            </form>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <button class="btn btn-outline-primary" type="button" id="offline-sync">Sync now</button>
+                <button class="btn btn-outline-secondary" type="button" id="offline-refresh">Refresh assigned forms</button>
+                <button class="btn btn-outline-secondary" type="button" id="offline-lock">Lock workspace</button>
+            </div>
+        </section>
+        <section class="panel">
+            <h2>Records on this device</h2>
+            <ul class="list-group list-group-flush" id="offline-records"></ul>
+            <details class="mt-3">
+                <summary>Encrypted recovery file</summary>
+                <p class="my-2">Keep a recovery copy on a separate device. Restore it into the same PPMS account using the original offline passphrase.</p>
+                <button class="btn btn-outline-secondary" type="button" id="offline-export">Download encrypted records</button>
+                <form id="offline-import" class="mt-3">
+                    <div class="mb-2"><label class="form-label" for="offline-file">Recovery file</label><input class="form-control" id="offline-file" type="file" accept=".json,application/json" required></div>
+                    <div class="mb-2"><label class="form-label" for="offline-file-passphrase">Recovery file passphrase</label><input class="form-control" id="offline-file-passphrase" type="password" required></div>
+                    <button class="btn btn-outline-secondary">Restore records</button>
+                </form>
+            </details>
+        </section>
+    </div>
+    <div id="offline-editor" hidden></div>
+</main>
+</body>
+</html>

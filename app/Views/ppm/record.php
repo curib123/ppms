@@ -140,7 +140,10 @@ $globalRow = 0;
             <?php endif ?>
             <?php if (!$readonly): ?>
                 <form action="<?= site_url('production/save') ?>" method="post" id="record-form" data-user="<?= esc($user->id, 'attr') ?>">
-                    <?php if (!$offlineWorksheet): ?><?= csrf_field() ?><?php endif ?>
+                    <?php if (!$offlineWorksheet): ?>
+                        <script>document.currentScript.parentElement.inert = true;</script>
+                        <?= csrf_field() ?>
+                    <?php endif ?>
                     <input type="hidden" name="id" value="<?= esc($record['id'], 'attr') ?>">
                     <input type="hidden" name="form_version_id" value="<?= esc($template['id'], 'attr') ?>">
                     <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
@@ -349,7 +352,10 @@ $globalRow = 0;
             <?php endif ?>
         </div>
         <form method="post" action="<?= site_url('production/submit/' . $record['id']) ?>" id="submit-record">
-            <?php if (!$offlineWorksheet): ?><?= csrf_field() ?><?php endif ?>
+            <?php if (!$offlineWorksheet): ?>
+                <script>document.currentScript.parentElement.inert = true;</script>
+                <?= csrf_field() ?>
+            <?php endif ?>
             <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
             <input type="hidden" name="operation_id" value="<?= Values::uuid() ?>">
             <button class="btn btn-primary" <?= $record['version'] < 1 && !$offlineWorksheet ? 'disabled' : '' ?>><?= $offlineWorksheet ? 'Queue for submission' : 'Submit saved record' ?></button>

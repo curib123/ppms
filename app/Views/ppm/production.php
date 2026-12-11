@@ -1,7 +1,12 @@
 <div class="page-heading">
     <div><div class="eyebrow">Operations</div><h1>Production records</h1><p>Save a draft or open an existing record.</p></div>
     <?php if ($user->can('ppm.submit')): ?>
+        <div class="page-actions">
+        <?php if ($user->can(\Config\AuthGroups::OFFLINE_PRODUCTION)): ?>
+            <a class="btn btn-outline-secondary" href="<?= base_url('offline-production.html') ?>">Offline production</a>
+        <?php endif ?>
         <button class="btn btn-primary" type="button" data-dialog-open="new-record-dialog" aria-haspopup="dialog" aria-controls="new-record-dialog">New record</button>
+        </div>
     <?php endif ?>
 </div>
 

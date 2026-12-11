@@ -45,7 +45,7 @@
         return element.getAttribute('aria-label') || element.closest('label')?.textContent.trim() || element.previousElementSibling?.textContent.trim() || element.name || 'Select an option';
     };
     let controlId = 0;
-    function enhanceSelects(root = document) {
+    function enhanceSelects(root = document, offlineLookup = null) {
         if (typeof TomSelect === 'undefined') return;
         root.querySelectorAll('select.form-select,select[data-searchable],select[data-lookup]').forEach(select => {
             if (select.tomselect || select.dataset.search === 'off' || select.closest('template') || select.disabled) return;
@@ -65,7 +65,12 @@
                 onInitialize() { this.control_input.setAttribute('aria-label', label); },
                 render:{no_results:() => '<div class="no-results">No matching options.</div>'}
             };
-            if (remote) {
+            if (remote && offlineLookup) {
+                config.valueField = 'value'; config.labelField = 'label'; config.searchField = ['label'];
+                config.plugins = select.multiple ? ['remove_button'] : ['clear_button'];
+                config.preload = 'focus'; config.loadThrottle = 250;
+                config.load = (query, callback) => callback(offlineLookup(select, query));
+            } else if (remote) {
                 config.valueField = 'value'; config.labelField = 'label'; config.searchField = ['label'];
                 config.plugins = ['virtual_scroll', ...(select.multiple ? ['remove_button'] : ['clear_button'])];
                 config.preload = 'focus'; config.loadThrottle = 250;
@@ -253,7 +258,7 @@
             const control=label.nextElementSibling;
             if(!label.htmlFor&&control?.matches('input,select,textarea')){if(!control.id)control.id='ppm-field-'+(++controlId);label.htmlFor=control.id;}
         });
-        enhanceSelects();
+        if (!document.body.hasAttribute('data-offline-worksheet')) enhanceSelects();
         document.querySelectorAll('table[data-grid],table.simple-grid').forEach(node=>table(node));
         if(typeof DataTable!=='undefined')DataTable.ext.errMode='none';
     });

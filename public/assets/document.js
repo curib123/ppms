@@ -1,6 +1,6 @@
 'use strict';
 // Document editing stays separate from management grids. The server owns calculations.
-document.addEventListener('DOMContentLoaded',()=>{
+function initializeDocument(offline = null){
     const wrapper=document.getElementById('document-wrapper');if(!wrapper)return;
     const form=document.getElementById('record-form'),scroll=document.getElementById('document-scroll');
     const stage=document.getElementById('document-stage');
@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tables=[...(schema.columns?.length?[{key:'main',columns:schema.columns,max_rows:500}]:[]),...(schema.tables||[])];
     const fields=new Map([...schema.header,...tables.flatMap(t=>t.columns)].map(f=>[f.key,f]));
     const valueOf=input=>input.tomselect?input.tomselect.getValue():input.value;
+    const enhance = root => window.PPMS?.enhanceSelects(root, offline?.lookup);
     // A sheet draws each table line across printed cells instead of one table row.
     const sheet = canvas.hasAttribute('data-sheet');
     const sheetGrid = new Map(tables.map(table => [table.key, []]));
@@ -670,11 +671,14 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(rowsAvailable(body)<1){notify('This document has reached its row limit.',true);return;}
         const [row]=appendRows(body,1);
         if(values)row.querySelectorAll('[data-field]').forEach(input=>setValue(input,values[input.dataset.field]));
-        window.PPMS?.enhanceSelects(row);conditionalVisibility();return row;
+        enhance(row);conditionalVisibility();return row;
     }
     function setValue(input,value){
         value=normalizeValue(value);
-        if(input.tagName==='SELECT'&&value&&!Array.from(input.options).some(o=>o.value===value)){const option=new Option(value,value,true,true);input.add(option);input.tomselect?.addOption({value,label:value,text:value});}
+        if(input.tagName==='SELECT'&&value&&!Array.from(input.options).some(o=>o.value===value)){
+            const label = offline?.lookup(input, '', value)[0]?.label ?? value;
+            input.add(new Option(label,value,true,true));input.tomselect?.addOption({value,label,text:label});
+        }
         if(input.tomselect)input.tomselect.setValue(value,true);else input.value=value;
         if(input.classList.contains('sheet-choice-value'))showChoice(input);
         markBlank(input);
@@ -744,7 +748,16 @@ document.addEventListener('DOMContentLoaded',()=>{
         if (event.target.id !== 'production-date') return;
         form.querySelectorAll('[data-date-mirror]').forEach(mirror => { mirror.textContent = printedDate(event.target.value); });
     });
-    function markDirty(){if(leaving)return;dirty=true;conditionalVisibility();persist();clearTimeout(timer);if(!blocked){notify('Draft changed · saving shortly');timer=setTimeout(()=>saveAutomatically(),3000);}}
+    function markDirty(){
+        if(leaving)return;
+        dirty=true;conditionalVisibility();clearTimeout(timer);
+        if (offline) {
+            timer = setTimeout(() => saveOffline(), 500);
+            return;
+        }
+        persist();
+        if(!blocked){notify('Draft changed · saving shortly');timer=setTimeout(()=>saveAutomatically(),3000);}
+    }
     form.addEventListener('input',markDirty);form.addEventListener('change',markDirty);
     form.addEventListener('click',event=>{
         const add=event.target.closest('[data-add-row]');if(add){const row=addRow(add.dataset.addRow);if(row){row.querySelector('[data-field]:not([readonly])')?.focus();markDirty();}}
@@ -861,7 +874,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         for(const {rowIndex,cellIndex,value} of planned.flat()){
             setValue(body.rows[rowIndex].cells[cellIndex].querySelector('[data-field]'),value);
         }
-        for(const row of added)window.PPMS?.enhanceSelects(row);
+        for(const row of added)enhance(row);
         markDirty();
         const count=planned.length*planned[0].length;
         report('Pasted '+count+' '+(count===1?'cell':'cells')+'. Review the values before submitting.');
@@ -892,6 +905,97 @@ document.addEventListener('DOMContentLoaded',()=>{
         const controls=Array.from(form.querySelectorAll('input[data-field]:not([readonly]):not(:disabled),select[data-field]:not(:disabled):not(.sheet-choice-value)')).filter(el=>el.getClientRects().length);
         controls[controls.indexOf(event.target)+1]?.focus();
     });
+    function restoreValues(data){
+        named('production_date').value=data.production_date||'';
+        form.querySelectorAll('[name^="header["][data-field]').forEach(input=>setValue(input,data.header?.[input.dataset.field]));
+        tables.forEach(table=>{
+            const values=data.tables?.[table.key]||(table.key==='main'?data.rows:[])||[];
+            if(sheet){
+                sheetGrid.get(table.key).forEach((cells,index)=>lineControls(cells).forEach(input=>setValue(input,values[index]?.[input.dataset.field])));
+                return;
+            }
+            const body=tableBody(table.key),line=body.dataset.legacyLine;
+            if(line){
+                const byLine=new Map(values.map((row,index)=>[Number(row[line]??index+1),row]));
+                Array.from(body.rows).forEach((row,index)=>row.querySelectorAll('[data-field]').forEach(input=>{
+                    if(input.dataset.field!==line)setValue(input,byLine.get(index+1)?.[input.dataset.field]);
+                }));
+                return;
+            }
+            body.querySelectorAll('select').forEach(s=>s.tomselect?.destroy());body.replaceChildren();
+            values.forEach(row=>addRow(table.key,row));
+        });
+        form.querySelectorAll('[data-date-mirror]').forEach(mirror=>{mirror.textContent=printedDate(named('production_date').value);});
+        reindex();conditionalVisibility();
+    }
+
+    let localWrites = Promise.resolve();
+    function saveOffline(queue = false){
+        clearTimeout(timer);
+        conditionalVisibility();
+        const data = collect();
+        if (!data.production_date) {
+            notify('Choose a production date to save the draft.', true);
+            return Promise.resolve(false);
+        }
+        const current = snapshot(data);
+        const saved = localWrites.then(() => offline.save(data, queue)).then(() => {
+            dirty = snapshot(collect()) !== current;
+            notify(queue ? 'Queued for submission.' : 'Saved on this device.');
+            return true;
+        }, error => {
+            notify(error.message || 'This browser could not save the offline draft.', true);
+            return false;
+        });
+        localWrites = saved;
+        return saved;
+    }
+    if (offline) {
+        named('id').value = offline.id;
+        named('operation_id').value = offline.initial?.operation_id ?? uuid();
+        enhance(form);
+        if (offline.initial) {
+            restoreValues(offline.initial);
+        } else {
+            named('production_date').value = offline.today;
+            form.querySelectorAll('[data-date-mirror]').forEach(mirror => { mirror.textContent = printedDate(offline.today); });
+            form.querySelectorAll('[name^="header["][data-field]').forEach(input => {
+                const token = fields.get(input.dataset.field)?.default;
+                if (token === '$today') setValue(input, offline.today);
+                if (token === '$now') setValue(input, offline.now);
+            });
+        }
+        reindex();conditionalVisibility();
+        notify('Offline worksheet. Changes save on this device.');
+        form.addEventListener('submit', event => { event.preventDefault(); if (!leaving) saveOffline(); });
+        submitForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (leaving) return;
+            leaving = true;
+            form.inert = submitForm.inert = true;
+            if (await saveOffline(true)) offline.close();
+            else {
+                leaving = false;
+                form.inert = submitForm.inert = false;
+            }
+        });
+        wrapper.querySelector('.record-back').addEventListener('click', async event => {
+            event.preventDefault();
+            if (leaving) return;
+            leaving = true;
+            form.inert = submitForm.inert = true;
+            if (dirty && !(await saveOffline())) {
+                leaving = false;
+                form.inert = submitForm.inert = false;
+                return;
+            }
+            await localWrites;
+            offline.close();
+        });
+        window.addEventListener('beforeunload', event => { if (dirty) event.preventDefault(); });
+        return;
+    }
+
     function updatePreview(preview){
         if(!preview)return;if(preview.error){notify('Draft saved · '+preview.error,true);return;}
         form.querySelectorAll('[name^="header["][data-calculated]').forEach(input=>setValue(input,preview.header?.[input.dataset.field]));
@@ -1038,27 +1142,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         const data=saved.data;
         if(version()===0){named('id').value=data.id;named('version').value=String(data.version||0);submitForm.action=base+'/production/submit/'+encodeURIComponent(data.id);}
         pendingRequest=pendingFrom(saved);
-        named('production_date').value=data.production_date||'';
-        form.querySelectorAll('[name^="header["][data-field]').forEach(input=>setValue(input,data.header?.[input.dataset.field]));
-        tables.forEach(table=>{
-            const values=data.tables?.[table.key]||(table.key==='main'?data.rows:[])||[];
-            if(sheet){
-                sheetGrid.get(table.key).forEach((cells,index)=>lineControls(cells).forEach(input=>setValue(input,values[index]?.[input.dataset.field])));
-                return;
-            }
-            const body=tableBody(table.key),line=body.dataset.legacyLine;
-            if(line){
-                const byLine=new Map(values.map((row,index)=>[Number(row[line]??index+1),row]));
-                Array.from(body.rows).forEach((row,index)=>row.querySelectorAll('[data-field]').forEach(input=>{
-                    if(input.dataset.field!==line)setValue(input,byLine.get(index+1)?.[input.dataset.field]);
-                }));
-                return;
-            }
-            body.querySelectorAll('select').forEach(s=>s.tomselect?.destroy());body.replaceChildren();
-            values.forEach(row=>addRow(table.key,row));
-        });
-        form.querySelectorAll('[data-date-mirror]').forEach(mirror=>{mirror.textContent=printedDate(named('production_date').value);});
-        reindex();recovery.classList.add('d-none');markDirty();
+        restoreValues(data);recovery.classList.add('d-none');markDirty();
     });
     recovery.querySelector('[data-discard-draft]').addEventListener('click',()=>{try{localStorage.removeItem(storageKey);}catch{}saved=null;recovery.classList.add('d-none');});
     window.addEventListener('beforeunload',event=>{if(dirty&&!leaving){persist();event.preventDefault();event.returnValue='';}});
@@ -1075,4 +1159,9 @@ document.addEventListener('DOMContentLoaded',()=>{
         });
     });
     reindex();conditionalVisibility();
+    form.inert = submitForm.inert = false;
+}
+document.addEventListener('DOMContentLoaded', () => {
+    if (!document.body.hasAttribute('data-offline-worksheet')) initializeDocument();
 });
+document.addEventListener('ppms:offline-document', event => initializeDocument(event.detail), {once:true});

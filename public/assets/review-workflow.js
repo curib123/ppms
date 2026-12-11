@@ -9,9 +9,10 @@
     const navigation = [...wizard.querySelectorAll('nav [data-review-step]')];
     const rows = form.querySelector('[data-workflow-rows]');
     const add = form.querySelector('[data-workflow-add]');
+    const next = form.querySelector('[data-review-next]');
     const template = form.querySelector('[data-workflow-template]');
     const summary = form.querySelector('[data-workflow-summary]');
-    const hasReviewers = !add.disabled;
+    const hasReviewers = add.dataset.reviewersAvailable === '1';
     let current = Number(wizard.dataset.currentStep);
 
     function assignments() {
@@ -22,7 +23,7 @@
         }));
     }
 
-    function show(step) {
+    function show(step, focus = true) {
         current = step;
         for (const panel of panels) panel.hidden = Number(panel.dataset.reviewPanel) !== step;
         for (const button of navigation) {
@@ -31,7 +32,7 @@
             if (target === step) button.setAttribute('aria-current', 'step');
             else button.removeAttribute('aria-current');
         }
-        panels[step - 1].querySelector('h2').focus();
+        if (focus) panels[step - 1].querySelector('h2').focus();
     }
 
     function filterReviewers(action, reviewer) {
@@ -106,7 +107,7 @@
         refreshFields();
         rows.lastElementChild.querySelector('[data-workflow-action]').focus();
     });
-    form.querySelector('[data-review-next]').addEventListener('click', confirm);
+    next.addEventListener('click', confirm);
     form.addEventListener('submit', event => {
         if (current === 3) return;
         event.preventDefault();
@@ -114,4 +115,6 @@
     });
 
     refreshFields();
+    show(current, false);
+    next.disabled = false;
 })();

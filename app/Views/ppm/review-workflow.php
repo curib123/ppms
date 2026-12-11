@@ -45,7 +45,7 @@ $renderStep = static function (array $step = []) use ($reviewers): void {
     <nav aria-label="Workflow setup progress">
         <ol class="trace-steps">
             <?php foreach ([1 => 'Choose form', 2 => 'Assign reviewers', 3 => 'Confirm workflow'] as $stepNumber => $label): ?>
-            <li><button type="button" data-review-step="<?= $stepNumber ?>" <?= $stepNumber === $currentStep ? 'aria-current="step"' : '' ?> <?= $stepNumber > $currentStep ? 'disabled' : '' ?>>
+            <li><button type="button" data-review-step="<?= $stepNumber ?>" <?= $stepNumber === $currentStep ? 'aria-current="step"' : '' ?> disabled>
                 <span class="trace-step-number" aria-hidden="true"><?= $stepNumber ?></span><span><?= esc($label) ?></span>
             </button></li>
             <?php endforeach ?>
@@ -87,8 +87,8 @@ $renderStep = static function (array $step = []) use ($reviewers): void {
             </div>
             <template data-workflow-template><?php $renderStep(); ?></template>
             <div class="d-flex flex-wrap gap-2 mt-3">
-                <button type="button" class="btn btn-outline-secondary" data-workflow-add <?= !$reviewers ? 'disabled' : '' ?>>Add review step</button>
-                <button type="button" class="btn btn-primary" data-review-next>Continue to confirmation</button>
+                <button type="button" class="btn btn-outline-secondary" data-workflow-add data-reviewers-available="<?= $reviewers ? '1' : '0' ?>" disabled>Add review step</button>
+                <button type="button" class="btn btn-primary" data-review-next disabled>Continue to confirmation</button>
             </div>
         </section>
         <section class="panel trace-panel" data-review-panel="3" hidden>

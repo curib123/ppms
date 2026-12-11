@@ -5,6 +5,13 @@
     <?php endif ?>
 </div>
 <section class="panel">
-<div class="d-flex align-items-end gap-3 mb-3"><label class="form-label mb-0" for="review-filter">Show<select class="form-select mt-1" id="review-filter"><option value="pending">Awaiting review</option><option value="mine">Assigned to me</option><option value="all">All review-enabled records</option></select></label></div>
+<div class="mb-3">
+    <label class="form-label" for="review-filter">Show reviews</label>
+    <select class="form-select w-auto" id="review-filter">
+        <option value="pending">Awaiting review</option>
+        <option value="mine">Assigned to me</option>
+        <option value="all">All review-enabled records</option>
+    </select>
+</div>
 <div class="table-responsive"><table class="table align-middle" id="reviews-grid"><thead><tr><th>Document</th><th>Production form</th><th>Production date</th><th>Status</th><th>Next reviewer</th><th>Action</th></tr></thead><tbody></tbody></table></div>
 </section>

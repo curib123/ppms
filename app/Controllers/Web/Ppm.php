@@ -126,7 +126,7 @@ final class Ppm extends BaseController
             $creating = $this->request->getGet('create') === '1' || is_string(old('schema_json', null, false));
             return $this->page('configuration', $creating
                 ? ['creating'=>true, 'references'=>$q->references($u)]
-                : ['templates'=>$q->templates($u,true)]);
+                : ['templates'=>$q->templates($u,true), 'currentForms'=>array_column($q->templates($u), null, 'id')]);
         });
     }
     public function editTemplate($id)

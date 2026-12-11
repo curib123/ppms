@@ -36,9 +36,12 @@ $showBuilder = !empty($creating) || isset($editing);
                         <td><?= esc($templateItem['department']) ?></td>
                         <td><?= esc($templateItem['revision']) ?></td>
                         <td><span class="status-badge status-<?= esc($templateItem['status'], 'attr') ?>"><?= esc(ucfirst($templateItem['status'])) ?></span></td>
-                        <td><div class="d-flex gap-2">
+                        <td><div class="d-flex flex-wrap gap-2">
                             <a class="btn btn-sm btn-outline-secondary" href="<?= $templateUrl ?>">Edit</a>
                             <a class="btn btn-sm btn-outline-secondary" href="<?= $templateUrl ?>?duplicate=1">Duplicate</a>
+                            <?php if (isset($currentForms[$templateItem['id']])): ?>
+                                <a class="btn btn-sm btn-outline-secondary" href="<?= site_url('reviews/workflow') ?>?form=<?= (int) $templateItem['id'] ?>">Review workflow</a>
+                            <?php endif ?>
                         </div></td>
                     </tr>
                 <?php endforeach ?>

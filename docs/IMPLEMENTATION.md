@@ -191,7 +191,7 @@ Use the actual published template's IDs, fields and required values, and a fresh
 
 All review POST routes, including approve/reject aliases, require `version`, `position` and `remarks`, plus the applicable action. Read the current record before reviewing it; a stale review returns HTTP 409 without appending history.
 
-Device synchronization is a **permission-scoped invalidation/refetch feed**, not a full offline application:
+Device synchronization is a permission-scoped invalidation and refetch feed:
 
 1. Register a UUID device with `POST sync/devices`. Revocation disables synchronization for that device and removes its cursors. Independent REST tokens remain separate; revoke those tokens or suspend the account when all API access must end.
 2. Call `GET sync/pull` with `device_id`, optional `cursor` and `limit` (default 50, maximum 100). Results contain ordered change identifiers, a next cursor, `has_more`, server time and authorized bootstrap/refetch routes. Fetch record contents through those normal endpoints.
@@ -208,6 +208,16 @@ Account creation, updates and CLI provisioning emit a generic `master-data/*` re
 Browser local draft recovery is implemented separately. No Flutter client, mobile SQLite database or background mobile outbox is provided. Run `php spark ppm:maintenance` periodically to remove expired trace and sync cursors.
 
 Web autosave returns refreshed CSRF metadata on handled errors as well as successful saves. A definite validation rejection releases its old pending payload so corrected input can use a new operation. An unknown network/server outcome retains the exact operation and payload for idempotent reconciliation before newer edits are saved. The authenticated `GET /production/draft-token` endpoint refreshes the editor's current token without changing production data; automatic retries and native Save/Submit use it when needed. Local edits remain recoverable while a request is unresolved.
+
+### Offline production
+
+Open **Production → Offline production** while signed in and choose **Prepare this device**. PPMS downloads the current published worksheets the account can submit and is allowed to use offline. Set an offline passphrase to protect the cached forms and records on that browser. The workspace requires a browser with service workers and Web Crypto, served over HTTPS or localhost.
+
+During an outage, open the PPMS address in the prepared browser, unlock the workspace, and choose an assigned form. **Save on this device** preserves a draft. **Queue for submission** saves it for upload. Refresh assigned forms online at least every seven days to continue entering new work. Offline reference lists reflect the last preparation or refresh, including up to 1,000 usable lots. New lots produced on another device become available after a refresh.
+
+With the workspace open and the originating PPMS account signed in, queued records upload automatically when the connection returns. **Sync now** checks for an available server on demand. The server rechecks account and department permissions, the current form revision, required values, and lot usability before posting. A record stays in the queue until the server confirms it. A record needing correction remains available in the device list. Calculations are finalized by the server.
+
+Use **Download encrypted records** to keep a recovery copy on a separate device. After a server restore, prepare the browser with the same PPMS account, then import the recovery file with its original offline passphrase. The restored PPMS database must retain the account and relevant form definitions. The offline file recovers locally captured production records. The regular PPMS database backup remains necessary for server history and configuration.
 
 The editor saves an uncertain operation's exact payload to local storage before sending it, for automatic and native draft saves. Restoring after reload replays that operation before saving newer local edits. An older idempotent receipt cannot downgrade the server version already loaded on the page. Recovery cannot switch the record while a save is in flight or replay a different record's operation through an already saved editor. A successful native first-save redirect clears its confirmed local copy. Unchanged pending data is stored once; newer edits retain a separate exact pending payload. Local recovery remains subject to browser storage availability. A storage failure keeps a visible warning until a local write or confirmed server save succeeds; native Save falls back to an in-page request so an uncertain response does not navigate away from the only remaining copy.
 

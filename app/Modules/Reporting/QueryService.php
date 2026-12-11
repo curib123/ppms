@@ -176,12 +176,13 @@ final class QueryService
         $progress="(SELECT a.action FROM review_actions a WHERE a.record_id=r.id AND a.record_version=r.version AND a.action IN ('evaluated','checked') ORDER BY a.id DESC LIMIT 1)";
         $currentWorkflow = '(SELECT MAX(w.id) FROM form_review_workflows w WHERE w.form_version_id=v.id
             AND NOT EXISTS (SELECT 1 FROM review_actions a WHERE a.record_id=r.id AND a.record_version=r.version))';
+        $reviewStatus = "CASE WHEN step.workflow_id IS NOT NULL THEN run.status ELSE COALESCE($decision,$progress) END";
         $q = $this->records($user)
             ->join('record_review_workflows run', 'run.record_id=r.id AND run.record_version=r.version', 'left')
             ->join('form_review_steps step', "step.workflow_id=COALESCE(run.workflow_id,$currentWorkflow) AND step.position=COALESCE(run.position,1)", 'left', false)
             ->join('record_review_assignments assignment', 'assignment.record_id=run.record_id AND assignment.record_version=run.record_version AND assignment.position=run.position', 'left')
             ->join('users reviewer', 'reviewer.id=COALESCE(assignment.reviewer_id,step.reviewer_id)', 'left', false)
-            ->select("CASE WHEN step.workflow_id IS NOT NULL THEN run.status ELSE COALESCE($decision,$progress) END AS review_status", false)
+            ->select("$reviewStatus AS review_status", false)
             ->select("CASE WHEN COALESCE(run.status,'pending')='pending' THEN reviewer.username END AS next_reviewer", false)
             ->where('r.status', 'submitted')->where('r.reversed_at', null)
             ->groupStart()->where('v.review_enabled', 1)->orWhere('step.workflow_id IS NOT NULL', null, false)->groupEnd();
@@ -207,7 +208,12 @@ final class QueryService
         $search=mb_substr((string)($params['search']['value']??''),0,100);
         if($search!=='')$q->groupStart()->like('t.title',$search)->orLike('t.document_number',$search)->orLike('r.production_date',$search)->groupEnd();
         $filtered=(clone $q)->countAllResults();
-        $rows=$q->orderBy('r.production_date','DESC')->orderBy('r.id')->limit(min(100,max(1,(int)($params['length']??25))),max(0,(int)($params['start']??0)))->get()->getResultArray();
+        $sortable = ['t.document_number', 't.title', 'r.production_date', "COALESCE(NULLIF(CAST($reviewStatus AS CHAR), 'pending'), 'awaiting review')"];
+        $index = filter_var($params['order'][0]['column'] ?? null, FILTER_VALIDATE_INT);
+        $column = $index === false ? null : ($sortable[$index] ?? null);
+        $direction = ($params['order'][0]['dir'] ?? '') === 'asc' ? 'ASC' : 'DESC';
+        $rows=$q->orderBy($column ?? 'r.production_date', $column ? $direction : 'DESC', false)->orderBy('r.id')
+            ->limit(min(100,max(1,(int)($params['length']??25))),max(0,(int)($params['start']??0)))->get()->getResultArray();
         return ['draw'=>max(0,(int)($params['draw']??0)),'recordsTotal'=>$total,'recordsFiltered'=>$filtered,'data'=>$rows];
     }
 }

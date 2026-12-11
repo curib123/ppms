@@ -49,9 +49,9 @@ final class ReviewRegression extends BaseCommand
                     'columns'=>[['key'=>'qty','label'=>'Quantity','type'=>'decimal','required'=>true],['key'=>'code','label'=>'Lot code','type'=>'text','required'=>true]]],
                 'process'=>['outputs'=>[['material_id'=>$material,'quantity_field'=>'qty','code_field'=>'code','release_policy'=>'pending']]]];
             $template=$configuration->publish($admin,$templateData);
-            $createRecord=function(int $form,string $suffix)use($records,$admin,$prefix){
+            $createRecord=function(int $form,string $suffix,string $date='2026-12-03')use($records,$admin,$prefix){
                 $draft=$records->saveDraft($admin,['id'=>Values::uuid(),'operation_id'=>Values::uuid(),'form_version_id'=>$form,
-                    'production_date'=>'2026-12-03','header'=>['remarks'=>'Original entry'],'rows'=>[['qty'=>'2','code'=>$prefix.'_'.$suffix]]]);
+                    'production_date'=>$date,'header'=>['remarks'=>'Original entry'],'rows'=>[['qty'=>'2','code'=>$prefix.'_'.$suffix]]]);
                 return $records->submit($admin,$draft['id'],['version'=>$draft['version'],'operation_id'=>Values::uuid()]);
             };
             $record=$createRecord($template,'current');$id=$record['id'];$version=(int)$record['version'];
@@ -164,7 +164,27 @@ final class ReviewRegression extends BaseCommand
             $cleared = $workflows->editor($admin, $configuration->publish($admin, $templateData));
             $this->check($cleared['steps'] === [], 'Publishing revived a workflow that had been explicitly removed.');
 
-            CLI::write('Version-bound reviews, correction reopening, legacy history, independent posting and workflow inheritance checks passed.','green');
+            $documents = [$prefix . '_sort_a', $prefix . '_sort_z'];
+            foreach ($documents as $i => $document) {
+                $form = $configuration->publish($admin, array_replace($templateData, ['template_key' => $document, 'document_number' => $document]));
+                $candidate = $createRecord($form, 'sort_' . $i, $i === 0 ? '2026-12-01' : '2026-12-02');
+                if ($i === 0) {
+                    $followup->review($admin, $candidate['id'], [
+                        'version' => $candidate['version'], 'action' => 'checked', 'position' => 'Reviewer', 'remarks' => 'Sorting fixture.',
+                    ]);
+                }
+            }
+            $params = ['status' => 'all', 'search' => ['value' => $prefix . '_sort_'], 'length' => 1];
+            foreach (['asc' => $documents[0], 'desc' => $documents[1]] as $direction => $first) {
+                $sorted = $queries->reviews($admin, $params + ['order' => [['column' => 0, 'dir' => $direction]]]);
+                $this->check($sorted['recordsFiltered'] === 2 && array_column($sorted['data'], 'document_number') === [$first],
+                    'The review queue ignored the requested document sort before paginating.');
+            }
+            $default = $queries->reviews($admin, $params);
+            $this->check(array_column($default['data'], 'document_number') === [$documents[1]], 'The default queue order did not show the newest production date first.');
+            $byStatus = $queries->reviews($admin, $params + ['order' => [['column' => 3, 'dir' => 'desc']]]);
+            $this->check(array_column($byStatus['data'], 'document_number') === [$documents[0]], 'Sorting by status ignored the displayed review label.');
+            CLI::write('Version-bound reviews, correction reopening, legacy history, independent posting, workflow inheritance and queue sorting checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){
             CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;

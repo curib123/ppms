@@ -18,7 +18,7 @@ final class Operations extends BaseController
             $u=auth('session')->user();if(!$u)throw new Forbidden('Authentication required.');
             Access::require($u,'ppm.read');return $work($u,db_connect());
         }catch(Forbidden|Conflict|DomainException|\JsonException $e){
-            if($post)return redirect()->back()->withInput()->with('error',$e->getMessage());
+            if($post && !($e instanceof Forbidden))return redirect()->back()->withInput()->with('error',$e->getMessage());
             return $this->response->setStatusCode($e instanceof Forbidden?403:($e instanceof Conflict?409:422))->setBody(view('ppm/error',['message'=>$e->getMessage()]));
         }catch(Throwable $e){
             log_message('error','Operations failure: {error}',['error'=>$e->getMessage()]);

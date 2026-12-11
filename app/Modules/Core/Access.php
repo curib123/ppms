@@ -12,7 +12,8 @@ final class Access
 {
     public static function require(object $user, string $permission): void
     {
-        if (!self::allowsInScope($user, true, $permission)) {
+        $departmentScoped = !in_array($permission, AuthGroups::PLANT_WIDE_PERMISSIONS, true);
+        if (!self::allowsInScope($user, $departmentScoped, $permission)) {
             throw new Forbidden('Permission denied.');
         }
     }

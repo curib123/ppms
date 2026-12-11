@@ -5,6 +5,7 @@ namespace App\Modules\Synchronization;
 use App\Modules\Core\{Access,Conflict,Forbidden,Transaction,Values};
 use App\Modules\Production\RecordService;
 use App\Modules\Reporting\QueryService;
+use Config\AuthGroups;
 use DomainException;
 
 /** A durable, permission-bound invalidation feed. Clients fetch changed resources
@@ -17,7 +18,7 @@ final class SyncService
 
     public function register(object $user,array $data): array
     {
-        Access::require($user,'ppm.read');$id=Values::uuid((string)($data['id']??''));$name=Values::text($data['name']??null,120);
+        Access::require($user, AuthGroups::SYNCHRONIZATION);$id=Values::uuid((string)($data['id']??''));$name=Values::text($data['name']??null,120);
         return Transaction::run($this->db,function()use($user,$id,$name){
             Transaction::graphLock($this->db);
             $old=$this->db->table('registered_devices')->where('id',$id)->get()->getRowArray();
@@ -30,13 +31,13 @@ final class SyncService
     }
     public function devices(object $user): array
     {
-        Access::require($user,'ppm.read');$q=$this->db->table('registered_devices');
+        Access::require($user, AuthGroups::SYNCHRONIZATION);$q=$this->db->table('registered_devices');
         if(!$user->can('ppm.manage'))$q->where('user_id',$user->id);
         return $q->orderBy('created_at','DESC')->limit(500)->get()->getResultArray();
     }
     public function revoke(object $user,string $id): void
     {
-        Access::require($user,'ppm.read');$id=Values::uuid($id);
+        Access::require($user, AuthGroups::SYNCHRONIZATION);$id=Values::uuid($id);
         Transaction::run($this->db,function()use($user,$id){
             Transaction::graphLock($this->db);
             $device=$this->db->table('registered_devices')->where('id',$id)->get()->getRowArray();
@@ -68,7 +69,7 @@ final class SyncService
     }
     public function pull(object $user,array $params): array
     {
-        Access::require($user,'ppm.read');$device=Values::uuid((string)($params['device_id']??''));$limit=min(100,max(1,(int)($params['limit']??50)));
+        Access::require($user, AuthGroups::SYNCHRONIZATION);$device=Values::uuid((string)($params['device_id']??''));$limit=min(100,max(1,(int)($params['limit']??50)));
         return Transaction::run($this->db,function()use($user,$device,$params,$limit){
             Transaction::graphLock($this->db);$this->device($user,$device);$scope=$this->scope($user);$after=0;
             $token=$params['cursor']??null;
@@ -81,25 +82,28 @@ final class SyncService
             // All audited writers acquire the plant lock, so committed IDs cannot be skipped.
             $events=$this->db->table('audit_logs')->where('id >',$after)->orderBy('id')->limit($limit+1)->get()->getResultArray();
             $hasMore=count($events)>$limit;$changes=[];
+            $canTrace = Access::allowsInScope($user, false, AuthGroups::TRACEABILITY);
             foreach(array_slice($events,0,$limit) as $event){
                 $after=(int)$event['id'];$resource=$this->resource($user,$event);
-                if($resource!==null){
+                if($resource!==null && ($resource[0] !== 'lots' || $canTrace)){
                     $changes[]=['sequence'=>$after,'resource'=>$resource[0],'id'=>$resource[1],'action'=>$resource[2]??$event['action'],'changed_at'=>$event['created_at']];
                 }
-                // Every authorized reader can refetch the plant's lots, even when the source record is
+                // Traceability readers can refetch plant lots even when the source record is
                 // outside that reader's scope. Invalidate lots independently without exposing the source
                 // details. Dispatch, recall and quality events from earlier releases stay in the audit log,
                 // so they still invalidate lots for devices that have not synchronized since.
                 $refreshLots=in_array($event['action'],['record.submit','record.reverse'],true)||in_array(explode('.',$event['action'])[0],['shipment','recall'],true);
                 // A cascading hold also changed lots other than the one the event names.
                 if(!$refreshLots&&str_starts_with($event['action'],'quality.')&&$event['payload']!==null&&!empty(Values::decode($event['payload'])['cascaded']))$refreshLots=true;
-                if($refreshLots)$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
+                if($canTrace && $refreshLots)$changes[]=['sequence'=>$after,'resource'=>'lots','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
                 // Personnel are part of shared reference data. Account payloads,
                 // identities and reasons remain private to account administration.
                 if(in_array($event['action'],['account.create','account.update','account.provision'],true))$changes[]=['sequence'=>$after,'resource'=>'master-data','id'=>'*','action'=>'refresh','changed_at'=>$event['created_at']];
             }
             $this->db->table('registered_devices')->where('id',$device)->update(['last_seen_at'=>gmdate('Y-m-d H:i:s')]);
-            return ['changes'=>$changes,'next_cursor'=>$this->cursor($user,$device,$after,$scope),'has_more'=>$hasMore,'server_time'=>gmdate('c'),'mode'=>'invalidate_and_refetch','bootstrap'=>$token?null:['master_data'=>'/api/v1/master-data','templates'=>'/api/v1/templates','records'=>'/api/v1/records','lots'=>'/api/v1/lots']];
+            $bootstrap = ['master_data'=>'/api/v1/master-data','templates'=>'/api/v1/templates','records'=>'/api/v1/records'];
+            if ($canTrace) $bootstrap['lots'] = '/api/v1/lots';
+            return ['changes'=>$changes,'next_cursor'=>$this->cursor($user,$device,$after,$scope),'has_more'=>$hasMore,'server_time'=>gmdate('c'),'mode'=>'invalidate_and_refetch','bootstrap'=>$token?null:$bootstrap];
         });
     }
     private function resource(object $user,array $event): ?array
@@ -133,11 +137,12 @@ final class SyncService
         // Manual stock operations were retired; their earlier events still point at a lot.
         if($prefix==='stock')return ['lots',$target];
         if(in_array($prefix,['master','location'],true))return ['master-data',$target];
-        if($prefix==='report')return ['reports',$target];
+        if($prefix==='report' && $user->can(AuthGroups::REPORTS))return ['reports',$target];
         return null;
     }
     public function push(object $user,array $data): array
     {
+        Access::require($user, AuthGroups::SYNCHRONIZATION);
         Access::require($user,'ppm.submit');$device=Values::uuid((string)($data['device_id']??''));
         $this->device($user,$device);
         $batch=$data['operations']??null;
@@ -162,12 +167,12 @@ final class SyncService
     }
     public function conflicts(object $user): array
     {
-        Access::require($user,'ppm.read');$q=$this->db->table('sync_conflicts');if(!$user->can('ppm.manage'))$q->where('user_id',$user->id);
+        Access::require($user, AuthGroups::SYNCHRONIZATION);$q=$this->db->table('sync_conflicts');if(!$user->can('ppm.manage'))$q->where('user_id',$user->id);
         return $q->orderBy('id','DESC')->limit(200)->get()->getResultArray();
     }
     public function resolve(object $user,int $id,array $data): void
     {
-        Access::require($user,'ppm.read');$reason=Values::text($data['resolution']??null,1000);
+        Access::require($user, AuthGroups::SYNCHRONIZATION);$reason=Values::text($data['resolution']??null,1000);
         Transaction::run($this->db,function()use($user,$id,$reason){
             Transaction::graphLock($this->db);$row=$this->db->table('sync_conflicts')->where('id',$id)->get()->getRowArray();
             if(!$row||((int)$row['user_id']!==(int)$user->id&&!$user->can('ppm.manage')))throw new Forbidden('Conflict access denied.');

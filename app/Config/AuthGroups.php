@@ -11,7 +11,10 @@ class AuthGroups extends ShieldAuthGroups
     public const ADMIN_ROLE = 'admin';
     public const ALL_DEPARTMENTS = 'ppm.departments.all';
     public const MANAGE_REVIEW_WORKFLOWS = 'ppm.review.configure';
-    public const PLANT_WIDE_PERMISSIONS = ['ppm.configure', 'ppm.audit'];
+    public const TRACEABILITY = 'ppm.traceability';
+    public const REPORTS = 'ppm.reports';
+    public const SYNCHRONIZATION = 'ppm.sync';
+    public const PLANT_WIDE_PERMISSIONS = ['ppm.configure', 'ppm.audit', self::TRACEABILITY];
 
     public string $defaultGroup = 'personnel';
 
@@ -20,7 +23,10 @@ class AuthGroups extends ShieldAuthGroups
     public array $matrix = [];
 
     public array $permissions = [
-        'ppm.read' => 'Sign in and read production records and lots',
+        'ppm.read' => 'Sign in and read production records',
+        self::TRACEABILITY => 'View plant-wide traceability and lot details',
+        self::REPORTS => 'View and export reports',
+        self::SYNCHRONIZATION => 'Use device synchronization',
         'ppm.submit' => 'Submit production records',
         'ppm.configure' => 'Configure plant-wide master data and templates',
         'ppm.review' => 'Record optional review actions',

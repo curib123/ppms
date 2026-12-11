@@ -3,6 +3,7 @@ namespace App\Controllers\Web;
 use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Values,Conflict,Forbidden};
 use App\Modules\Reporting\{SummaryReportService,NativeExport,QueryService};
+use Config\AuthGroups;
 use DomainException;
 use Throwable;
 
@@ -11,8 +12,8 @@ final class Reporting extends BaseController
     private function run(callable $work,bool $post=false)
     {
         helper(['url','form']);$this->response->setHeader('Cache-Control','no-store');
-        try{$u=auth('session')->user();if(!$u)throw new Forbidden('Login required.');Access::require($u,'ppm.read');return $work($u,db_connect());}
-        catch(Forbidden|Conflict|DomainException|\JsonException $e){if($post)return redirect()->back()->withInput()->with('error',$e->getMessage());return $this->response->setStatusCode($e instanceof Forbidden?403:422)->setBody(view('ppm/error',['message'=>$e->getMessage()]));}
+        try{$u=auth('session')->user();if(!$u)throw new Forbidden('Login required.');Access::require($u,'ppm.read');Access::require($u, AuthGroups::REPORTS);return $work($u,db_connect());}
+        catch(Forbidden|Conflict|DomainException|\JsonException $e){if($post && !($e instanceof Forbidden))return redirect()->back()->withInput()->with('error',$e->getMessage());return $this->response->setStatusCode($e instanceof Forbidden?403:422)->setBody(view('ppm/error',['message'=>$e->getMessage()]));}
         catch(Throwable $e){log_message('error','Report failure: {error}',['error'=>$e->getMessage()]);return $this->response->setStatusCode(500)->setBody(view('ppm/error',['message'=>'Report could not be generated.']));}
     }
     private function params():array{return [(string)($this->request->getGet('key')??'egg'),(string)($this->request->getGet('month')??(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m'))];}

@@ -4,6 +4,7 @@ namespace App\Modules\Reporting;
 use App\Modules\Core\{Access,Values};
 use App\Modules\Inventory\LotState;
 use App\Modules\Production\ReviewWorkflowService;
+use Config\AuthGroups;
 use DomainException;
 
 final class QueryService
@@ -48,6 +49,7 @@ final class QueryService
     /** One lot with its balances, source record and availability, for any authorized reader. */
     public function lot(object $user,string $id): array
     {
+        Access::require($user, AuthGroups::TRACEABILITY);
         $lot=$this->lots($user)->select('l.retired_at,m.code AS material_code')->where('l.id',Values::uuid($id))->get()->getRowArray()??throw new DomainException('Unknown lot.');
         $lot['availability']=LotState::availability($lot);
         $lot['produced']=$this->db->table('production_event_outputs')->selectSum('quantity','quantity')->where('lot_id',$lot['id'])->get()->getRowArray()['quantity']??null;
@@ -57,6 +59,7 @@ final class QueryService
     }
     public function grid(object $user,string $kind,array $p): array
     {
+        if ($kind === 'lots') Access::require($user, AuthGroups::TRACEABILITY);
         $q=match($kind){'records'=>$this->records($user),'lots'=>$this->lots($user),default=>throw new DomainException('Unknown grid.')};
         $columns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','t.document_number','b.quantity','l.quality_status','l.expires_on'];
         $textColumns=$kind==='records'?['t.document_number','t.title','r.production_date','r.status','r.id']:['l.code','m.name','l.supplier_code','t.document_number'];
@@ -95,14 +98,19 @@ final class QueryService
         $records=$this->records($user);
         $submitted=(clone $records)->where('r.status','submitted')->where('r.reversed_at',null)->countAllResults();
         $drafts=(clone $records)->where('r.status','draft')->countAllResults();
-        $lots=$this->lots($user)->where('l.retired_at',null);$lotCount=(clone $lots)->countAllResults();
-        return ['submitted'=>$submitted,'drafts'=>$drafts,'lots'=>$lotCount];
+        $metrics = ['submitted' => $submitted, 'drafts' => $drafts];
+        if (Access::allowsInScope($user, false, AuthGroups::TRACEABILITY)) {
+            $metrics['lots'] = $this->lots($user)->where('l.retired_at', null)->countAllResults();
+        }
+        return $metrics;
     }
     public function reports(object $user,string $from,string $to): array
     {
+        Access::require($user, AuthGroups::REPORTS);
         $from=Values::date($from);$to=Values::date($to);
         if($from>$to)throw new DomainException('Invalid date range.');
         $q=$this->records($user);
+        $this->scope($q, $user, 't.department_id', AuthGroups::REPORTS);
         $q->where(['r.status'=>'submitted','r.reversed_at'=>null,'r.production_date >='=>$from,'r.production_date <='=>$to]);
         return $q->orderBy('r.production_date')->orderBy('r.id')->limit(10001)->get()->getResultArray();
     }
@@ -128,6 +136,7 @@ final class QueryService
         Access::require($user,'ppm.read');
         $page=max(1,min(100000,(int)($params['page']??1)));$search=mb_substr((string)($params['q']??''),0,100);$id=$params['id']??null;
         if($type==='lots'){
+            if (!Access::allowsInScope($user, true, 'ppm.submit')) Access::require($user, AuthGroups::TRACEABILITY);
             $q=$this->lots($user);$idColumn='l.id';$searchCols=['l.code','l.supplier_code','m.name'];
             if(!empty($params['material_id']))$q->where('l.material_id',(int)$params['material_id']);
             // Usable means not on hold, not rejected, not retired, in stock and unexpired.

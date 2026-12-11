@@ -2,7 +2,8 @@
 declare(strict_types=1);
 namespace App\Modules\Reporting;
 
-use App\Modules\Core\{Access,Transaction,Values};
+use App\Modules\Core\{Access,Forbidden,Transaction,Values};
+use Config\AuthGroups;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -20,7 +21,10 @@ final class OperationalReportService
 
     public function available(object $user):array
     {
-        Access::require($user,'ppm.read');$modes=self::MODES;
+        Access::require($user,'ppm.read');
+        Access::require($user, AuthGroups::REPORTS);
+        $modes=self::MODES;
+        if (!Access::allowsInScope($user, false, 'ppm.read', AuthGroups::REPORTS)) unset($modes['inventory']);
         if(!$user->can('ppm.review'))unset($modes['reviews']);
         return $modes;
     }
@@ -38,9 +42,9 @@ final class OperationalReportService
 
     public function generate(object $user,string $mode,string $from,string $to):array
     {
-        Access::require($user,'ppm.read');
+        $modes = $this->available($user);
         if(!isset(self::MODES[$mode]))throw new DomainException('Choose a supported operational report.');
-        if($mode==='reviews')Access::require($user,'ppm.review');
+        if(!isset($modes[$mode]))throw new Forbidden('Permission denied for this report.');
         $range=self::dateRange($from,$to);
         return Transaction::run($this->db,function()use($user,$mode,$range){
             Transaction::graphLock($this->db);
@@ -62,7 +66,7 @@ final class OperationalReportService
     }
     private function scope($query,object $user,string $permission='ppm.read'):void
     {
-        if(!Access::allDepartments($user)||!Access::allDepartments($user,$permission))$query->whereIn('t.department_id',$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
+        if(!Access::allowsInScope($user, false, 'ppm.read', AuthGroups::REPORTS, $permission))$query->whereIn('t.department_id',$this->db->table('department_members')->select('department_id')->where('user_id',$user->id));
     }
     private static function localTime(string $timestamp):string
     {

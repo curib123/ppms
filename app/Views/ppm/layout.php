@@ -1,19 +1,24 @@
 <?php
+use App\Modules\Core\Access;
+use Config\AuthGroups;
+
 $navigation = [
     ['path'=>'', 'label'=>'Dashboard', 'icon'=>'dashboard', 'pages'=>['dashboard']],
     ['path'=>'production', 'label'=>'Production', 'icon'=>'production', 'pages'=>['production','record']],
-    ['path'=>'traceability', 'label'=>'Traceability', 'icon'=>'trace', 'pages'=>['traceability']],
-    ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly','operational_reports']],
 ];
+if (Access::allowsInScope($user, false, AuthGroups::TRACEABILITY)) {
+    $navigation[] = ['path'=>'traceability', 'label'=>'Traceability', 'icon'=>'trace', 'pages'=>['traceability']];
+}
+if ($user->can(AuthGroups::REPORTS)) $navigation[] = ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly','operational_reports']];
 $oversight = [];
 if ($user->can('ppm.review')) $oversight[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews','review-workflow']];
-elseif ($user->can(\Config\AuthGroups::MANAGE_REVIEW_WORKFLOWS)) $oversight[] = ['path'=>'reviews/workflow','label'=>'Document review workflow','icon'=>'check','pages'=>['review-workflow']];
-if ($user->can('ppm.read')) $oversight[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
+elseif ($user->can(AuthGroups::MANAGE_REVIEW_WORKFLOWS)) $oversight[] = ['path'=>'reviews/workflow','label'=>'Document review workflow','icon'=>'check','pages'=>['review-workflow']];
+if ($user->can(AuthGroups::SYNCHRONIZATION)) $oversight[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
 if ($user->can('ppm.audit')) $oversight[] = ['path'=>'audit','label'=>'Audit history','icon'=>'audit','pages'=>['audit']];
 $administration = [];
 if ($user->can('ppm.configure')) $administration[] = ['path'=>'configuration','label'=>'Forms & configuration','icon'=>'forms','pages'=>['configuration']];
 if ($user->can('ppm.manage') || $user->can('ppm.configure')) $administration[] = ['path'=>'administration','label'=>'People & master data','icon'=>'people','pages'=>['administration']];
-if ($user->can('ppm.manage') && $user->inGroup(\Config\AuthGroups::ADMIN_ROLE)) {
+if ($user->can('ppm.manage') && $user->inGroup(AuthGroups::ADMIN_ROLE)) {
     $administration[] = ['path' => 'administration/roles', 'label' => 'Roles & permissions', 'icon' => 'check', 'pages' => ['roles']];
 }
 $currentLabel = ucfirst($page);

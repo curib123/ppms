@@ -2,6 +2,7 @@
 use App\Modules\Core\{Access, Values};
 use App\Modules\Forms\{PaperLayout, Schema, SheetLayout};
 use App\Modules\Production\ReviewWorkflowService;
+use Config\AuthGroups;
 
 $schema = $template['schema'];
 $sheet = SheetLayout::forSchema($schema);
@@ -43,10 +44,11 @@ $actionError = static function (string $dialog) use ($recoveredDialog): void {
     <?php endif;
 };
 
+$canTrace = Access::allowsInScope($user, false, AuthGroups::TRACEABILITY);
 $inputMappings = array_column($template['process']['inputs'] ?? [], null, 'lot_field');
-$renderField = static function (array $field, string $name, mixed $value, bool $multiline = false) use ($readonly, $lots, $references, $inputMappings): string {
+$renderField = static function (array $field, string $name, mixed $value, bool $multiline = false) use ($readonly, $lots, $references, $inputMappings, $canTrace): string {
     $lookupMapping = $inputMappings[$field['key']] ?? null;
-    return view('ppm/field', compact('field', 'name', 'value', 'readonly', 'lots', 'references', 'lookupMapping', 'multiline'));
+    return view('ppm/field', compact('field', 'name', 'value', 'readonly', 'lots', 'references', 'lookupMapping', 'multiline', 'canTrace'));
 };
 $renderCells = static function (array $fields, string $prefix, int|string $rowIndex, array $row) use ($renderField): void {
     foreach ($fields as $field): ?>
@@ -363,7 +365,7 @@ $globalRow = 0;
     <div class="table-responsive mb-3"><table class="table align-middle"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Produced</th><th>Remaining</th><th>Availability</th></tr></thead><tbody>
     <?php foreach ($outputs as $o): ?><tr>
         <td><?= esc($o['row_index']) ?></td>
-        <td><a href="<?= site_url('traceability').'?root='.rawurlencode($o['id']) ?>"><?= esc($o['code']) ?></a></td>
+        <td><?php if ($canTrace): ?><a href="<?= site_url('traceability').'?root='.rawurlencode($o['id']) ?>"><?= esc($o['code']) ?></a><?php else: ?><?= esc($o['code']) ?><?php endif ?></td>
         <td><?= esc($o['material']) ?></td>
         <td><?= esc($plain($o['quantity']).' '.$o['unit']) ?></td>
         <td><?= esc($plain($o['remaining']).' '.$o['unit']) ?></td>
@@ -376,7 +378,7 @@ $globalRow = 0;
     <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Row</th><th>Lot</th><th>Material</th><th>Used</th><th>Remaining on lot</th></tr></thead><tbody>
     <?php foreach ($consumed as $c): ?><tr>
         <td><?= esc($c['row_index']) ?></td>
-        <td><a href="<?= site_url('traceability').'?root='.rawurlencode($c['id']) ?>"><?= esc($c['code']) ?></a></td>
+        <td><?php if ($canTrace): ?><a href="<?= site_url('traceability').'?root='.rawurlencode($c['id']) ?>"><?= esc($c['code']) ?></a><?php else: ?><?= esc($c['code']) ?><?php endif ?></td>
         <td><?= esc($c['material']) ?></td>
         <td><?= esc($plain($c['quantity']).' '.$c['unit']) ?></td>
         <td><?= esc($plain($c['remaining']).' '.$c['unit']) ?></td>

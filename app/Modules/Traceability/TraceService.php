@@ -4,6 +4,7 @@ namespace App\Modules\Traceability;
 
 use App\Modules\Core\{Access,Values,Transaction,Conflict};
 use App\Modules\Inventory\{InventoryService,LotState};
+use Config\AuthGroups;
 use DomainException;
 use SplQueue;
 
@@ -22,7 +23,7 @@ final class TraceService
     }
     public function search(object $user,string $code): array
     {
-        Access::require($user,'ppm.read');$code=Values::text($code,160);
+        Access::require($user, AuthGroups::TRACEABILITY);$code=Values::text($code,160);
         $rows=$this->db->table('material_lots l')->distinct()->select('l.id,l.code,l.supplier_code,m.name AS material,l.quality_status')
             ->join('materials m','m.id=l.material_id')->join('lot_codes c','c.lot_id=l.id','left')
             ->where('l.plant_id',1)->groupStart()->where('l.id',$code)->orWhere('l.code',$code)->orWhere('l.supplier_code',$code)->orWhere('c.code',$code)->groupEnd()->limit(100)->get()->getResultArray();
@@ -33,7 +34,7 @@ final class TraceService
 
     public function page(object $user,string $root,string $direction,int $limit=100,?string $cursor=null): array
     {
-        Access::require($user,'ppm.read');$root=Values::uuid($root);
+        Access::require($user, AuthGroups::TRACEABILITY);$root=Values::uuid($root);
         if(!in_array($direction,['forward','backward'],true)||$limit<1||$limit>500)throw new DomainException('Invalid direction or page size (1–500).');
         return Transaction::run($this->db,function()use($user,$root,$direction,$limit,$cursor){
             // Serialize each bounded page against all graph/lot mutations.

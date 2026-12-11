@@ -171,7 +171,7 @@ final class RoleService
             }
         }
         if ($scope === 'assigned' && array_intersect(AuthGroups::PLANT_WIDE_PERMISSIONS, $permissions)) {
-            throw new DomainException('Plant-wide configuration and audit permissions require access to all departments.');
+            throw new DomainException('Plant-wide permissions require access to all departments.');
         }
 
         return [

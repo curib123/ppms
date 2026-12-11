@@ -16,7 +16,7 @@ if($referenceType&&$val!==''){
 <?php if($readonly): ?>
 <span class="record-value"><?php
 if($type==='boolean'&&$val!=='')echo $val?'Yes':'No';
-elseif($type==='lot_reference'&&$val!==''){ ?><a href="<?= site_url('traceability').'?root='.rawurlencode((string)$val) ?>"><?= esc($referenceLabel) ?></a><?php }
+elseif($type==='lot_reference'&&$val!==''&&$canTrace){ ?><a href="<?= site_url('traceability').'?root='.rawurlencode((string)$val) ?>"><?= esc($referenceLabel) ?></a><?php }
 else echo esc($referenceType?$referenceLabel:(string)$val);
 ?></span>
 <?php elseif($referenceType): ?>

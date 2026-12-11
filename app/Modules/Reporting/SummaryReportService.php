@@ -4,6 +4,7 @@ namespace App\Modules\Reporting;
 use App\Modules\Core\{Access,Values,Transaction,Forbidden,Conflict};
 use App\Modules\Production\RecordService;
 use App\Modules\Forms\Schema;
+use Config\AuthGroups;
 use DomainException;
 
 /** PR-003 column names follow the supplied workbooks. Calculation mappings are
@@ -72,7 +73,7 @@ final class SummaryReportService
     }
     public function monthly(object $user,string $key,string $month): array
     {
-        Access::require($user,'ppm.read');
+        Access::require($user, AuthGroups::REPORTS);
         $catalog=self::CATALOG[$key]??throw new DomainException('Unknown report.');
         $from=Values::date($month.'-01');$to=(new \DateTimeImmutable($from))->format('Y-m-t');
         $published=$this->latest($key);$mapping=$published['mapping']??[];
@@ -80,7 +81,10 @@ final class SummaryReportService
         // Prevent partial department access from looking like complete plant totals.
         $ids=[];$templateService=new RecordService($this->db);
         foreach($mapping as $rules)foreach($rules as $rule)$ids[$rule['form_version_id']]=true;
-        foreach(array_keys($ids) as $id)$templateService->template($user,(int)$id);
+        foreach (array_keys($ids) as $id) {
+            $template = $templateService->template($user, (int) $id);
+            Access::department($this->db, $user, (int) $template['department_id'], AuthGroups::REPORTS);
+        }
         return Transaction::run($this->db,function()use($catalog,$key,$month,$from,$to,$published,$mapping,$ids){
             Transaction::graphLock($this->db);
             $records=$ids?$this->db->table('form_records')->select('id,form_version_id,production_date,header_json,summary_json')->whereIn('form_version_id',array_keys($ids))->where(['status'=>'submitted','reversed_at'=>null,'production_date >='=>$from,'production_date <='=>$to])->orderBy('production_date')->orderBy('id')->limit(20001)->get()->getResultArray():[];

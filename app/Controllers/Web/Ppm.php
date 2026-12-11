@@ -130,7 +130,13 @@ final class Ppm extends BaseController
         (new CorrectionService($db))->reverse($u,$id,$this->request->getPost());
         return redirect()->to(site_url('production/record/'.$id))->with('success','Record reversed. Original genealogy and audit history retained.');
     },false,true);}
-    public function traceability(){return $this->run(fn($u,$db)=>$this->page('traceability',['root'=>(string)$this->request->getGet('root')]));}
+    public function traceability()
+    {
+        return $this->run(function ($user) {
+            Access::require($user, AuthGroups::TRACEABILITY);
+            return $this->page('traceability', ['root' => (string) $this->request->getGet('root')]);
+        });
+    }
     public function traceSearch(){return $this->run(fn($u,$db)=>$this->response->setJSON((new TraceService($db))->search($u,(string)$this->request->getGet('code'))),true);}
     public function tracePage($id,$direction){return $this->run(fn($u,$db)=>$this->response->setJSON((new TraceService($db))->page($u,$id,$direction,(int)($this->request->getGet('limit')??100),$this->request->getGet('cursor'))),true);}
     public function grid($kind){return $this->run(fn($u,$db)=>$this->response->setJSON((new QueryService($db))->grid($u,$kind,$this->request->getGet())),true);}

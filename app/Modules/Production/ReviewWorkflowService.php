@@ -97,7 +97,17 @@ final class ReviewWorkflowService
         $previous = $this->db->table('form_versions')->select('id')
             ->where(['template_id' => $templateId, 'status' => 'published'])
             ->where('id !=', $formVersion)->orderBy('revision', 'DESC')->get(1)->getRowArray();
-        $steps = $this->steps($this->latestId((int) ($previous['id'] ?? 0)));
+        if ($previous) {
+            $workflowId = $this->latestId((int) $previous['id']);
+        } else {
+            // A workflow version identifies a formerly published revision, even if its steps were cleared.
+            $archived = $this->db->table('form_versions v')->select('w.id')
+                ->join('form_review_workflows w', 'w.form_version_id=v.id')
+                ->where(['v.template_id' => $templateId, 'v.status' => 'archived'])
+                ->orderBy('v.revision', 'DESC')->orderBy('w.id', 'DESC')->get(1)->getRowArray();
+            $workflowId = (int) ($archived['id'] ?? 0);
+        }
+        $steps = $this->steps($workflowId);
         if ($steps) {
             $this->write($formVersion, $actor, $steps);
         }

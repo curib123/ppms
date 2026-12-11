@@ -121,6 +121,8 @@ Amendment history is the complete difference between the original record and its
 
 Optional review actions also require the viewed record's current `version`. The server rejects stale reviews and stores `record_version` with each action. The pending queue follows the latest reviewed/approved/correction-requested decision on that version; notes and intermediate evaluations/checks do not clear a correction request. An amendment returns the record to the pending queue. Historical reviews without a recorded version remain visible as history but do not approve current content. Existing API review clients must send `version`.
 
+A new publication inherits the review workflow from the current published revision. If every published revision has been archived, it uses the most recent archived revision with a saved workflow. A workflow whose steps were explicitly removed stays empty.
+
 ## Traceability and lots
 
 **Traceability** guides users through finding a lot, choosing sources or outputs, and reviewing the trace. Search by exact lot code, supplier code or ID, or open **Browse lots** to search and filter the lot grid. The grid shows the source record, remaining quantity and availability. Choose **Trace** on a row to select the direction. Links from production records and reports open a source trace for the selected lot.

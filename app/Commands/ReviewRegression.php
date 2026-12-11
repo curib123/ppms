@@ -4,7 +4,7 @@ namespace App\Commands;
 
 use App\Modules\Core\{Conflict,Forbidden,Values};
 use App\Modules\Forms\ConfigurationService;
-use App\Modules\Production\{CorrectionService,FollowupService,RecordService};
+use App\Modules\Production\{CorrectionService,FollowupService,RecordService,ReviewWorkflowService};
 use App\Modules\Reporting\QueryService;
 use CodeIgniter\CLI\{BaseCommand,CLI};
 use CodeIgniter\Shield\Entities\User;
@@ -144,7 +144,27 @@ final class ReviewRegression extends BaseCommand
             $records->submit($admin, $updated['id'], ['version' => $updated['version'], 'operation_id' => Values::uuid()]);
             $saved = $records->get($admin, $updated['id']);
             $this->check($saved['status']==='submitted' && (int)$saved['form_version_id']===$template,'A saved draft lost its original revision after archival.');
-            CLI::write('Version-bound reviews, correction reopening, note/check semantics, stale-post rejection, legacy history and independent posting checks passed.','green');
+
+            $workflows = new ReviewWorkflowService($db);
+            $steps = [['action' => 'reviewed', 'reviewer_id' => (int) $qa->id]];
+            $workflow = $workflows->save($admin, $latest, 0, $steps);
+            $historicalRecord = $createRecord($latest, 'archived_workflow');
+            $configuration->archive($admin, $latest, 'Archive the last published revision.');
+            $archivedDraft = $configuration->saveDraft($admin, $templateData);
+            $configuration->archive($admin, $archivedDraft, 'Archive an unpublished draft.');
+            $replacement = $configuration->publish($admin, $templateData);
+            $replacementRecord = $createRecord($replacement, 'replacement_workflow');
+            $inherited = $workflows->state($qa, $records->get($qa, $replacementRecord['id']));
+            $this->check($inherited && $inherited['can_act'] && $inherited['id'] !== $workflow,
+                'Publishing a replacement after archiving the last published revision lost its reviewer.');
+            $this->check($workflows->state($qa, $records->get($qa, $historicalRecord['id']))['id'] === $workflow,
+                'Publishing a replacement changed an earlier record workflow.');
+            $workflows->save($admin, $replacement, $inherited['id'], []);
+            $configuration->archive($admin, $replacement, 'Archive a revision with its assigned workflow removed.');
+            $cleared = $workflows->editor($admin, $configuration->publish($admin, $templateData));
+            $this->check($cleared['steps'] === [], 'Publishing revived a workflow that had been explicitly removed.');
+
+            CLI::write('Version-bound reviews, correction reopening, legacy history, independent posting and workflow inheritance checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){
             CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;

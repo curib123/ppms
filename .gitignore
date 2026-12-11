@@ -5,6 +5,7 @@
 /composer.phar
 /.phpunit.cache/
 /app/Config/*
+!/app/Config/Database.php
 !/app/Config/Routes.php
 !/app/Config/Filters.php
 !/app/Config/Auth.php

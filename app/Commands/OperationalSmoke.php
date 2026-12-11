@@ -27,6 +27,8 @@ final class OperationalSmoke extends BaseCommand
             CLI::error('A disposable ppms_test* database and PPMS_INTEGRATION_TEST=1 are required.');return EXIT_ERROR;
         }
         try{
+            $clock=$db->query('SELECT @@session.time_zone AS zone, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) AS offset_seconds')->getRowArray();
+            $this->check($clock['zone']==='+00:00' && (int)$clock['offset_seconds']===0,'The database connection did not use UTC.');
             $prefix='report_'.bin2hex(random_bytes(4));$provider=auth()->getProvider();
             $provider->save(new User(['username'=>$prefix,'email'=>$prefix.'@example.test','password'=>'PPMS-Report-Smoke-only-2026!','active'=>1]));
             $admin=$provider->findById($provider->getInsertID());$admin->addGroup('admin');
@@ -68,6 +70,9 @@ final class OperationalSmoke extends BaseCommand
             $event=$db->table('production_events')->where('record_id',$production['id'])->get()->getRowArray();
             $db->table('stock_ledger')->where('event_id',$event['id'])->update(['created_at'=>'2026-12-02 01:00:00']);
             (new FollowupService($db))->review($admin,$production['id'],['version'=>$production['version'],'action'=>'reviewed','position'=>'Report acceptance reviewer','remarks'=>'Review activity date boundary verified.']);
+            $reviewTime=$db->table('review_actions')->select('TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP()) AS age',false)
+                ->where('record_id',$production['id'])->get()->getRowArray();
+            $this->check(abs((int)$reviewTime['age'])<10,'A new review timestamp did not match UTC.');
             $db->table('review_actions')->where('record_id',$production['id'])->update(['created_at'=>'2026-12-01 16:00:00']);
 
             $service=new OperationalReportService($db);$range=OperationalReportService::dateRange('2026-12-02','2026-12-02');

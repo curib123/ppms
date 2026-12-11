@@ -6,7 +6,8 @@ $navigation = [
     ['path'=>'reports', 'label'=>'Reports', 'icon'=>'reports', 'pages'=>['reports','monthly','operational_reports']],
 ];
 $oversight = [];
-if ($user->can('ppm.review')) $oversight[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews']];
+if ($user->can('ppm.review')) $oversight[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews','review-workflow']];
+elseif ($user->can('ppm.configure')) $oversight[] = ['path'=>'reviews/workflow','label'=>'Document review workflow','icon'=>'check','pages'=>['review-workflow']];
 if ($user->can('ppm.read')) $oversight[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
 if ($user->can('ppm.audit')) $oversight[] = ['path'=>'audit','label'=>'Audit history','icon'=>'audit','pages'=>['audit']];
 $administration = [];
@@ -28,7 +29,7 @@ $username = (string)($user->username ?? 'Personnel');
 <link rel="stylesheet" href="<?= base_url('assets/vendor/dataTables.bootstrap5.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/vendor/tom-select.bootstrap5.min.css') ?>">
 <link rel="stylesheet" href="<?= base_url('assets/ppm.css') ?>">
-<?php if ($page === 'traceability'): ?>
+<?php if (in_array($page, ['traceability', 'review-workflow'], true)): ?>
 <link rel="stylesheet" href="<?= base_url('assets/traceability.css') ?>">
 <?php endif ?>
 <?php if ($page === 'configuration'): ?>

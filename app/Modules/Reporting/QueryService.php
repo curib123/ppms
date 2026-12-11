@@ -171,9 +171,24 @@ final class QueryService
         // review. Notes and intermediate checks do not clear a correction request.
         $decision="(SELECT a.action FROM review_actions a WHERE a.record_id=r.id AND a.record_version=r.version AND a.action IN ('reviewed','approved','correction_requested') ORDER BY a.id DESC LIMIT 1)";
         $progress="(SELECT a.action FROM review_actions a WHERE a.record_id=r.id AND a.record_version=r.version AND a.action IN ('evaluated','checked') ORDER BY a.id DESC LIMIT 1)";
-        $q=$this->records($user)->select("COALESCE($decision,$progress) AS review_status",false)->where('r.status','submitted')->where('r.reversed_at',null)->where('v.review_enabled',1);
+        $currentWorkflow = '(SELECT MAX(w.id) FROM form_review_workflows w WHERE w.form_version_id=v.id
+            AND NOT EXISTS (SELECT 1 FROM review_actions a WHERE a.record_id=r.id AND a.record_version=r.version))';
+        $q = $this->records($user)
+            ->join('record_review_workflows run', 'run.record_id=r.id AND run.record_version=r.version', 'left')
+            ->join('form_review_steps step', "step.workflow_id=COALESCE(run.workflow_id,$currentWorkflow) AND step.position=COALESCE(run.position,1)", 'left', false)
+            ->join('users reviewer', 'reviewer.id=step.reviewer_id', 'left')
+            ->select("CASE WHEN step.workflow_id IS NOT NULL THEN run.status ELSE COALESCE($decision,$progress) END AS review_status", false)
+            ->select("CASE WHEN COALESCE(run.status,'pending')='pending' THEN reviewer.username END AS next_reviewer", false)
+            ->where('r.status', 'submitted')->where('r.reversed_at', null)
+            ->groupStart()->where('v.review_enabled', 1)->orWhere('step.workflow_id IS NOT NULL', null, false)->groupEnd();
         $total=(clone $q)->countAllResults();
-        if(($params['status']??'pending')==='pending')$q->where("COALESCE($decision,'') NOT IN ('reviewed','approved')",null,false);
+        $status = $params['status'] ?? 'pending';
+        if ($status === 'pending') {
+            $q->where("CASE WHEN step.workflow_id IS NOT NULL THEN COALESCE(run.status,'pending') <> 'completed'
+                ELSE COALESCE($decision,'') NOT IN ('reviewed','approved') END", null, false);
+        } elseif ($status === 'mine') {
+            $q->where('step.reviewer_id', (int) $user->id)->where("COALESCE(run.status,'pending')='pending'", null, false);
+        }
         $search=mb_substr((string)($params['search']['value']??''),0,100);
         if($search!=='')$q->groupStart()->like('t.title',$search)->orLike('t.document_number',$search)->orLike('r.production_date',$search)->groupEnd();
         $filtered=(clone $q)->countAllResults();

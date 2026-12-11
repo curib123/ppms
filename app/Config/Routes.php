@@ -40,6 +40,8 @@ $routes->group('', ['filter'=>'ppm-session'], static function($routes){
     $routes->get('audit/grid','Web\Operations::auditGrid');
     $routes->get('reviews','Web\Operations::reviews');
     $routes->get('reviews/grid','Web\Operations::reviewsGrid');
+    $routes->get('reviews/workflow','Web\Operations::reviewWorkflow');
+    $routes->post('reviews/workflow/(:num)','Web\Operations::saveReviewWorkflow/$1');
     $routes->get('synchronization','Web\Operations::synchronization');
     $routes->post('synchronization/devices/(:segment)/revoke','Web\Operations::revokeDevice/$1');
     $routes->post('synchronization/conflicts/(:num)/resolve','Web\Operations::resolveConflict/$1');

@@ -4,7 +4,7 @@ namespace App\Controllers\Web;
 use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Values,Forbidden,Conflict};
 use App\Modules\Forms\{ConfigurationService,PaperLayout};
-use App\Modules\Production\{RecordService,FollowupService,CorrectionService};
+use App\Modules\Production\{RecordService,FollowupService,CorrectionService,ReviewWorkflowService};
 use App\Modules\Inventory\LotState;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Traceability\TraceService;
@@ -72,7 +72,8 @@ final class Ppm extends BaseController
         $consumed=$db->table('production_events e')->select('e.row_index,l.id,l.code,m.name AS material,i.quantity,m.unit,b.quantity AS remaining')
             ->join('production_event_inputs i','i.event_id=e.id')->join('material_lots l','l.id=i.lot_id')->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id','left')->where('e.record_id',$r['id'])->orderBy('e.row_index')->get()->getResultArray();
         $amendments=$db->table('record_amendments')->where('record_id',$r['id'])->orderBy('created_at')->get()->getResultArray();
-        return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'outputs'=>$outputs,'consumed'=>$consumed,'amendments'=>$amendments]);
+        $workflow = (new ReviewWorkflowService($db))->state($u, $r);
+        return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'reviewWorkflow'=>$workflow,'outputs'=>$outputs,'consumed'=>$consumed,'amendments'=>$amendments]);
     }
     public function save()
     {
@@ -92,7 +93,15 @@ final class Ppm extends BaseController
             return redirect()->to(site_url('production/record/'.$id))->with('success','Submitted. Production data is official.');
         },false,true);
     }
-    public function review($id){return $this->run(function($u,$db)use($id){(new FollowupService($db))->review($u,$id,$this->request->getPost());return redirect()->to(site_url('production/record/'.$id))->with('success','Optional review recorded.');},false,true);}
+    public function review($id)
+    {
+        return $this->run(function ($user, $db) use ($id) {
+            $data = $this->request->getPost();
+            (new FollowupService($db))->review($user, $id, $data);
+            $message = isset($data['workflow_id']) ? 'Document review recorded.' : 'Optional review recorded.';
+            return redirect()->to(site_url('production/record/' . $id))->with('success', $message);
+        }, false, true);
+    }
     public function amend($id){return $this->run(function($u,$db)use($id){
         $data=$this->request->getPost();
         $data['changes']=[['scope'=>$data['scope']??'','key'=>$data['key']??'','row_index'=>$data['row_index']??0,'value'=>$data['value']??null]];

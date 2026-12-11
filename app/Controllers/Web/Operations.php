@@ -3,6 +3,7 @@ namespace App\Controllers\Web;
 
 use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Forbidden,Conflict};
+use App\Modules\Production\ReviewWorkflowService;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Synchronization\SyncService;
 use DomainException;
@@ -27,6 +28,23 @@ final class Operations extends BaseController
     private function page($u,string $page,array $data=[]){return view('ppm/layout',$data+['page'=>$page,'user'=>$u]);}
     public function reviews(){return $this->run(function($u,$db){Access::require($u,'ppm.review');return $this->page($u,'reviews');});}
     public function reviewsGrid(){return $this->run(fn($u,$db)=>$this->response->setJSON((new QueryService($db))->reviews($u,$this->request->getGet())));}
+
+    public function reviewWorkflow()
+    {
+        return $this->run(function ($user, $db) {
+            $form = (int) $this->request->getGet('form');
+            $editor = (new ReviewWorkflowService($db))->editor($user, $form);
+            return $this->page($user, 'review-workflow', $editor);
+        });
+    }
+
+    public function saveReviewWorkflow($id)
+    {
+        return $this->run(function ($user, $db) use ($id) {
+            (new ReviewWorkflowService($db))->save($user, (int) $id, $this->request->getPost('workflow_id'), $this->request->getPost('steps') ?? []);
+            return redirect()->to(site_url('reviews/workflow') . '?form=' . (int) $id)->with('success', 'Document review workflow saved.');
+        }, true);
+    }
     public function synchronization()
     {
         return $this->run(function ($user, $db) {

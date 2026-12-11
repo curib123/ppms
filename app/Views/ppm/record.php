@@ -1,6 +1,7 @@
 <?php
 use App\Modules\Core\Values;
 use App\Modules\Forms\{PaperLayout, Schema, SheetLayout};
+use App\Modules\Production\ReviewWorkflowService;
 
 $schema = $template['schema'];
 $sheet = SheetLayout::forSchema($schema);
@@ -18,7 +19,15 @@ foreach ($legacyTables as $legacyTable) {
 $readonly = $record['status'] === 'submitted' || (int) $record['user_id'] !== (int) $user->id || !$user->can('ppm.submit');
 $reversed = !empty($record['reversed_at']);
 $canAmend = $record['status'] === 'submitted' && !$reversed && $user->can('ppm.amend');
-$canReview = $record['status'] === 'submitted' && !$reversed && $template['review_enabled'] && $user->can('ppm.review');
+$reviewWorkflow ??= null;
+$canReview = $reviewWorkflow
+    ? $reviewWorkflow['can_act']
+    : $record['status'] === 'submitted' && !$reversed && $template['review_enabled'] && $user->can('ppm.review');
+$reviewActions = ['evaluated' => 'Evaluated', 'checked' => 'Checked', 'reviewed' => 'Reviewed', 'approved' => 'Approved', 'note' => 'Note', 'correction_requested' => 'Request correction'];
+if ($reviewWorkflow) {
+    $assignedAction = $reviewWorkflow['steps'][$reviewWorkflow['position'] - 1]['action'];
+    $reviewActions = array_intersect_key($reviewActions, [$assignedAction => true, 'correction_requested' => true]);
+}
 $canReverse = $canAmend && $user->can('ppm.reverse');
 $recoveredDialog = old('_record_id', '', false) === $record['id'] ? old('_dialog', '', false) : '';
 if (!in_array($recoveredDialog, ['record-review-dialog', 'record-amendment-dialog', 'record-reversal-dialog'], true)) $recoveredDialog = '';
@@ -378,13 +387,34 @@ $globalRow = 0;
 <section class="panel mt-3" aria-labelledby="record-followup-title">
     <div class="record-actions">
         <div>
-            <h2 id="record-followup-title">Optional follow-up</h2>
-            <p><?= $template['review_enabled'] ? 'Review is enabled for this revision.' : 'Review is not enabled for this revision.' ?> Production data remains submitted.</p>
+            <h2 id="record-followup-title"><?= $reviewWorkflow ? 'Document review workflow' : 'Optional follow-up' ?></h2>
+            <p><?= $reviewWorkflow ? 'Reviewers act in the order shown below.' : ($template['review_enabled'] ? 'Review is enabled for this revision.' : 'Review is not enabled for this revision.') ?> Production data remains submitted.</p>
         </div>
         <?php if ($canReview): ?>
-            <button class="btn btn-outline-primary" type="button" data-dialog-open="record-review-dialog">Add follow-up</button>
+            <button class="btn btn-outline-primary" type="button" data-dialog-open="record-review-dialog"><?= $reviewWorkflow ? 'Review assigned step' : 'Add follow-up' ?></button>
         <?php endif ?>
     </div>
+    <?php if ($reviewWorkflow): ?>
+        <ol class="list-group list-group-numbered mb-3" aria-label="Review steps">
+            <?php foreach ($reviewWorkflow['steps'] as $step): ?>
+                <?php
+                $position = (int) $step['position'];
+                $isCurrent = $position === $reviewWorkflow['position'] && $reviewWorkflow['status'] !== 'completed';
+                $stepStatus = match (true) {
+                    $reviewWorkflow['status'] === 'completed', $position < $reviewWorkflow['position'] => 'Completed',
+                    $isCurrent && $reviewWorkflow['status'] === 'correction_requested' => 'Correction requested',
+                    $isCurrent => 'Awaiting review',
+                    default => 'Waiting',
+                };
+                ?>
+                <li class="list-group-item" <?= $isCurrent ? 'aria-current="step"' : '' ?>>
+                    <strong><?= esc(ReviewWorkflowService::ACTIONS[$step['action']]) ?></strong>
+                    <span><?= esc($step['reviewer_name']) ?></span>
+                    <span class="small text-secondary">· <?= esc($stepStatus) ?></span>
+                </li>
+            <?php endforeach ?>
+        </ol>
+    <?php endif ?>
     <?php if (!$reviews): ?><p class="small text-secondary mb-0">No follow-up recorded yet.</p><?php endif ?>
     <?php foreach ($reviews as $review): ?>
         <div class="review-row">
@@ -411,26 +441,30 @@ $globalRow = 0;
 
 <?php if ($canReview): ?>
 <dialog class="ppm-dialog" id="record-review-dialog" aria-labelledby="record-review-title" <?= $recoveredDialog === 'record-review-dialog' ? 'data-dialog-auto-open' : '' ?>>
-    <?= view('ppm/components/dialog_header', ['heading' => 'record-review-title', 'title' => 'Record follow-up']) ?>
+    <?= view('ppm/components/dialog_header', ['heading' => 'record-review-title', 'title' => $reviewWorkflow ? 'Review assigned step' : 'Record follow-up']) ?>
     <div class="ppm-dialog-body">
         <?php $actionError('record-review-dialog'); ?>
-        <p class="text-secondary">Add an optional review to record version <?= (int) $record['version'] ?>. The production record stays official.</p>
+        <p class="text-secondary"><?= $reviewWorkflow ? 'Review step ' . $reviewWorkflow['position'] . ' for' : 'Add an optional review to' ?> record version <?= (int) $record['version'] ?>. The production record stays official.</p>
         <form method="post" action="<?= site_url('production/review/' . $record['id']) ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
             <input type="hidden" name="_dialog" value="record-review-dialog">
             <input type="hidden" name="_record_id" value="<?= esc($record['id'], 'attr') ?>">
+            <?php if ($reviewWorkflow): ?>
+                <input type="hidden" name="workflow_id" value="<?= (int) $reviewWorkflow['id'] ?>">
+                <input type="hidden" name="workflow_step" value="<?= (int) $reviewWorkflow['position'] ?>">
+            <?php endif ?>
             <div class="row g-3">
                 <div class="col-sm-6"><label class="form-label" for="review-action">Action</label><select id="review-action" name="action" class="form-select">
-                    <?php foreach (['evaluated' => 'Evaluated', 'checked' => 'Checked', 'reviewed' => 'Reviewed', 'approved' => 'Approved', 'note' => 'Note', 'correction_requested' => 'Request correction'] as $action => $label):
-                        if (!$user->can(match ($action) {'evaluated' => 'ppm.evaluate', 'checked' => 'ppm.check', 'approved' => 'ppm.approve', default => 'ppm.review'})) continue; ?>
+                    <?php foreach ($reviewActions as $action => $label):
+                        if (!$user->can(ReviewWorkflowService::permission($action))) continue; ?>
                         <option value="<?= esc($action, 'attr') ?>" <?= $actionValue('record-review-dialog', 'action') === $action ? 'selected' : '' ?>><?= esc($label) ?></option>
                     <?php endforeach ?>
                 </select></div>
                 <div class="col-sm-6"><label class="form-label" for="review-position">Position</label><input id="review-position" name="position" required maxlength="180" class="form-control" value="<?= esc($actionValue('record-review-dialog', 'position'), 'attr') ?>"></div>
                 <div class="col-12"><label class="form-label" for="review-remarks">Remarks</label><textarea id="review-remarks" name="remarks" required maxlength="2000" rows="3" class="form-control"><?= esc($actionValue('record-review-dialog', 'remarks')) ?></textarea></div>
             </div>
-            <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary">Record follow-up</button></div>
+            <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary"><?= $reviewWorkflow ? 'Save review' : 'Record follow-up' ?></button></div>
         </form>
     </div>
 </dialog>

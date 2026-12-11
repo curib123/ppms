@@ -3,7 +3,7 @@ const { test, expect } = require('./fixtures.cjs');
 const { apiAs, findLot, formVersion, signIn, submitRecord } = require('./helpers.cjs');
 
 test('trace pages keep already loaded lots and can restart after production changes', async ({ page, request }) => {
-    const api = await apiAs(request, 'operator@example.test');
+    const api = await apiAs(request, 'admin@example.test');
     const suffix = randomUUID().slice(0,8);
     const rawCode = 'TRACE-SOURCE-' + suffix;
     const outputCode = 'TRACE-OUTPUT-' + suffix;
@@ -13,7 +13,7 @@ test('trace pages keep already loaded lots and can restart after production chan
     const raw = await findLot(api, rawCode);
     await submitRecord(api, transformation, [{ source: raw.id, code: outputCode, qty: '2' }]);
 
-    await signIn(page, 'operator@example.test');
+    await signIn(page, 'admin@example.test');
     // Use the real traversal with one lot per page so a small fixture needs a continuation.
     await page.route('**/traceability/page/**', route => {
         const requestUrl = new URL(route.request().url());

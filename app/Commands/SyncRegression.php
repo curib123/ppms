@@ -1,7 +1,7 @@
 <?php
 namespace App\Commands;
 
-use App\Modules\Administration\AdministrationService;
+use App\Modules\Administration\{AdministrationService,RoleService};
 use App\Modules\Core\{Forbidden,Values,Transaction};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService, ReviewWorkflowService};
@@ -10,6 +10,7 @@ use App\Modules\Reporting\QueryService;
 use App\Modules\Synchronization\SyncService;
 use CodeIgniter\CLI\{BaseCommand,CLI};
 use CodeIgniter\Shield\Entities\User;
+use Config\AuthGroups;
 
 final class SyncRegression extends BaseCommand
 {
@@ -59,7 +60,7 @@ final class SyncRegression extends BaseCommand
 
     private function lot(QueryService $queries,object $user,string $id): array
     {
-        return $queries->lots($user)->where('l.id',$id)->get()->getRowArray()??throw new \RuntimeException('Authorized lot refetch omitted the lot.');
+        return $queries->lot($user, $id);
     }
 
     public function run(array $params)
@@ -82,6 +83,13 @@ final class SyncRegression extends BaseCommand
                 return $users->findById($created['id']);
             };
             $personnel=$createUser('reader','personnel',[$departmentA]);
+            $teamLeader=$createUser('team','team_leader',[$departmentA]);
+            $locator=$createUser('trace','team_leader',[$departmentA]);
+            $traceRole = (new RoleService($db))->save($admin, null, [
+                'code' => $prefix . '_trace_role', 'title' => 'Plant lot reader',
+                'department_scope' => 'all', 'permissions' => [AuthGroups::TRACEABILITY],
+            ]);
+            $locator->addGroup($traceRole);
             $producer=$createUser('producer','personnel',[$departmentB]);
             $warehouse=$createUser('warehouse','warehouse');$qa=$createUser('qa','qa');
             $legacy=function(string $action,string $target,array $payload)use($db,$qa){
@@ -91,6 +99,10 @@ final class SyncRegression extends BaseCommand
                 });
             };
             $this->check($personnel->can('ppm.read') && $personnel->can('ppm.submit'),'The personnel fixture has unexpected permissions.');
+            try {
+                $sync->register($personnel, ['id' => Values::uuid(), 'name' => 'Production device']);
+                throw new \RuntimeException('Production personnel could register a synchronization device.');
+            } catch (Forbidden) {}
             $this->check($warehouse->can('ppm.read') && !$warehouse->can('ppm.submit'),'The warehouse fixture has unexpected permissions.');
             $this->check($qa->can('ppm.review') && !$qa->can('ppm.submit'),'The quality officer fixture has unexpected permissions.');
             $material=$configuration->master($admin,'materials',['code'=>$prefix.'_product','name'=>'Sync test product','unit'=>'kg']);
@@ -111,13 +123,17 @@ final class SyncRegression extends BaseCommand
             };
             $post($receipt,[['qty'=>'10','code'=>$prefix.'_root']]);
             $root=$db->table('material_lots')->where('code',$prefix.'_root')->get()->getRowArray()['id'];
-            $this->check(bccomp($this->lot($queries,$personnel,$root)['quantity'],'10',6)===0,'Personnel could not read the initial balance.');
+            $this->check(bccomp($this->lot($queries,$locator,$root)['quantity'],'10',6)===0,'The lot reader could not read the initial balance.');
 
             // One device per observer; each poll advances that observer's own cursor.
-            $observers=['personnel'=>$personnel,'warehouse'=>$warehouse,'qa'=>$qa];$devices=[];$cursors=[];
+            $observers=['locator'=>$locator,'team_leader'=>$teamLeader,'warehouse'=>$warehouse,'qa'=>$qa];$devices=[];$cursors=[];
             foreach($observers as $name=>$observer){
-                $devices[$name]=Values::uuid();$cursors[$name]=null;
+                $devices[$name]=Values::uuid();
                 $sync->register($observer,['id'=>$devices[$name],'name'=>ucfirst($name).' sync regression']);
+                $initial = $sync->pull($observer, ['device_id' => $devices[$name]]);
+                $this->check(isset($initial['bootstrap']['lots']) === ($name !== 'team_leader'),
+                    'Synchronization advertised a lot endpoint outside the device account permissions.');
+                $cursors[$name] = $initial['next_cursor'];
             }
             $poll=function(string $name)use($sync,$observers,$devices,&$cursors){
                 return $this->changes($sync,$observers[$name],$devices[$name],$cursors[$name]);
@@ -127,10 +143,11 @@ final class SyncRegression extends BaseCommand
             // A different department's record stays private while both changed lots are refreshed.
             $production=$post($transform,[['source'=>$root,'qty'=>'2','code'=>$prefix.'_child']]);
             try{$records->get($personnel,$production['id']);throw new \RuntimeException('The other department record was readable.');}catch(Forbidden){}
-            $this->refresh($poll('personnel'),'lots','Other-department production to personnel');
+            $this->refresh($poll('locator'),'lots','Other-department production to a lot reader');
+            $this->check($poll('team_leader') === [], 'A device without traceability received an unrelated lot or record change.');
             $child=$db->table('material_lots')->where('code',$prefix.'_child')->get()->getRowArray()['id'];
-            $this->check(bccomp($this->lot($queries,$personnel,$root)['quantity'],'8',6)===0 && bccomp($this->lot($queries,$personnel,$child)['quantity'],'2',6)===0,'Personnel lot refetch missed production input/output quantities.');
-            $this->check($poll('personnel')===[],'Production cursor did not advance.');
+            $this->check(bccomp($this->lot($queries,$locator,$root)['quantity'],'8',6)===0 && bccomp($this->lot($queries,$locator,$child)['quantity'],'2',6)===0,'Lot refetch missed production input/output quantities.');
+            $this->check($poll('locator')===[],'Production cursor did not advance.');
             // Warehouse and quality read every department, so they are also told about the record itself.
             foreach(['warehouse'=>'Production to read-only warehouse staff','qa'=>'Production to quality'] as $name=>$message){
                 $seen=$poll($name);
@@ -142,7 +159,7 @@ final class SyncRegression extends BaseCommand
 
             $workflows=new ReviewWorkflowService($db);
             $workflows->save($admin,$transform,0,[['action'=>'reviewed','reviewer_id'=>$qa->id]]);
-            $this->check($poll('personnel')===[],'A workflow change was disclosed outside the form department.');
+            $this->check($poll('locator')===[],'A workflow change was disclosed outside the form department.');
             $this->refresh($poll('warehouse'),'records','Workflow change to a plant-wide reader');
             $this->refresh($poll('qa'),'records','Workflow change to quality');
             $this->check($workflows->state($qa,$records->get($qa,$production['id']))['can_act'],'Refetch omitted the updated workflow.');
@@ -152,6 +169,10 @@ final class SyncRegression extends BaseCommand
             $legacy('quality.inspect',Values::uuid(),['lot_id'=>$root,'findings'=>'Private inspection findings.']);
             foreach(array_keys($observers) as $name){
                 $seen=$poll($name);
+                if ($name === 'team_leader') {
+                    $this->check($seen === [], 'The inspection was exposed to a device without traceability.');
+                    continue;
+                }
                 $this->check(count($seen)===1,'An earlier inspection was not announced exactly once to '.$name.'.');
                 $this->lotEvent($seen[0],$root,'quality.inspect','Inspection to '.$name);
                 $this->check(!str_contains(json_encode($seen),'Private'),'Inspection details leaked through synchronization to '.$name.'.');
@@ -159,6 +180,10 @@ final class SyncRegression extends BaseCommand
             $legacy('quality.held',$root,['lot_id'=>$root,'reason'=>'Private hold reason.','cascaded'=>1]);
             foreach(array_keys($observers) as $name){
                 $seen=$poll($name);
+                if ($name === 'team_leader') {
+                    $this->check($seen === [], 'The hold was exposed to a device without traceability.');
+                    continue;
+                }
                 $this->check(count($seen)===2,'An earlier cascading hold was not announced as the lot plus a lot refresh for '.$name.'.');
                 $this->lotEvent($seen[0],$root,'quality.held','Hold to '.$name);
                 $this->check($seen[1]['resource']==='lots' && $seen[1]['id']==='*' && $seen[1]['action']==='refresh','The cascade did not invalidate the other lots for '.$name.'.');
@@ -172,11 +197,11 @@ final class SyncRegression extends BaseCommand
             $referenceData=['username'=>$prefix.'_reference','email'=>$prefix.'_reference@example.test','password'=>$password,'groups'=>['auditor'],'department_ids'=>[],'enabled'=>true];
             $created=$administration->createUser($admin,$referenceData);$referenceId=(int)$created['id'];$referenceVersion=$created['version'];
             $assertReference=function(bool $present,?string $name,string $context)use($poll,$personnel,$queries,&$referenceId){
-                $this->refresh($poll('personnel'),'master-data',$context.' to personnel');
+                $this->refresh($poll('locator'),'master-data',$context.' to a department-scoped reader');
                 $this->refresh($poll('warehouse'),'master-data',$context.' to warehouse');
                 $references=array_column($queries->references($personnel)['personnel'],'name','id');
                 $this->check(array_key_exists($referenceId,$references)===$present && (!$present || $references[$referenceId]===$name),$context.': personnel refetch is stale.');
-                $this->check($poll('personnel')===[] && $poll('warehouse')===[],$context.': cursor did not advance.');
+                $this->check($poll('locator')===[] && $poll('warehouse')===[],$context.': cursor did not advance.');
             };
             $poll('qa');
             $assertReference(true,$referenceData['username'],'Account creation');

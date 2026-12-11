@@ -8,6 +8,7 @@ use App\Modules\Production\{FollowupService,RecordService};
 use App\Modules\Reporting\{NativeExport,OperationalReportService};
 use CodeIgniter\CLI\{BaseCommand,CLI};
 use CodeIgniter\Shield\Entities\User;
+use Config\AuthGroups;
 
 /** Proves local-date boundaries, exact stock totals, comparable yield and report scopes. */
 final class OperationalSmoke extends BaseCommand
@@ -99,12 +100,14 @@ final class OperationalSmoke extends BaseCommand
 
             $restricted=new class((int)$admin->id){
                 public function __construct(public int $id){}
-                public function can($permission):bool{return in_array($permission,['ppm.read','ppm.review'],true);}
+                public function can($permission):bool{return in_array($permission,['ppm.read','ppm.review',AuthGroups::REPORTS],true);}
                 public function inGroup(...$groups):bool{return false;}
                 public function isBanned():bool{return false;}
                 public function isActivated():bool{return true;}
             };
             // This principal has no department membership: report scoping must still hold.
+            $this->check(!isset($service->available($restricted)['inventory']), 'Department reports offered plant-wide inventory.');
+            $this->rejects(fn()=>$service->generate($restricted,'inventory','2026-12-02','2026-12-02'),Forbidden::class,'Department reports could read plant-wide inventory.');
             $this->check($service->generate($restricted,'yield','2026-12-02','2026-12-02')['rows']===[],'Department-restricted yield leaked records.');
             $this->check($service->generate($restricted,'reviews','2026-12-02','2026-12-02')['rows']===[],'Department-restricted reviews leaked records.');
             $this->rejects(fn()=>$service->generate($admin,'quality','2026-12-02','2026-12-02'),\DomainException::class,'The retired quality report was generated.');

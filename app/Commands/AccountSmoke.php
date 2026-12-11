@@ -59,6 +59,11 @@ final class AccountSmoke extends BaseCommand
             'code' => $prefix . '_plant', 'title' => 'Plant reader', 'department_scope' => 'all', 'permissions' => ['ppm.read'],
         ]);
         $create('plant', [$plantRole], []);
+        $reporter = $create('reports', [$plantRole, 'team_leader'], [$department]);
+        $this->rejects(fn () => $roles->save($admin, null, [
+            'code' => $prefix . '_trace', 'title' => 'Department trace', 'department_scope' => 'assigned',
+            'permissions' => [AuthGroups::TRACEABILITY],
+        ]), \DomainException::class, 'An assigned-department role accepted plant-wide traceability.');
         $this->rejects(fn () => $roles->save($admin, $plantRole, [
             'title' => 'Plant reader', 'department_scope' => 'assigned', 'permissions' => ['ppm.read'], 'version' => 1,
         ]), Conflict::class, 'Role scope narrowed without first assigning its active member a department.');
@@ -81,6 +86,11 @@ final class AccountSmoke extends BaseCommand
         ]);
         $localRecord = $post($draft($admin, $localForm));
         $outsideRecord = $post($draft($admin, $outsideForm));
+        $this->check($records->get($reporter, $outsideRecord['id'])['id'] === $outsideRecord['id'],
+            'The reporting scope fixture lost plant-wide read access.');
+        $date = LotState::today();
+        $this->check(array_column($queries->reports($reporter, $date, $date), 'id') === [$localRecord['id']],
+            'Plant-wide record reading widened the department reporting permission.');
         $this->check($records->get($teamLeader, $outsideRecord['id'])['id'] === $outsideRecord['id'], 'Plant-wide read access was lost.');
         $this->check($draft($teamLeader, $localForm)['status'] === 'draft', 'Department production access was lost.');
         $this->rejects(fn () => $draft($teamLeader, $outsideForm), Forbidden::class, 'Plant-wide reading widened department submission.');

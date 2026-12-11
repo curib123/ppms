@@ -12,6 +12,7 @@ async function openDraft(page,pauseBeforeEditing=false) {
     await page.getByRole('link',{name:'Production',exact:true}).click();
     await openProductionChooser(page);
     await page.getByRole('link',{name:'Browser receipt',exact:false}).click();
+    await expect(page.locator('#record-form')).toHaveAttribute('data-document-ready', 'true');
     // Pause before editing. The margin covers the entire test deadline, so a slow
     // runner cannot advance past the target between the two browser calls.
     if(pauseBeforeEditing)await page.clock.pauseAt(await page.evaluate(()=>Date.now()+60000));

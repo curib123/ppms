@@ -1160,6 +1160,7 @@ function initializeDocument(offline = null){
     });
     reindex();conditionalVisibility();
     form.inert = submitForm.inert = false;
+    form.dataset.documentReady = 'true';
 }
 document.addEventListener('DOMContentLoaded', () => {
     if (!document.body.hasAttribute('data-offline-worksheet')) initializeDocument();

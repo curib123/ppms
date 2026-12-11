@@ -58,7 +58,6 @@ final class ConfigurationService
         $document=Values::text($data['document_number']??null,40);
         $title=Values::text($data['title']??null);
         $department=(int)($data['department_id']??0);
-        if(!$this->db->table('departments')->where(['id'=>$department,'active'=>1])->countAllResults())throw new DomainException('Select an active department.');
         $schemaInput=$data['schema']??[];
         if(!is_array($schemaInput))throw new DomainException('Invalid form schema.');
         $schema=Schema::definition($schemaInput);
@@ -76,6 +75,7 @@ final class ConfigurationService
         }
         return Transaction::run($this->db,function()use($user,$data,$key,$document,$title,$department,$schema,$process,$docRevision,$effective,$series,$status){
             Transaction::graphLock($this->db);
+            if(!$this->db->table('departments')->where(['id'=>$department,'active'=>1])->countAllResults())throw new DomainException('Select an active department.');
             $template=$this->db->table('form_templates')->where('template_key',$key)->get()->getRowArray();
             if(!$template){
                 $this->db->table('form_templates')->insert(['template_key'=>$key,'document_number'=>$document,'title'=>$title,'department_id'=>$department]);

@@ -31,7 +31,7 @@ final class QueryService
         $this->scope($q,$user,'t.department_id');
         if ($permission !== 'ppm.read') $this->scope($q,$user,'t.department_id',$permission);
         if(!$all||!$user->can('ppm.configure')){
-            $q->where(['v.status'=>'published','t.active'=>1])
+            $q->where(['v.status'=>'published','t.active'=>1,'d.active'=>1])
                 ->where('v.revision = (SELECT MAX(v2.revision) FROM form_versions v2 WHERE v2.template_id=v.template_id AND v2.status="published")',null,false);
         }
         return $q->orderBy('t.document_number')->orderBy('v.revision','DESC')->limit(1000)->get()->getResultArray();

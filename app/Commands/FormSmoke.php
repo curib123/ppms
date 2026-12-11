@@ -5,6 +5,7 @@ use App\Modules\Core\{Values,Conflict};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,CorrectionService};
 use App\Modules\Inventory\InventoryService;
+use App\Modules\Reporting\QueryService;
 
 /** Verifies multi-table posting and formula-based stock with real MySQL transactions. */
 final class FormSmoke extends BaseCommand
@@ -59,6 +60,18 @@ final class FormSmoke extends BaseCommand
             try{$records->submit($actor,$bad['id'],['version'=>$bad['version']]);throw new \RuntimeException('Conditional required field was bypassed.');}catch(\DomainException){}
             $this->check($records->get($actor,$bad['id'])['status']==='draft'&&$db->table('production_events')->where('record_id',$bad['id'])->countAllResults()===0,'Invalid form did not roll back.');
             $this->check((new InventoryService($db))->reconcile($actor)['reconciled'],'Calculated stock ledger did not reconcile.');
+
+            // Emulate persisted data from a publication that raced with a department archive.
+            $db->table('departments')->where('id', $dept)->update(['active' => 0]);
+            $queries = new QueryService($db);
+            $this->check(!in_array($template, array_map('intval', array_column($queries->templates($actor), 'id')), true),
+                'A published form from an archived department appeared in the current catalog.');
+            try {
+                $records->saveDraft($actor, array_replace($payload, ['id' => Values::uuid(), 'operation_id' => Values::uuid()]));
+                throw new \RuntimeException('An archived department accepted a new production draft.');
+            } catch (Conflict) {}
+            $this->check((int) $records->template($actor, $template)['id'] === $template
+                && $records->get($actor, $draft['id'])['status'] === 'submitted', 'Archiving a department hid existing production history.');
             CLI::write('MySQL multi-table forms, server formulas, conditions, sequential codes, conversions and protected amendments passed.','green');return EXIT_SUCCESS;
         }catch(\Throwable $error){CLI::error($error->getMessage());CLI::error($error->getTraceAsString());return EXIT_ERROR;}
     }

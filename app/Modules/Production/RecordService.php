@@ -37,10 +37,11 @@ final class RecordService
     {
         $current = $this->db->table('form_versions v')->select('v.id')
             ->join('form_templates t', 't.id=v.template_id')
-            ->where(['v.template_id' => $template['template_id'], 'v.status' => 'published', 't.active' => 1])
+            ->join('departments d', 'd.id=t.department_id')
+            ->where(['v.template_id' => $template['template_id'], 'v.status' => 'published', 't.active' => 1, 'd.active' => 1])
             ->orderBy('v.revision', 'DESC')->get(1)->getRowArray();
         if (!$current || (int) $current['id'] !== (int) $template['id']) {
-            throw new Conflict('This form revision is no longer current. Start a new record using the latest published revision.');
+            throw new Conflict('This form revision is no longer available for new records. Choose a current published form.');
         }
     }
     public function get(object $user,string $id): array

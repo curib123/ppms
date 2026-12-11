@@ -55,9 +55,7 @@ final class Ppm extends BaseController
     public function newRecord($id)
     {
         return $this->run(function($u,$db)use($id){
-            Access::require($u,'ppm.submit');$t=(new RecordService($db))->template($u,(int)$id);
-            Access::department($db, $u, (int) $t['department_id'], 'ppm.submit');
-            if($t['status']!=='published')throw new DomainException('Publish this form before using it.');
+            $t=(new RecordService($db))->newDraftTemplate($u,(int)$id);
             return $this->recordPage($u,$db,$t,['id'=>Values::uuid(),'version'=>0,'status'=>'draft','production_date'=>(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'),'header'=>[],'rows'=>[[]],'summary'=>[],'user_id'=>$u->id]);
         });
     }

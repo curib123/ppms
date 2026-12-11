@@ -23,6 +23,26 @@ final class RecordService
         if($t['process_version_id']){$definition=$this->db->table('process_versions')->where('id',$t['process_version_id'])->get()->getRowArray();$t['process']=Values::decode($definition['definition']);}
         return $t;
     }
+
+    public function newDraftTemplate(object $user, int $id): array
+    {
+        Access::require($user, 'ppm.submit');
+        $template = $this->template($user, $id);
+        Access::department($this->db, $user, (int) $template['department_id'], 'ppm.submit');
+        $this->requireCurrentPublished($template);
+        return $template;
+    }
+
+    private function requireCurrentPublished(array $template): void
+    {
+        $current = $this->db->table('form_versions v')->select('v.id')
+            ->join('form_templates t', 't.id=v.template_id')
+            ->where(['v.template_id' => $template['template_id'], 'v.status' => 'published', 't.active' => 1])
+            ->orderBy('v.revision', 'DESC')->get(1)->getRowArray();
+        if (!$current || (int) $current['id'] !== (int) $template['id']) {
+            throw new Conflict('This form revision is no longer current. Start a new record using the latest published revision.');
+        }
+    }
     public function get(object $user,string $id): array
     {
         Access::require($user,'ppm.read');
@@ -45,7 +65,6 @@ final class RecordService
         Access::require($user,'ppm.submit');
         $id=Values::uuid(isset($data['id'])?(string)$data['id']:null);
         $tid=(int)($data['form_version_id']??0);$t=$this->template($user,$tid);
-        if($t['status']!=='published')throw new DomainException('Template is not published.');
         $date=Values::date($data['production_date']??null);
         $header=$data['header']??[];$rows=$data['rows']??[];
         $definitions=array_column(Schema::tables($t['schema']),null,'key');
@@ -77,7 +96,7 @@ final class RecordService
         return Transaction::run($this->db,function()use($user,$data,$id,$tid,$t,$date,$header,$rows,$preview,$draftSummary){
             Transaction::graphLock($this->db);
             Access::department($this->db, $user, (int) $t['department_id'], 'ppm.read', 'ppm.submit');
-            return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$date,$header,$rows,$preview,$draftSummary){
+            return $this->idempotent($user,$data,function()use($user,$data,$id,$tid,$t,$date,$header,$rows,$preview,$draftSummary){
                 $existing=$this->db->query('SELECT * FROM form_records WHERE id=? FOR UPDATE',[$id])->getRowArray();
                 $record=['production_date'=>$date,'header_json'=>Values::json($header),'summary_json'=>$draftSummary];
                 if($existing){
@@ -88,6 +107,7 @@ final class RecordService
                     $this->db->table('form_record_rows')->where('record_id',$id)->delete();
                 }else{
                     if(isset($data['version'])&&(int)$data['version']!==0)throw new Conflict('Draft does not exist.');
+                    $this->requireCurrentPublished($t);
                     $version=1;
                     $this->db->table('form_records')->insert($record+['id'=>$id,'user_id'=>$user->id,'form_version_id'=>$tid,'version'=>$version,'status'=>'draft']);
                 }

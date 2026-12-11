@@ -126,6 +126,24 @@ final class ReviewRegression extends BaseCommand
             $all=$queries->reviews($admin,['status'=>'all','search'=>['value'=>$prefix],'length'=>100]);
             $this->check(!in_array($withoutReview['id'],array_column($all['data'],'id'),true),'Review-disabled record appeared in the queue.');
             $this->rejects(fn()=>$followup->review($admin,$withoutReview['id'],['version'=>$withoutReview['version'],'action'=>'reviewed','position'=>'Reviewer','remarks'=>'Review disabled']),\DomainException::class,'Disabled optional review accepted an action.');
+
+            $oldPayload = [
+                'id' => Values::uuid(), 'operation_id' => Values::uuid(), 'form_version_id' => $template,
+                'production_date' => '2026-12-03', 'rows' => [['qty' => '1', 'code' => $prefix . '_pinned']],
+            ];
+            $pinned = $records->saveDraft($admin, $oldPayload);
+            $latest = $configuration->publish($admin, $templateData);
+            $this->check((int)$records->newDraftTemplate($admin, $latest)['id']===$latest,'The latest form could not be opened.');
+            $this->rejects(fn()=>$records->newDraftTemplate($admin,$template),Conflict::class,'A superseded version could open as a new record.');
+            $outdated = array_replace($oldPayload, ['id' => Values::uuid(), 'operation_id' => Values::uuid()]);
+            $this->rejects(fn()=>$records->saveDraft($admin,$outdated),Conflict::class,'A superseded version accepted a new draft.');
+            $configuration->archive($admin, $template, 'Archive superseded revision for regression.');
+            $updated = $records->saveDraft($admin, array_replace($oldPayload, [
+                'operation_id' => Values::uuid(), 'version' => $pinned['version'],
+            ]));
+            $records->submit($admin, $updated['id'], ['version' => $updated['version'], 'operation_id' => Values::uuid()]);
+            $saved = $records->get($admin, $updated['id']);
+            $this->check($saved['status']==='submitted' && (int)$saved['form_version_id']===$template,'A saved draft lost its original revision after archival.');
             CLI::write('Version-bound reviews, correction reopening, note/check semantics, stale-post rejection, legacy history and independent posting checks passed.','green');
             return EXIT_SUCCESS;
         }catch(\Throwable $error){

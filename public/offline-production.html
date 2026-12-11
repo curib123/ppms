@@ -14,7 +14,10 @@
         <div><h1>Offline production</h1><p>Enter records on this device and upload them when PPMS is available.</p></div>
         <a class="btn btn-outline-secondary" href="production">Online production</a>
     </header>
-    <p class="alert alert-info" id="offline-message" role="status" aria-live="polite">Checking this browser for offline production.</p>
+    <div class="alert alert-info" id="offline-message">
+        <p class="mb-0" id="offline-status" role="status" aria-live="polite">Checking this browser for offline production.</p>
+        <a class="btn btn-sm btn-primary mt-2" id="offline-sign-in" href="login" target="_blank" rel="noopener" hidden>Sign in to PPMS</a>
+    </div>
     <section class="panel mb-3" id="offline-access" hidden>
         <form id="offline-unlock" hidden>
             <h2>Open saved workspace</h2>

@@ -12,12 +12,20 @@ let vault;
 let workspace;
 let syncing = false;
 let editing = false;
+let checkingSignIn = false;
+
+class SignInRequired extends Error {}
 
 function message(text, error = false) {
     const notice = el('offline-message');
-    notice.textContent = text;
+    el('offline-status').textContent = text;
     notice.classList.toggle('alert-info', !error);
     notice.classList.toggle('alert-warning', error);
+}
+
+function showProblem(error) {
+    if (error instanceof SignInRequired) el('offline-sign-in').hidden = false;
+    message(error.message, true);
 }
 
 function bindForm(id, action) {
@@ -27,7 +35,7 @@ function bindForm(id, action) {
         if (button.disabled) return;
         button.disabled = true;
         try { await action(); }
-        catch (error) { message(error.message, true); }
+        catch (error) { showProblem(error); }
         finally { button.disabled = false; }
     });
 }
@@ -36,13 +44,16 @@ async function request(path, options = {}) {
     let response;
     try {
         response = await fetch(new URL(path, root), {
-            ...options, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(10000),
+            ...options, credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
             headers: {Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
         });
     } catch {
         throw new Error('PPMS is unreachable. Saved records remain on this device.');
     }
-    if (response.redirected || response.status === 401) throw new Error('Sign in online to this PPMS account and try again.');
+    if (response.type === 'opaqueredirect' || response.status === 401) {
+        const account = workspace ? ' as ' + workspace.pack.name : '';
+        throw new SignInRequired('Sign in to PPMS' + account + ' in the new tab, then return here. Saved records stay on this device.');
+    }
     const answer = await response.json().catch(() => null);
     if (!response.ok || !answer) {
         const error = new Error(answer?.message || 'PPMS is unavailable. Your local records are still on this device.');
@@ -50,6 +61,25 @@ async function request(path, options = {}) {
         throw error;
     }
     return answer;
+}
+
+async function onlineAccess(expected = null) {
+    let access;
+    try {
+        access = await request('production/offline-access');
+    } catch (error) {
+        if (error.status === 403) {
+            const account = expected ? ' as ' + expected.name : ' with an account that has Offline Production access';
+            throw new SignInRequired('This PPMS account cannot use Offline Production. Sign out in the new tab and sign in' + account + '.');
+        }
+        throw error;
+    }
+    if (expected && access.owner !== expected.owner) {
+        throw new SignInRequired('This workspace belongs to ' + expected.name
+            + '. Sign out of the other PPMS account in the new tab, then sign in as ' + expected.name + '.');
+    }
+    el('offline-sign-in').hidden = true;
+    return access;
 }
 
 function checkPack(pack, owner) {
@@ -85,6 +115,7 @@ async function prepare() {
             throw new Error('Enter the same offline passphrase in both fields.');
         }
         message('Downloading assigned forms.');
+        await onlineAccess();
         const pack = checkPack(await request('production/offline-pack'));
         if (await vault.workspace(pack.owner)) throw new Error('Unlock the saved workspace to refresh its assigned forms.');
         const salt = newSalt();
@@ -268,8 +299,7 @@ async function sync(manual = false) {
     let attention = 0;
     try {
         for (const entry of outbound) {
-            const access = await request('production/offline-access');
-            if (access.owner !== pack.owner) throw new Error('Sign in online as ' + pack.name + ' to upload these records.');
+            const access = await onlineAccess(pack);
             const payload = {owner: pack.owner, record: entry.record, submit_operation_id: entry.submit_operation_id};
             try {
                 const answer = await request('production/offline-replay', {
@@ -288,7 +318,7 @@ async function sync(manual = false) {
         }
         message(accepted + ' accepted by PPMS. ' + attention + ' need attention.', attention > 0);
     } catch (error) {
-        if (manual || accepted > 0 || attention > 0) message(error.message, true);
+        if (error instanceof SignInRequired || manual || accepted > 0 || attention > 0) showProblem(error);
     } finally {
         syncing = false;
         render();
@@ -297,6 +327,7 @@ async function sync(manual = false) {
 
 async function refresh() {
     const old = workspace;
+    await onlineAccess(old.pack);
     const pack = checkPack(await request('production/offline-pack'), old.pack.owner);
     const payload = await seal(old.key, pack.owner, pack);
     await vault.saveWorkspace({...old.metadata, payload});
@@ -354,6 +385,27 @@ async function importRecovery() {
     }
 }
 
+async function resumeOnlineWork() {
+    if (!navigator.onLine || checkingSignIn || syncing) return;
+    if (workspace && [...workspace.entries.values()].some(entry => entry.status === 'queued')) {
+        await sync();
+        return;
+    }
+
+    const signingIn = !el('offline-sign-in').hidden;
+    checkingSignIn = true;
+    try {
+        await onlineAccess(workspace?.pack);
+        if (signingIn) {
+            message(workspace ? 'Signed in to PPMS.' : 'Signed in to PPMS. Download your assigned forms to prepare this device.');
+        }
+    } catch (error) {
+        if (error instanceof SignInRequired) showProblem(error);
+    } finally {
+        checkingSignIn = false;
+    }
+}
+
 async function start() {
     if (!isSecureContext || !navigator.serviceWorker || !navigator.locks || !crypto.subtle) {
         message('Offline production needs a supported browser on HTTPS or localhost.', true);
@@ -379,7 +431,7 @@ async function start() {
             if (form) openEditor(form);
         });
         el('offline-sync').addEventListener('click', () => sync(true));
-        el('offline-refresh').addEventListener('click', () => refresh().catch(error => message(error.message, true)));
+        el('offline-refresh').addEventListener('click', () => refresh().catch(showProblem));
         el('offline-export').addEventListener('click', () => downloadRecovery().catch(error => message(error.message, true)));
         el('offline-lock').addEventListener('click', async () => {
             if (syncing) return;
@@ -389,8 +441,13 @@ async function start() {
             await revealAccounts();
             message('Workspace locked.');
         });
-        window.addEventListener('online', () => sync());
+        window.addEventListener('online', resumeOnlineWork);
+        window.addEventListener('focus', resumeOnlineWork);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) resumeOnlineWork();
+        });
         setInterval(() => { if (navigator.onLine) sync(); }, 30000);
+        resumeOnlineWork();
         // Keep a single tab in charge of the encrypted records while this page is open.
         await new Promise(resolve => window.addEventListener('pagehide', resolve, {once: true}));
     });

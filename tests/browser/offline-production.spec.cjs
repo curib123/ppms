@@ -20,6 +20,27 @@ async function prepare(page, secret = passphrase) {
     await expect(page.getByLabel('Assigned production form')).toBeVisible();
 }
 
+async function openSignIn(page) {
+    const opened = page.context().waitForEvent('page');
+    await page.getByRole('link', {name: 'Sign in to PPMS', exact: true}).click();
+    const login = await opened;
+    await expect(login).toHaveURL(/\/login$/);
+    return login;
+}
+
+test('the offline landing page offers sign-in before preparing a device', async ({page}) => {
+    await page.goto('/offline-production.html');
+    const signInLink = page.getByRole('link', {name: 'Sign in to PPMS', exact: true});
+    await expect(signInLink).toBeVisible();
+    const login = await openSignIn(page);
+    await signIn(login, 'operator@example.test');
+    await login.close();
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(signInLink).toBeHidden();
+    await expect(page.getByRole('status')).toContainText('Download your assigned forms');
+});
+
 test('assigned worksheets survive an outage and upload exactly once after reconnection', async ({page, request, browser, baseURL}) => {
     test.setTimeout(120000);
     const admin = await apiAs(request, 'admin@example.test');
@@ -72,6 +93,18 @@ test('assigned worksheets survive an outage and upload exactly once after reconn
     const encrypted = await fs.readFile(recoveryPath);
     expect(encrypted.toString()).not.toContain(code);
 
+    await context.clearCookies();
+    await resumed.clock.setFixedTime(new Date());
+    await context.setOffline(false);
+    await expect(resumed.getByRole('link', {name: 'Sign in to PPMS', exact: true})).toBeVisible();
+    await expect(resumed.getByText(/Waiting to upload/)).toBeVisible();
+    const login = await openSignIn(resumed);
+    await signIn(login, 'admin@example.test');
+    await resumed.bringToFront();
+    await resumed.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(resumed.getByRole('status')).toContainText('This workspace belongs to cioperator');
+    await expect(resumed.getByText(/Waiting to upload/)).toBeVisible();
+
     let committed;
     const receiptLost = new Promise(resolve => { committed = resolve; });
     await resumed.route('**/production/offline-replay', async route => {
@@ -80,8 +113,11 @@ test('assigned worksheets survive an outage and upload exactly once after reconn
         await route.abort('failed');
         committed();
     }, {times: 1});
-    await resumed.clock.setFixedTime(new Date());
-    await context.setOffline(false);
+    await login.getByRole('button', {name: 'Sign out', exact: true}).click();
+    await signIn(login, 'operator@example.test');
+    await login.close();
+    await resumed.bringToFront();
+    await resumed.evaluate(() => window.dispatchEvent(new Event('focus')));
     await receiptLost;
     await expect(resumed.getByText(/Waiting to upload/)).toBeVisible();
     await resumed.getByRole('button', {name: 'Sync now'}).click();

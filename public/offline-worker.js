@@ -1,6 +1,6 @@
 'use strict';
 
-const cacheName = 'ppms-offline-production-v2';
+const cacheName = 'ppms-offline-production-v3';
 const scope = new URL(self.registration.scope);
 const shell = new URL('offline-production.html', scope);
 const worksheet = new URL('offline-worksheet.html', scope);

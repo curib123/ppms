@@ -11,6 +11,8 @@ use DomainException;
  * through the same authorized read endpoints; no unfiltered audit payload leaks. */
 final class SyncService
 {
+    private const FEED_VERSION = 2;
+
     public function __construct(private $db){}
 
     public function register(object $user,array $data): array
@@ -56,7 +58,7 @@ final class SyncService
         foreach(array_keys(config('AuthGroups')->permissions) as $p){
             $permissions[$p]=$user->can($p)?(Access::allDepartments($user,$p)?'all':'assigned'):null;
         }
-        return Values::fingerprint(['departments'=>$departments,'permissions'=>$permissions]);
+        return Values::fingerprint(['feed_version'=>self::FEED_VERSION,'departments'=>$departments,'permissions'=>$permissions]);
     }
     private function cursor(object $user,string $device,int $after,string $scope): string
     {
@@ -82,7 +84,7 @@ final class SyncService
             foreach(array_slice($events,0,$limit) as $event){
                 $after=(int)$event['id'];$resource=$this->resource($user,$event);
                 if($resource!==null){
-                    $changes[]=['sequence'=>$after,'resource'=>$resource[0],'id'=>$resource[1],'action'=>$event['action'],'changed_at'=>$event['created_at']];
+                    $changes[]=['sequence'=>$after,'resource'=>$resource[0],'id'=>$resource[1],'action'=>$resource[2]??$event['action'],'changed_at'=>$event['created_at']];
                 }
                 // Every authorized reader can refetch the plant's lots, even when the source record is
                 // outside that reader's scope. Invalidate lots independently without exposing the source
@@ -103,6 +105,15 @@ final class SyncService
     private function resource(object $user,array $event): ?array
     {
         [$prefix]=explode('.',$event['action']);$target=$event['target'];
+        if ($event['action'] === 'review.workflow.save') {
+            try {
+                // A form-level change can affect any unstarted review on this revision.
+                (new RecordService($this->db))->template($user, (int) $target);
+                return ['records', '*', 'refresh'];
+            } catch (Forbidden|DomainException) {
+                return null;
+            }
+        }
         if($prefix==='record'||$prefix==='review'){
             try{(new RecordService($this->db))->get($user,$target);return ['records',$target];}catch(Forbidden|DomainException){return null;}
         }

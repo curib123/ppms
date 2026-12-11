@@ -4,7 +4,7 @@ namespace App\Commands;
 use App\Modules\Administration\AdministrationService;
 use App\Modules\Core\{Forbidden,Values,Transaction};
 use App\Modules\Forms\ConfigurationService;
-use App\Modules\Production\RecordService;
+use App\Modules\Production\{RecordService, ReviewWorkflowService};
 use App\Modules\Inventory\LotState;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Synchronization\SyncService;
@@ -139,6 +139,13 @@ final class SyncRegression extends BaseCommand
                 $this->check($recordChanges!==[]&&count($recordChanges)+count($lotChanges)===count($seen)&&array_unique(array_column($recordChanges,'id'))===[$production['id']],$message.': an authorized plant-wide reader was not told about exactly the producer record.');
                 $this->check(count($lotChanges)===1&&$lotChanges[0]['id']==='*'&&$lotChanges[0]['action']==='refresh',$message.': lots were not refreshed exactly once.');
             }
+
+            $workflows=new ReviewWorkflowService($db);
+            $workflows->save($admin,$transform,0,[['action'=>'reviewed','reviewer_id'=>$qa->id]]);
+            $this->check($poll('personnel')===[],'A workflow change was disclosed outside the form department.');
+            $this->refresh($poll('warehouse'),'records','Workflow change to a plant-wide reader');
+            $this->refresh($poll('qa'),'records','Workflow change to quality');
+            $this->check($workflows->state($qa,$records->get($qa,$production['id']))['can_act'],'Refetch omitted the updated workflow.');
 
             // Quality events written before that module was retired stay in the audit log. A device that has
             // not synchronized since still refreshes the lot, and the private details never travel with it.

@@ -95,7 +95,7 @@ A schema may name a `sheet`, stored in `app/Modules/Forms/Sheets/`. A sheet carr
 - Printing follows the source paper size. Unused continuation sheets are left out. PPM-003 prints only entered releases and omits its remarks.
 - Pasting from a spreadsheet fills printed lines downward, with columns in printed order.
 
-The seeder adds an unseen schema as a draft and leaves existing published revisions and historical records intact. A document controller can create, modify, validate, publish and archive templates through the visual builder. Published revisions remain the reference for records created from them. Material mappings are deliberately empty in the source drafts until verified, so a seeded form records data but creates no lots.
+The seeder adds an unseen schema as a draft and leaves existing published revisions and historical records intact. A document controller can create, modify, validate, publish and archive templates through the visual builder. New records start on the latest published revision of an active form. Saved drafts and submitted records retain the revision they were created on. Material mappings are deliberately empty in the source drafts until verified, so a seeded form records data but creates no lots.
 
 When template or report configuration fails server validation, the editor restores the submitted metadata and definitions so the invalid value can be corrected without recreating other edits. Failed JSON stays available for correction without being treated as a valid published definition.
 
@@ -192,11 +192,13 @@ Device synchronization is a **permission-scoped invalidation/refetch feed**, not
 
 1. Register a UUID device with `POST sync/devices`. Revocation disables synchronization for that device and removes its cursors. Independent REST tokens remain separate; revoke those tokens or suspend the account when all API access must end.
 2. Call `GET sync/pull` with `device_id`, optional `cursor` and `limit` (default 50, maximum 100). Results contain ordered change identifiers, a next cursor, `has_more`, server time and authorized bootstrap/refetch routes. Fetch record contents through those normal endpoints.
-3. Cursors bind to user, device and permission/department scope, and expire after seven days. On scope change or expiry, clear the stale cache and resynchronize. Raw audit payloads are not exposed as sync data.
+3. Cursors bind to the feed version, user, device and permission/department scope, and expire after seven days. On a feed upgrade, scope change or expiry, clear the stale cache and resynchronize. Raw audit payloads are not exposed as sync data.
 4. `POST sync/push` accepts `device_id` and at most 50 ordered `save_draft`/`submit` operations, each with its UUID operation ID and payload. Each operation is atomic; processing stops at the first rejection. Preserve dependency order in a client queue.
 5. Conflict acknowledgment records a reason; it does not overwrite official data. Device/conflict management is available in the web interface and API.
 
 Lot refresh notifications are independent of visibility of the triggering production record. A user authorized to read plant lots receives a generic `lots/*` refresh when a record is submitted or reversed, while restricted source identifiers and details remain hidden. Events written by earlier releases for shipments, recalls, stock operations, inspections, holds and corrective actions remain in the audit log and still invalidate lots for devices that have not synchronized since; only the lot identifier and the event name are exposed.
+
+Saving a workflow sends a `records/*` refresh to readers of the affected form. Invalidate cached record details and refetch open records to get the current review state.
 
 Account creation, updates and CLI provisioning emit a generic `master-data/*` refresh so synchronized personnel references reflect new names and enabled/disabled accounts. These notifications do not expose account audit payloads.
 

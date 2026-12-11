@@ -4,6 +4,7 @@ use App\Modules\Forms\{PaperLayout, Schema, SheetLayout};
 use App\Modules\Production\ReviewWorkflowService;
 use Config\AuthGroups;
 
+$offlineWorksheet ??= false;
 $schema = $template['schema'];
 $sheet = SheetLayout::forSchema($schema);
 $tables = Schema::tables($schema);
@@ -44,7 +45,7 @@ $actionError = static function (string $dialog) use ($recoveredDialog): void {
     <?php endif;
 };
 
-$canTrace = Access::allowsInScope($user, false, AuthGroups::TRACEABILITY);
+$canTrace = !$offlineWorksheet && Access::allowsInScope($user, false, AuthGroups::TRACEABILITY);
 $inputMappings = array_column($template['process']['inputs'] ?? [], null, 'lot_field');
 $renderField = static function (array $field, string $name, mixed $value, bool $multiline = false) use ($readonly, $lots, $references, $inputMappings, $canTrace): string {
     $lookupMapping = $inputMappings[$field['key']] ?? null;
@@ -139,7 +140,7 @@ $globalRow = 0;
             <?php endif ?>
             <?php if (!$readonly): ?>
                 <form action="<?= site_url('production/save') ?>" method="post" id="record-form" data-user="<?= esc($user->id, 'attr') ?>">
-                    <?= csrf_field() ?>
+                    <?php if (!$offlineWorksheet): ?><?= csrf_field() ?><?php endif ?>
                     <input type="hidden" name="id" value="<?= esc($record['id'], 'attr') ?>">
                     <input type="hidden" name="form_version_id" value="<?= esc($template['id'], 'attr') ?>">
                     <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
@@ -320,8 +321,8 @@ $globalRow = 0;
             <?php endif ?>
             <?php if (!$readonly): ?>
                 <div class="record-sheet-actions">
-                    <span class="small">Required fields are checked when you submit.</span>
-                    <button class="btn btn-primary">Save draft</button>
+                    <span class="small"><?= $offlineWorksheet ? 'Required fields and lots are checked after upload.' : 'Required fields are checked when you submit.' ?></span>
+                    <button class="btn btn-primary"><?= $offlineWorksheet ? 'Save on this device' : 'Save draft' ?></button>
                 </div>
                 </form>
             <?php endif ?>
@@ -340,14 +341,18 @@ $globalRow = 0;
 <?php if (!$readonly): ?>
     <section class="panel record-submit mt-3" aria-labelledby="record-submit-title">
         <div>
-            <h2 id="record-submit-title">Submit production data</h2>
-            <p>Submission validates the saved document. Once it succeeds the record is official and its material movement and traceability are worked out from it. No approval is needed first; optional reviews can follow afterward.</p>
+            <h2 id="record-submit-title"><?= $offlineWorksheet ? 'Queue production record' : 'Submit production data' ?></h2>
+            <?php if ($offlineWorksheet): ?>
+                <p>This record becomes official after PPMS receives and accepts it.</p>
+            <?php else: ?>
+                <p>Submission validates the saved document. Once it succeeds the record is official and its material movement and traceability are worked out from it. No approval is needed first; optional reviews can follow afterward.</p>
+            <?php endif ?>
         </div>
         <form method="post" action="<?= site_url('production/submit/' . $record['id']) ?>" id="submit-record">
-            <?= csrf_field() ?>
+            <?php if (!$offlineWorksheet): ?><?= csrf_field() ?><?php endif ?>
             <input type="hidden" name="version" value="<?= esc($record['version'], 'attr') ?>">
             <input type="hidden" name="operation_id" value="<?= Values::uuid() ?>">
-            <button class="btn btn-primary" <?= $record['version'] < 1 ? 'disabled' : '' ?>>Submit saved record</button>
+            <button class="btn btn-primary" <?= $record['version'] < 1 && !$offlineWorksheet ? 'disabled' : '' ?>><?= $offlineWorksheet ? 'Queue for submission' : 'Submit saved record' ?></button>
         </form>
     </section>
 <?php endif ?>

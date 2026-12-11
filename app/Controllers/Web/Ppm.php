@@ -5,6 +5,7 @@ use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Values,Forbidden,Conflict};
 use App\Modules\Forms\{ConfigurationService,PaperLayout};
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService,ReviewWorkflowService};
+use App\Modules\Production\OfflineProductionService;
 use App\Modules\Inventory\LotState;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Traceability\TraceService;
@@ -41,6 +42,29 @@ final class Ppm extends BaseController
             Access::require($user,'ppm.submit');
             return $this->response->setJSON(['csrf'=>$this->csrfMetadata()]);
         },true);
+    }
+    public function offlineAccess()
+    {
+        return $this->run(function ($user, $db) {
+            $owner = (new OfflineProductionService($db))->profile($user);
+            return $this->response->setJSON(['owner' => $owner, 'csrf' => $this->csrfMetadata()]);
+        }, true);
+    }
+    public function offlinePack()
+    {
+        return $this->run(fn ($user, $db) => $this->response->setJSON((new OfflineProductionService($db))->pack($user)), true);
+    }
+    public function offlineReplay()
+    {
+        return $this->run(function ($user, $db) {
+            $payload = $this->request->getPost('entry');
+            if (!is_string($payload) || strlen($payload) > 3000000) {
+                throw new DomainException('Invalid or oversized offline record.');
+            }
+            $entry = Values::decode($payload);
+            $record = (new OfflineProductionService($db))->replay($user, $entry);
+            return $this->response->setJSON(['record' => $record, 'csrf' => $this->csrfMetadata()]);
+        }, true);
     }
     private function page(string $page,array $data=[]){return view('ppm/layout',$data+['page'=>$page,'user'=>auth('session')->user()]);}
     public function dashboard(){return $this->run(fn($u,$db)=>$this->page('dashboard',['metrics'=>(new QueryService($db))->dashboard($u),'analytics'=>(new QueryService($db))->analytics($u)]));}

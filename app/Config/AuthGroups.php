@@ -14,6 +14,7 @@ class AuthGroups extends ShieldAuthGroups
     public const TRACEABILITY = 'ppm.traceability';
     public const REPORTS = 'ppm.reports';
     public const SYNCHRONIZATION = 'ppm.sync';
+    public const OFFLINE_PRODUCTION = 'ppm.production.offline';
     public const PLANT_WIDE_PERMISSIONS = ['ppm.configure', 'ppm.audit', self::TRACEABILITY];
 
     public string $defaultGroup = 'personnel';
@@ -27,6 +28,7 @@ class AuthGroups extends ShieldAuthGroups
         self::TRACEABILITY => 'View plant-wide traceability and lot details',
         self::REPORTS => 'View and export reports',
         self::SYNCHRONIZATION => 'Use device synchronization',
+        self::OFFLINE_PRODUCTION => 'Prepare and upload offline production records',
         'ppm.submit' => 'Submit production records',
         'ppm.configure' => 'Configure plant-wide master data and templates',
         'ppm.review' => 'Record optional review actions',

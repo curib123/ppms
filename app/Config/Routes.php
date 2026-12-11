@@ -11,6 +11,9 @@ $routes->group('', ['filter'=>'ppm-session'], static function($routes){
     $routes->get('production/new/(:num)','Web\Ppm::newRecord/$1');
     $routes->get('production/record/(:segment)','Web\Ppm::record/$1');
     $routes->get('production/draft-token','Web\Ppm::draftToken');
+    $routes->get('production/offline-access','Web\Ppm::offlineAccess');
+    $routes->get('production/offline-pack','Web\Ppm::offlinePack');
+    $routes->post('production/offline-replay','Web\Ppm::offlineReplay');
     $routes->post('production/save','Web\Ppm::save');
     $routes->post('production/submit/(:segment)','Web\Ppm::submit/$1');
     $routes->post('production/review/(:segment)','Web\Ppm::review/$1');

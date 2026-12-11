@@ -1,5 +1,5 @@
 <?php
-use App\Modules\Core\Values;
+use App\Modules\Core\{Access, Values};
 use App\Modules\Forms\{PaperLayout, Schema, SheetLayout};
 use App\Modules\Production\ReviewWorkflowService;
 
@@ -16,21 +16,23 @@ foreach ($legacyTables as $legacyTable) {
         }
     }
 }
-$readonly = $record['status'] === 'submitted' || (int) $record['user_id'] !== (int) $user->id || !$user->can('ppm.submit');
+$readonly = $record['status'] === 'submitted' || (int) $record['user_id'] !== (int) $user->id
+    || !Access::allowsInScope($user, $assignedDepartment, 'ppm.submit');
 $reversed = !empty($record['reversed_at']);
-$canAmend = $record['status'] === 'submitted' && !$reversed && $user->can('ppm.amend');
+$canAmend = $record['status'] === 'submitted' && !$reversed && Access::allowsInScope($user, $assignedDepartment, 'ppm.amend');
 $reviewWorkflow ??= null;
 $canReview = $reviewWorkflow
     ? $reviewWorkflow['can_act']
-    : $record['status'] === 'submitted' && !$reversed && $template['review_enabled'] && $user->can('ppm.review');
+    : $record['status'] === 'submitted' && !$reversed && $template['review_enabled']
+        && Access::allowsInScope($user, $assignedDepartment, 'ppm.review');
 $reviewActions = ['evaluated' => 'Evaluated', 'checked' => 'Checked', 'reviewed' => 'Reviewed', 'approved' => 'Approved', 'note' => 'Note', 'correction_requested' => 'Request correction'];
 if ($reviewWorkflow) {
     $assignedAction = $reviewWorkflow['steps'][$reviewWorkflow['position'] - 1]['action'];
     $reviewActions = array_intersect_key($reviewActions, [$assignedAction => true, 'correction_requested' => true]);
 }
-$canReverse = $canAmend && $user->can('ppm.reverse');
+$canReverse = $canAmend && Access::allowsInScope($user, $assignedDepartment, 'ppm.reverse');
 $recoveredDialog = old('_record_id', '', false) === $record['id'] ? old('_dialog', '', false) : '';
-if (!in_array($recoveredDialog, ['record-review-dialog', 'record-amendment-dialog', 'record-reversal-dialog'], true)) $recoveredDialog = '';
+if (!in_array($recoveredDialog, ['record-review-dialog', 'record-reassign-dialog', 'record-amendment-dialog', 'record-reversal-dialog'], true)) $recoveredDialog = '';
 $actionValue = static function (string $dialog, string $name, string $default = '') use ($recoveredDialog): string {
     $value = $recoveredDialog === $dialog ? old($name, $default, false) : $default;
     return is_scalar($value) ? (string) $value : $default;
@@ -390,9 +392,14 @@ $globalRow = 0;
             <h2 id="record-followup-title"><?= $reviewWorkflow ? 'Document review workflow' : 'Optional follow-up' ?></h2>
             <p><?= $reviewWorkflow ? 'Reviewers act in the order shown below.' : ($template['review_enabled'] ? 'Review is enabled for this revision.' : 'Review is not enabled for this revision.') ?> Production data remains submitted.</p>
         </div>
-        <?php if ($canReview): ?>
-            <button class="btn btn-outline-primary" type="button" data-dialog-open="record-review-dialog"><?= $reviewWorkflow ? 'Review assigned step' : 'Add follow-up' ?></button>
-        <?php endif ?>
+        <div class="record-action-buttons">
+            <?php if ($reviewerReplacements): ?>
+                <button class="btn btn-outline-secondary" type="button" data-dialog-open="record-reassign-dialog">Reassign current step</button>
+            <?php endif ?>
+            <?php if ($canReview): ?>
+                <button class="btn btn-outline-primary" type="button" data-dialog-open="record-review-dialog"><?= $reviewWorkflow ? 'Review assigned step' : 'Add follow-up' ?></button>
+            <?php endif ?>
+        </div>
     </div>
     <?php if ($reviewWorkflow): ?>
         <ol class="list-group list-group-numbered mb-3" aria-label="Review steps">
@@ -457,7 +464,7 @@ $globalRow = 0;
             <div class="row g-3">
                 <div class="col-sm-6"><label class="form-label" for="review-action">Action</label><select id="review-action" name="action" class="form-select">
                     <?php foreach ($reviewActions as $action => $label):
-                        if (!$user->can(ReviewWorkflowService::permission($action))) continue; ?>
+                        if (!Access::allowsInScope($user, $assignedDepartment, ReviewWorkflowService::permission($action))) continue; ?>
                         <option value="<?= esc($action, 'attr') ?>" <?= $actionValue('record-review-dialog', 'action') === $action ? 'selected' : '' ?>><?= esc($label) ?></option>
                     <?php endforeach ?>
                 </select></div>
@@ -465,6 +472,36 @@ $globalRow = 0;
                 <div class="col-12"><label class="form-label" for="review-remarks">Remarks</label><textarea id="review-remarks" name="remarks" required maxlength="2000" rows="3" class="form-control"><?= esc($actionValue('record-review-dialog', 'remarks')) ?></textarea></div>
             </div>
             <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary"><?= $reviewWorkflow ? 'Save review' : 'Record follow-up' ?></button></div>
+        </form>
+    </div>
+</dialog>
+<?php endif ?>
+
+<?php if ($reviewerReplacements):
+    $currentReviewer = $reviewWorkflow['steps'][$reviewWorkflow['position'] - 1]; ?>
+<dialog class="ppm-dialog" id="record-reassign-dialog" aria-labelledby="record-reassign-title" <?= $recoveredDialog === 'record-reassign-dialog' ? 'data-dialog-auto-open' : '' ?>>
+    <?= view('ppm/components/dialog_header', ['heading' => 'record-reassign-title', 'title' => 'Reassign current review step']) ?>
+    <div class="ppm-dialog-body">
+        <?php $actionError('record-reassign-dialog'); ?>
+        <p>Step <?= (int) $reviewWorkflow['position'] ?> is assigned to <?= esc($currentReviewer['reviewer_name']) ?>.</p>
+        <form method="post" action="<?= site_url('production/review/' . $record['id'] . '/reassign') ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="_dialog" value="record-reassign-dialog">
+            <input type="hidden" name="_record_id" value="<?= esc($record['id'], 'attr') ?>">
+            <input type="hidden" name="version" value="<?= (int) $record['version'] ?>">
+            <input type="hidden" name="workflow_id" value="<?= (int) $reviewWorkflow['id'] ?>">
+            <input type="hidden" name="workflow_step" value="<?= (int) $reviewWorkflow['position'] ?>">
+            <input type="hidden" name="current_reviewer_id" value="<?= (int) $currentReviewer['reviewer_id'] ?>">
+            <label class="form-label" for="replacement-reviewer">Replacement reviewer</label>
+            <select id="replacement-reviewer" class="form-select mb-3" name="reviewer_id" data-search="off" required>
+                <option value="">Choose reviewer</option>
+                <?php foreach ($reviewerReplacements as $replacement): ?>
+                    <option value="<?= (int) $replacement['id'] ?>" <?= $actionValue('record-reassign-dialog', 'reviewer_id') === (string) $replacement['id'] ? 'selected' : '' ?>><?= esc($replacement['name']) ?></option>
+                <?php endforeach ?>
+            </select>
+            <label class="form-label" for="review-reassignment-reason">Reason for reassignment</label>
+            <textarea id="review-reassignment-reason" class="form-control" name="reason" maxlength="500" rows="3" required><?= esc($actionValue('record-reassign-dialog', 'reason')) ?></textarea>
+            <div class="ppm-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary">Reassign step</button></div>
         </form>
     </div>
 </dialog>

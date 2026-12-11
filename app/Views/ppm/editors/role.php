@@ -48,7 +48,7 @@ $action = $editingRole ? site_url('administration/roles/' . $editingRole['code']
                 </div>
                 <fieldset class="col-12">
                     <legend class="form-label fs-6">Permissions</legend>
-                    <p class="small text-secondary">Permissions are combined across an account’s roles. Sign-in requires read access. Plant-wide permissions require all departments.</p>
+                    <p class="small text-secondary">Each permission follows the department scope of the role that grants it. Sign-in requires read access. Evaluation, checking and approval also require review permission. Reversal also requires amendment permission.</p>
                     <div class="row g-2">
                         <?php foreach ($permissions as $permission => $label): ?>
                             <div class="col-md-6">

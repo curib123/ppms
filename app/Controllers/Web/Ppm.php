@@ -8,6 +8,7 @@ use App\Modules\Production\{RecordService,FollowupService,CorrectionService,Revi
 use App\Modules\Inventory\LotState;
 use App\Modules\Reporting\QueryService;
 use App\Modules\Traceability\TraceService;
+use Config\AuthGroups;
 use DomainException;
 use Throwable;
 
@@ -43,11 +44,19 @@ final class Ppm extends BaseController
     }
     private function page(string $page,array $data=[]){return view('ppm/layout',$data+['page'=>$page,'user'=>auth('session')->user()]);}
     public function dashboard(){return $this->run(fn($u,$db)=>$this->page('dashboard',['metrics'=>(new QueryService($db))->dashboard($u),'analytics'=>(new QueryService($db))->analytics($u)]));}
-    public function production(){return $this->run(fn($u,$db)=>$this->page('production',['templates'=>(new QueryService($db))->templates($u),'references'=>(new QueryService($db))->references($u)]));}
+    public function production()
+    {
+        return $this->run(function ($user, $db) {
+            $queries = new QueryService($db);
+            $templates = $user->can('ppm.submit') ? $queries->templates($user, false, 'ppm.submit') : [];
+            return $this->page('production', ['templates' => $templates, 'references' => $queries->references($user)]);
+        });
+    }
     public function newRecord($id)
     {
         return $this->run(function($u,$db)use($id){
             Access::require($u,'ppm.submit');$t=(new RecordService($db))->template($u,(int)$id);
+            Access::department($db, $u, (int) $t['department_id'], 'ppm.submit');
             if($t['status']!=='published')throw new DomainException('Publish this form before using it.');
             return $this->recordPage($u,$db,$t,['id'=>Values::uuid(),'version'=>0,'status'=>'draft','production_date'=>(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Manila')))->format('Y-m-d'),'header'=>[],'rows'=>[[]],'summary'=>[],'user_id'=>$u->id]);
         });
@@ -72,8 +81,11 @@ final class Ppm extends BaseController
         $consumed=$db->table('production_events e')->select('e.row_index,l.id,l.code,m.name AS material,i.quantity,m.unit,b.quantity AS remaining')
             ->join('production_event_inputs i','i.event_id=e.id')->join('material_lots l','l.id=i.lot_id')->join('materials m','m.id=l.material_id')->join('inventory_balances b','b.lot_id=l.id','left')->where('e.record_id',$r['id'])->orderBy('e.row_index')->get()->getResultArray();
         $amendments=$db->table('record_amendments')->where('record_id',$r['id'])->orderBy('created_at')->get()->getResultArray();
-        $workflow = (new ReviewWorkflowService($db))->state($u, $r);
-        return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'reviewWorkflow'=>$workflow,'outputs'=>$outputs,'consumed'=>$consumed,'amendments'=>$amendments]);
+        $assigned = Access::assignedDepartment($db, $u, (int) $t['department_id']);
+        $reviewService = new ReviewWorkflowService($db);
+        $workflow = $reviewService->state($u, $r);
+        $replacements = $workflow ? $reviewService->replacements($u, $r, $workflow, $assigned) : [];
+        return $this->page('record',['template'=>$t,'record'=>$r,'references'=>$refs,'lots'=>$lots,'reviews'=>$reviews,'reviewWorkflow'=>$workflow,'reviewerReplacements'=>$replacements,'assignedDepartment'=>$assigned,'outputs'=>$outputs,'consumed'=>$consumed,'amendments'=>$amendments]);
     }
     public function save()
     {
@@ -102,6 +114,13 @@ final class Ppm extends BaseController
             return redirect()->to(site_url('production/record/' . $id))->with('success', $message);
         }, false, true);
     }
+    public function reassignReview($id)
+    {
+        return $this->run(function ($user, $db) use ($id) {
+            (new ReviewWorkflowService($db))->reassign($user, $id, $this->request->getPost());
+            return redirect()->to(site_url('production/record/' . $id))->with('success', 'Review step reassigned.');
+        }, false, true);
+    }
     public function amend($id){return $this->run(function($u,$db)use($id){
         $data=$this->request->getPost();
         $data['changes']=[['scope'=>$data['scope']??'','key'=>$data['key']??'','row_index'=>$data['row_index']??0,'value'=>$data['value']??null]];
@@ -126,7 +145,8 @@ final class Ppm extends BaseController
             $creating = $this->request->getGet('create') === '1' || is_string(old('schema_json', null, false));
             return $this->page('configuration', $creating
                 ? ['creating'=>true, 'references'=>$q->references($u)]
-                : ['templates'=>$q->templates($u,true), 'currentForms'=>array_column($q->templates($u), null, 'id')]);
+                : ['templates'=>$q->templates($u,true), 'currentForms'=>$u->can(AuthGroups::MANAGE_REVIEW_WORKFLOWS)
+                    ? array_column($q->templates($u, false, AuthGroups::MANAGE_REVIEW_WORKFLOWS), null, 'id') : []]);
         });
     }
     public function editTemplate($id)

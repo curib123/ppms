@@ -12,7 +12,9 @@ $showBuilder = !empty($creating) || isset($editing);
     <div class="page-actions">
         <button class="btn btn-outline-secondary" type="button" data-dialog-open="form-setup-guide">Setup guide</button>
         <?php if (!$showBuilder): ?>
-            <a class="btn btn-outline-secondary" href="<?= site_url('reviews/workflow') ?>">Review workflows</a>
+            <?php if ($user->can(\Config\AuthGroups::MANAGE_REVIEW_WORKFLOWS)): ?>
+                <a class="btn btn-outline-secondary" href="<?= site_url('reviews/workflow') ?>">Review workflows</a>
+            <?php endif ?>
             <a class="btn btn-primary" href="<?= site_url('configuration') ?>?create=1"><?= view('ppm/components/icon', ['name'=>'plus']) ?>New form</a>
         <?php endif ?>
     </div>

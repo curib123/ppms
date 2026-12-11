@@ -7,7 +7,7 @@ $navigation = [
 ];
 $oversight = [];
 if ($user->can('ppm.review')) $oversight[] = ['path'=>'reviews','label'=>'Document reviews','icon'=>'check','pages'=>['reviews','review-workflow']];
-elseif ($user->can('ppm.configure')) $oversight[] = ['path'=>'reviews/workflow','label'=>'Document review workflow','icon'=>'check','pages'=>['review-workflow']];
+elseif ($user->can(\Config\AuthGroups::MANAGE_REVIEW_WORKFLOWS)) $oversight[] = ['path'=>'reviews/workflow','label'=>'Document review workflow','icon'=>'check','pages'=>['review-workflow']];
 if ($user->can('ppm.read')) $oversight[] = ['path'=>'synchronization','label'=>'Synchronization','icon'=>'stock','pages'=>['synchronization']];
 if ($user->can('ppm.audit')) $oversight[] = ['path'=>'audit','label'=>'Audit history','icon'=>'audit','pages'=>['audit']];
 $administration = [];

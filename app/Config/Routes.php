@@ -14,6 +14,7 @@ $routes->group('', ['filter'=>'ppm-session'], static function($routes){
     $routes->post('production/save','Web\Ppm::save');
     $routes->post('production/submit/(:segment)','Web\Ppm::submit/$1');
     $routes->post('production/review/(:segment)','Web\Ppm::review/$1');
+    $routes->post('production/review/(:segment)/reassign','Web\Ppm::reassignReview/$1');
     $routes->post('production/amend/(:segment)','Web\Ppm::amend/$1');
     $routes->post('production/reverse/(:segment)','Web\Ppm::reverse/$1');
     $routes->get('traceability','Web\Ppm::traceability');

@@ -26,10 +26,17 @@
     }
 
     async function loadEditor(href) {
-        if (saving) return;
+        if (saving || (dialog.open && request)) return;
         request?.abort();
         const pending = new AbortController();
         request = pending;
+        const previousControls = dialog.open
+            ? [...dialog.querySelectorAll('form :is(input,select,textarea,button):enabled')]
+            : [];
+        if (dialog.open) {
+            previousControls.forEach(control => { control.disabled = true; });
+            PPMS.setDialogBusy(dialog, true, 'Loading form…');
+        }
         editorUrl = new URL(href, location.href);
         editorUrl.hash = '';
         editorUrl.searchParams.set('editor', '1');
@@ -55,7 +62,11 @@
         } catch (error) {
             if (error.name !== 'AbortError') message(dialog.open ? editorFeedback() : notice, error.message, true);
         } finally {
-            if (request === pending) request = null;
+            if (request === pending) {
+                request = null;
+                previousControls.forEach(control => { control.disabled = false; });
+                PPMS.setDialogBusy(dialog, false);
+            }
         }
     }
 

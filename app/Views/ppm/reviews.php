@@ -1,6 +1,6 @@
 <div class="page-heading">
     <div><h1>Document reviews</h1><p>Follow up on submitted records and see who is assigned to the next review step.</p></div>
-    <?php if ($user->can('ppm.configure')): ?>
+    <?php if ($user->can(\Config\AuthGroups::MANAGE_REVIEW_WORKFLOWS)): ?>
         <a class="btn btn-primary" href="<?= site_url('reviews/workflow') ?>">Workflow builder</a>
     <?php endif ?>
 </div>

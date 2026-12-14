@@ -1,4 +1,4 @@
-# PPMS — Production Process Monitoring & Traceability System
+# PK-PPMTS - Peanut Kisses Production Process Monitoring & Traceability System
 
 PPMS is a record-driven web application and REST backend for production records and material traceability. **A valid personnel submission becomes official immediately after server validation and atomic commit.** Lots, balances and genealogy are derived from those records. Document review is an optional, independent layer that never delays posting. A new lot is usable at once.
 

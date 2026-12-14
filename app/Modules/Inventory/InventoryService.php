@@ -74,4 +74,19 @@ final class InventoryService
         $ledger=$this->db->query('SELECT b.lot_id,b.location_id,b.quantity,COALESCE(SUM(l.delta),0) AS ledger_total FROM location_balances b LEFT JOIN stock_ledger l ON l.lot_id=b.lot_id AND l.location_id=b.location_id GROUP BY b.lot_id,b.location_id,b.quantity HAVING b.quantity<>ledger_total')->getResultArray();
         return ['reconciled'=>!$global&&!$ledger,'balance_errors'=>$global,'ledger_errors'=>$ledger];
     }
+
+    //traceability audit: returns all location balances for a lot that do not match the ledger, including the lot's total quantity.
+    public function traceability(string  $lot) {
+
+         $lotdata = $this->db->query('SELECT b.lot_id,b.quantity,COALESCE(SUM(l.delta),0) AS ledger_total FROM location_balances b LEFT JOIN stock_ledger l ON l.lot_id=b.lot_id AND l.location_id=b.location_id WHERE b.lot_id = ? GROUP BY b.lot_id,b.location_id,b.quantity HAVING b.quantity<>ledger_total', [$lot])->getResultArray();
+         return $lotdata;
+    }
+
+
+    // Returns the lot balance for a given lot ID.
+    public function getLotBalance(string $Lot){
+
+      $lotBalance = $this->db->query('SELECT b.lot_id,b.quantity FROM inventory_balances b WHERE b.lot_id = ?', [$Lot])->getResultArray();
+      return $lotBalance;
+    }
 }

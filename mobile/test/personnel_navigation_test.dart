@@ -1,0 +1,103 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ppms_mobile/data/providers.dart';
+import 'package:ppms_mobile/domain/offline_production.dart';
+import 'package:ppms_mobile/domain/repositories.dart';
+import 'package:ppms_mobile/domain/session.dart';
+import 'package:ppms_mobile/main.dart';
+
+void main() {
+  testWidgets(
+    'the workspace follows the personnel sign-in and sign-out state',
+    (tester) async {
+      final auth = _Auth();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(auth),
+            workspaceRepositoryProvider.overrideWithValue(_Workspace()),
+            connectionProvider.overrideWith((ref) => Stream.value(false)),
+          ],
+          child: const PpmsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Production workspace'), findsNothing);
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'https://ppms.example.test');
+      await tester.enterText(fields.at(1), 'operator@example.test');
+      await tester.enterText(fields.at(2), 'sample-password');
+      final signIn = find.widgetWithText(FilledButton, 'Sign in');
+      await tester.ensureVisible(signIn);
+      await tester.tap(signIn);
+      await tester.pumpAndSettle();
+      expect(find.text('Production workspace'), findsOneWidget);
+      expect(find.text('Prepare this device'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      expect(signIn, findsOneWidget);
+      expect(auth.cleared, isTrue);
+      expect(auth.revoked, isTrue);
+    },
+  );
+}
+
+class _Auth implements AuthRepository {
+  var cleared = false;
+  var revoked = false;
+
+  @override
+  String? validateServer(String? value) => null;
+
+  @override
+  Future<Session?> restore() async => null;
+
+  @override
+  Future<Session> signIn(String server, String email, String password) async =>
+      Session(
+        server: server,
+        accountKey: 'fixture',
+        userId: '42',
+        email: email,
+        token: 'fixture-token',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      );
+
+  @override
+  Future<void> clear() async => cleared = true;
+
+  @override
+  Future<void> revoke(Session session) async => revoked = true;
+}
+
+class _Workspace implements WorkspaceRepository {
+  @override
+  Future<Workspace> read(Session session) async => const Workspace(null, []);
+
+  @override
+  Future<void> prepare(Session session) async => throw UnimplementedError();
+
+  @override
+  Future<LocalDraft> create(
+    Session session,
+    OfflinePack pack,
+    Worksheet worksheet,
+  ) async => throw UnimplementedError();
+
+  @override
+  Future<void> save(
+    Session session,
+    LocalDraft draft, {
+    required bool queue,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<void> sync(
+    Session session, {
+    required bool Function() isCurrent,
+  }) async => throw UnimplementedError();
+}

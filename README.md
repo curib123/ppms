@@ -36,7 +36,7 @@ The initial editor repair (`64f4a59`) preserves table search and pagination afte
 
 ## Mobile app
 
-The [Flutter starter app](mobile/README.md) supports Android and iOS. It currently opens to a PPMS Mobile screen.
+The [Flutter app](mobile/README.md) supports PPMS account sign-in and read-only production record browsing on Android and iOS.
 
 ## Upgrading an installation
 

@@ -205,7 +205,7 @@ Saving a workflow sends a `records/*` refresh to readers of the affected form. I
 
 Account creation, updates and CLI provisioning emit a generic `master-data/*` refresh so synchronized personnel references reflect new names and enabled/disabled accounts. These notifications do not expose account audit payloads.
 
-Browser local draft recovery is implemented separately. The [Flutter starter app](../mobile/README.md) currently provides a launch screen. Mobile synchronization, local storage and the background outbox are pending. Run `php spark ppm:maintenance` periodically to remove expired trace and sync cursors.
+Browser local draft recovery is implemented separately. The [Flutter app](../mobile/README.md) supports account sign-in and read-only production record browsing through the REST API. Mobile synchronization, local storage and the background outbox are pending. Run `php spark ppm:maintenance` periodically to remove expired trace and sync cursors.
 
 Web autosave returns refreshed CSRF metadata on handled errors as well as successful saves. A definite validation rejection releases its old pending payload so corrected input can use a new operation. An unknown network/server outcome retains the exact operation and payload for idempotent reconciliation before newer edits are saved. The authenticated `GET /production/draft-token` endpoint refreshes the editor's current token without changing production data; automatic retries and native Save/Submit use it when needed. Local edits remain recoverable while a request is unresolved.
 

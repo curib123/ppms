@@ -21,7 +21,7 @@ flutter run
 
 Enter the HTTPS address of your PPMS installation. Set `--dart-define=PPMS_SERVER_URL=https://your-ppms-server` to prefill the address.
 
-For Android emulator development, enter `http://10.0.2.2:8080` to reach the PPMS development server on your computer. Use development credentials with the debug build.
+For Android debug builds, enter `http://10.0.2.2:8080` to reach a server listening on your computer's loopback interface. On a phone connected to the same network, enter the server's private IPv4 URL. Use development credentials for these HTTP connections. Production builds require HTTPS.
 
 For iOS development, run the same commands on macOS with Xcode and an iOS simulator or device.
 

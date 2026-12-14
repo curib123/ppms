@@ -10,7 +10,10 @@ void main() {
   test('checks the server URL before sending credentials', () {
     expect(PpmsApi.validateServer('https://ppms.example.test/plant'), isNull);
     expect(PpmsApi.validateServer('http://10.0.2.2:8080/'), isNull);
-    expect(PpmsApi.validateServer('http://192.168.1.5:8080/'), isNotNull);
+    expect(PpmsApi.validateServer('http://192.168.1.5:8080/'), isNull);
+    expect(PpmsApi.validateServer('http://172.16.1.5:8080/'), isNull);
+    expect(PpmsApi.validateServer('http://172.32.1.5:8080/'), isNotNull);
+    expect(PpmsApi.validateServer('http://ppms.example.test/'), isNotNull);
     expect(PpmsApi.validateServer('https://user@ppms.example.test'), isNotNull);
     expect(
       PpmsApi.validateServer('https://ppms.example.test:99999'),

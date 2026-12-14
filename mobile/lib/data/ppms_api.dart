@@ -1,8 +1,9 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-
-import '../domain/production_record.dart';
-import '../domain/session.dart';
+import 'package:ppms_mobile/domain/production_record.dart';
+import 'package:ppms_mobile/domain/session.dart';
 
 class PpmsApi {
   PpmsApi({Dio? dio})
@@ -31,6 +32,7 @@ class PpmsApi {
 
   static String normalizeServer(String value) {
     final uri = Uri.tryParse(value.trim());
+
     if (uri == null ||
         !uri.hasAuthority ||
         uri.host.isEmpty ||
@@ -41,23 +43,39 @@ class PpmsApi {
         uri.port > 65535) {
       throw const FormatException('Enter the PPMS server URL.');
     }
-    final localDebug =
-        kDebugMode &&
-        uri.scheme == 'http' &&
-        const {'localhost', '127.0.0.1', '::1', '10.0.2.2'}.contains(uri.host);
-    if (uri.scheme != 'https' && !localDebug) {
+
+    final debugHttp =
+        kDebugMode && uri.scheme == 'http' && _isDevelopmentHost(uri.host);
+    if (uri.scheme != 'https' && !debugHttp) {
       throw const FormatException('Use an HTTPS server URL.');
     }
+
     final segments = [...uri.pathSegments];
+
     while (segments.isNotEmpty && segments.last.isEmpty) {
       segments.removeLast();
     }
+
     if (segments.length < 2 ||
         segments[segments.length - 2] != 'api' ||
         segments.last != 'v1') {
       segments.addAll(['api', 'v1']);
     }
+
     return uri.replace(pathSegments: segments).toString();
+  }
+
+  static bool _isDevelopmentHost(String host) {
+    if (host == 'localhost' || host == '::1') return true;
+    final address = InternetAddress.tryParse(host);
+    if (address == null || address.type != InternetAddressType.IPv4) {
+      return false;
+    }
+    final bytes = address.rawAddress;
+    return bytes[0] == 127 ||
+        bytes[0] == 10 ||
+        (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+        (bytes[0] == 192 && bytes[1] == 168);
   }
 
   Future<Map<String, dynamic>> login(
@@ -127,7 +145,7 @@ class PpmsApi {
     Map<String, String>? query,
     Map<String, dynamic>? body,
   }) async {
-    final base = Uri.parse(server);
+    final base = Uri.parse(normalizeServer(server));
     final url = base.replace(
       pathSegments: [...base.pathSegments, ...path],
       queryParameters: query,

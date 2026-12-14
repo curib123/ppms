@@ -36,7 +36,7 @@ The initial editor repair (`64f4a59`) preserves table search and pagination afte
 
 ## Mobile app
 
-The [Flutter app](mobile/README.md) supports PPMS account sign-in and read-only production record browsing on Android and iOS.
+The [Flutter app](mobile/README.md) lets Production Personnel prepare worksheets, save drafts offline, queue submissions and browse production records on Android and iOS.
 
 ## Upgrading an installation
 

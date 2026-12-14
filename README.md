@@ -32,7 +32,11 @@ The retired pages and API routes answer 404. See [Simplified architecture](docs/
 
 The supplied `initial` commit (`03f8184`) introduced modal editors for accounts, master data and roles, plus dialogs for synchronization conflicts and lot details. Its [GitHub Actions run](https://github.com/curib123/ppms/actions/runs/48439349740) passed installation, PHP lint, domain tests, JavaScript syntax, all ten MySQL integration commands and encrypted backup/restore. Browser acceptance passed **42 of 44 scenarios**; two failures showed that editing a person or master record lost the table's search filter.
 
-The initial editor repair (`64f4a59`) preserves table search and pagination after editor saves, keeps AJAX errors recoverable and asks administrators to sign in again when they change an assigned role's access. Its [full GitHub Actions run](https://github.com/curib123/ppms/actions/runs/48441382195) passed PHP/domain/form/graph checks, JavaScript syntax, all ten MySQL 8.4 integration commands, encrypted backup/restore and **45 of 45 browser scenarios**. See [ACCEPTANCE.md](docs/ACCEPTANCE.md) for the subsequent modal/navigation refinement and its measured verification. Earlier acceptance results remain dated historical evidence. No production deployment or plant sign-off is claimed; manufacturing rules still require authorized plant decisions and validation. No Flutter application is included.
+The initial editor repair (`64f4a59`) preserves table search and pagination after editor saves, keeps AJAX errors recoverable and asks administrators to sign in again when they change an assigned role's access. Its [full GitHub Actions run](https://github.com/curib123/ppms/actions/runs/48441382195) passed PHP/domain/form/graph checks, JavaScript syntax, all ten MySQL 8.4 integration commands, encrypted backup/restore and **45 of 45 browser scenarios**. See [ACCEPTANCE.md](docs/ACCEPTANCE.md) for the subsequent modal/navigation refinement and its measured verification. Earlier acceptance results remain dated historical evidence. No production deployment or plant sign-off is claimed; manufacturing rules still require authorized plant decisions and validation.
+
+## Mobile app
+
+The [Flutter starter app](mobile/README.md) supports Android and iOS. It currently opens to a PPMS Mobile screen.
 
 ## Upgrading an installation
 

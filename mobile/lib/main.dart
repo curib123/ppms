@@ -106,7 +106,7 @@ class PpmsApp extends ConsumerWidget {
 
   ThemeData _theme(Brightness brightness) => ThemeData(
     colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFFAE182F),
+      seedColor: const Color(0xFF881337),
       brightness: brightness,
     ),
     inputDecorationTheme: const InputDecorationTheme(

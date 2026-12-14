@@ -74,6 +74,69 @@ void main() {
       expect(auth.revoked, isTrue);
     },
   );
+
+  testWidgets('leaving a worksheet asks before discarding unsaved text', (
+    tester,
+  ) async {
+    final session = Session(
+      server: 'https://ppms.example.test',
+      accountKey: 'fixture',
+      userId: '42',
+      email: 'operator@example.test',
+      token: 'fixture-token',
+      expiresAt: DateTime.now().add(const Duration(hours: 1)),
+    );
+    final workspace = _Workspace(
+      draft: LocalDraft(
+        id: 'fixture-draft',
+        owner: 'fixture',
+        worksheet: Worksheet.fromJson({
+          'id': 1,
+          'title': 'Receipt worksheet',
+          'document_number': 'PPM-001',
+          'revision': 1,
+          'header': [
+            {'key': 'notes', 'label': 'Notes', 'type': 'text'},
+          ],
+          'tables': [],
+        }),
+        date: '2026-12-14',
+        header: {'notes': 'Last saved entry'},
+        tables: {},
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_Auth(saved: session)),
+          workspaceRepositoryProvider.overrideWithValue(workspace),
+          connectionProvider.overrideWith((ref) => Stream.value(false)),
+        ],
+        child: const PpmsApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Receipt worksheet'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'New entry');
+    await tester.pump();
+    final back = find.byType(BackButton);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(find.text('Discard unsaved changes?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('New entry'), findsOneWidget);
+
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Production workspace'), findsOneWidget);
+    await tester.tap(find.text('Receipt worksheet'));
+    await tester.pumpAndSettle();
+    expect(find.text('Last saved entry'), findsOneWidget);
+  });
 }
 
 class _Auth implements AuthRepository {
@@ -111,8 +174,12 @@ class _Auth implements AuthRepository {
 }
 
 class _Workspace implements WorkspaceRepository {
+  _Workspace({this.draft});
+
+  final LocalDraft? draft;
+
   @override
-  Future<Workspace> read(Session session) async => const Workspace(null, []);
+  Future<Workspace> read(Session session) async => Workspace(null, [?draft]);
 
   @override
   Future<void> prepare(Session session) async => throw UnimplementedError();

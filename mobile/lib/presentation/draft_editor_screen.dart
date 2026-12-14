@@ -56,7 +56,35 @@ class _DraftEditor extends ConsumerStatefulWidget {
 class _DraftEditorState extends ConsumerState<_DraftEditor> {
   late final _provider = draftEditorProvider(widget.args);
   bool _busy = false;
+  bool _confirmingExit = false;
   String? _error;
+
+  Future<void> _confirmExit(bool didPop, Object? result) async {
+    if (didPop || _busy || _confirmingExit) return;
+    _confirmingExit = true;
+    FocusScope.of(context).unfocus();
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard unsaved changes?'),
+        content: const Text(
+          'Your last saved draft will still be on this device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard changes'),
+          ),
+        ],
+      ),
+    );
+    _confirmingExit = false;
+    if (mounted && discard == true) Navigator.of(context).pop();
+  }
 
   Future<void> _save({required bool queue}) async {
     FocusScope.of(context).unfocus();
@@ -88,124 +116,129 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
     final model = ref.read(_provider.notifier);
     final editable = draft.editable && !_busy;
     final error = draft.error;
-    return Scaffold(
-      appBar: AppBar(title: Text(draft.worksheet.number)),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-              children: [
-                Text(
-                  draft.worksheet.title,
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                Text(
-                  'Revision ${draft.worksheet.revision} · ${draft.status.label}',
-                ),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        error,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
+    return PopScope(
+      canPop: !_busy && identical(draft, widget.args.draft),
+      onPopInvokedWithResult: _confirmExit,
+      child: Scaffold(
+        appBar: AppBar(title: Text(draft.worksheet.number)),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                children: [
+                  Text(
+                    draft.worksheet.title,
+                    style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.calendar_today_outlined),
-                  label: Text('Production date · ${draft.date}'),
-                  onPressed: !editable
-                      ? null
-                      : () async {
-                          final selected = DateTime.parse(draft.date);
-                          final date = await showDatePicker(
-                            context: context,
-                            initialDate: selected,
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-                          if (date != null && mounted) {
-                            model.setDate(calendarDate(date));
-                          }
-                        },
-                ),
-                const SizedBox(height: 12),
-                for (final field in draft.worksheet.header)
-                  if (model.shows(field, draft.header))
-                    _WorksheetInput(
-                      key: ValueKey(field.key),
-                      field: field,
-                      value: draft.header[field.key],
-                      enabled: editable,
-                      options: widget.lookups[field.referenceType] ?? const [],
-                      changed: (value) => model.setHeader(field.key, value),
-                    ),
-                for (final table in draft.worksheet.tables)
-                  _TableEditor(
-                    key: ValueKey(table.key),
-                    table: table,
-                    rows: draft.tables[table.key] ?? const [],
-                    header: draft.header,
-                    lookups: widget.lookups,
-                    model: model,
-                    editable: editable,
+                  Text(
+                    'Revision ${draft.worksheet.revision} · ${draft.status.label}',
                   ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      bottomNavigationBar: !draft.editable
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_error case final message?)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Semantics(
+                        liveRegion: true,
                         child: Text(
-                          message,
+                          error,
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.error,
                           ),
                         ),
                       ),
-                    if (_busy) const LinearProgressIndicator(),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: editable
-                                ? () => _save(queue: false)
-                                : null,
-                            child: const Text('Save draft'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: editable
-                                ? () => _save(queue: true)
-                                : null,
-                            child: const Text('Queue submission'),
-                          ),
-                        ),
-                      ],
                     ),
-                  ],
-                ),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    label: Text('Production date · ${draft.date}'),
+                    onPressed: !editable
+                        ? null
+                        : () async {
+                            final selected = DateTime.parse(draft.date);
+                            final date = await showDatePicker(
+                              context: context,
+                              initialDate: selected,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2100),
+                            );
+                            if (date != null && mounted) {
+                              model.setDate(calendarDate(date));
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 12),
+                  for (final field in draft.worksheet.header)
+                    if (model.shows(field, draft.header))
+                      _WorksheetInput(
+                        key: ValueKey(field.key),
+                        field: field,
+                        value: draft.header[field.key],
+                        enabled: editable,
+                        options:
+                            widget.lookups[field.referenceType] ?? const [],
+                        changed: (value) => model.setHeader(field.key, value),
+                      ),
+                  for (final table in draft.worksheet.tables)
+                    _TableEditor(
+                      key: ValueKey(table.key),
+                      table: table,
+                      rows: draft.tables[table.key] ?? const [],
+                      header: draft.header,
+                      lookups: widget.lookups,
+                      model: model,
+                      editable: editable,
+                    ),
+                ],
               ),
             ),
+          ),
+        ),
+        bottomNavigationBar: !draft.editable
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_error case final message?)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            message,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      if (_busy) const LinearProgressIndicator(),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: editable
+                                  ? () => _save(queue: false)
+                                  : null,
+                              child: const Text('Save draft'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: editable
+                                  ? () => _save(queue: true)
+                                  : null,
+                              child: const Text('Queue submission'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+      ),
     );
   }
 }

@@ -31,8 +31,12 @@ class CachedRecordsRepository implements RecordsRepository {
       _load(
         session,
         'record:$id',
-        () =>
-            _api.object(session.server, ['records', id], token: session.token),
+        () => _api.object(
+          session.server,
+          ['records', id],
+          token: session.token,
+          query: {'include': 'worksheet'},
+        ),
         ProductionRecord.fromJson,
       );
 

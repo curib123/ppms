@@ -52,7 +52,34 @@ void main() {
             'data': [record],
           },
           '/plant/api/v1/auth/logout' => null,
-          _ => {...record, 'status': 'submitted', 'reversed_at': '2026-12-14'},
+          _ => {
+            ...record,
+            'status': 'submitted',
+            'reversed_at': '2026-12-14',
+            'header': [],
+            'tables': {
+              'inputs': [
+                {'amount': '2.50', 'checked': false, 'skip': null},
+              ],
+            },
+            'summary': {'total': 0},
+            'worksheet': {
+              'header': [],
+              'tables': [
+                {
+                  'key': 'inputs',
+                  'label': 'Raw materials',
+                  'columns': [
+                    {'key': 'amount', 'label': 'Quantity', 'unit': 'kg'},
+                    {'key': 'checked', 'label': 'Inspected'},
+                  ],
+                },
+              ],
+              'summary': [
+                {'key': 'total', 'label': 'Total', 'unit': 'kg'},
+              ],
+            },
+          },
         };
         request.response.headers.contentType = ContentType.json;
         request.response.write(jsonEncode({'success': true, 'data': data}));
@@ -94,6 +121,19 @@ void main() {
         ], token: session.token),
       );
       expect(detail.status, RecordStatus.reversed);
+      expect(detail.sections.map((section) => section.title), [
+        'Raw materials',
+        'Summary',
+      ]);
+      expect(detail.sections.first.rows.single, [
+        (label: 'Quantity', value: '2.50', unit: 'kg'),
+        (label: 'Inspected', value: 'No', unit: null),
+      ]);
+      expect(detail.sections.last.rows.single.single.value, '0');
+      expect(
+        ProductionRecord.fromJson(detail.toJson()).sections.first.rows,
+        detail.sections.first.rows,
+      );
       await api.logout(address, session.token);
 
       expect(requests.map((request) => (request.$1, request.$2)), [

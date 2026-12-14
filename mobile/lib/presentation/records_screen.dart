@@ -212,58 +212,101 @@ class _RecordDetailsState extends State<_RecordDetails> {
           'Record version': record.version,
           'Record ID': record.id,
         };
-        return SingleChildScrollView(
+        final sections =
+            snapshot.data?.value.sections ?? const <RecordSection>[];
+        return ListView(
+          shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      record.title,
-                      style: Theme.of(context).textTheme.titleLarge,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    record.title,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close record',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            Text(record.documentNumber),
+            const SizedBox(height: 16),
+            if (snapshot.connectionState != ConnectionState.done)
+              const LinearProgressIndicator()
+            else if (snapshot.hasError)
+              _RecordNotice(
+                recordError(snapshot.error!),
+                retry: () => setState(() => _detail = widget.fetch(record.id)),
+              )
+            else ...[
+              if (snapshot.requireData.cached) const Text('Saved copy'),
+              for (final item in details.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.key,
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                      SelectableText(item.value),
+                    ],
+                  ),
+                ),
+              for (final section in sections) ...[
+                const Divider(),
+                Text(
+                  section.title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                for (final (index, row) in section.rows.indexed)
+                  if (section.rows.length == 1)
+                    _RecordFields(fields: row)
+                  else
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text('Row ${index + 1}'),
+                      children: [_RecordFields(fields: row)],
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close record',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-              Text(record.documentNumber),
-              const SizedBox(height: 16),
-              if (snapshot.connectionState != ConnectionState.done)
-                const LinearProgressIndicator()
-              else if (snapshot.hasError)
-                _RecordNotice(
-                  recordError(snapshot.error!),
-                  retry: () =>
-                      setState(() => _detail = widget.fetch(record.id)),
-                )
-              else ...[
-                if (snapshot.requireData.cached) const Text('Saved copy'),
-                for (final item in details.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.key,
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                        SelectableText(item.value),
-                      ],
-                    ),
-                  ),
               ],
             ],
-          ),
+          ],
         );
       },
     ),
+  );
+}
+
+class _RecordFields extends StatelessWidget {
+  const _RecordFields({required this.fields});
+
+  final List<RecordField> fields;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final field in fields)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(field.label, style: Theme.of(context).textTheme.labelMedium),
+              SelectableText(
+                field.unit == null
+                    ? field.value
+                    : '${field.value} ${field.unit}',
+              ),
+            ],
+          ),
+        ),
+    ],
   );
 }
 

@@ -3,6 +3,7 @@ namespace App\Controllers\Api\V1;
 use App\Controllers\BaseController;
 use App\Modules\Core\{Access,Forbidden,Conflict,Values};
 use App\Modules\Forms\ConfigurationService;
+use App\Modules\Forms\Schema;
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService,ReviewWorkflowService};
 use App\Modules\Production\OfflineProductionService;
 use App\Modules\Traceability\TraceService;
@@ -64,7 +65,16 @@ final class Ppm extends BaseController
     public function record($id)
     {
         return $this->run(function ($user, $db) use ($id) {
-            $record = (new RecordService($db))->get($user, $id);
+            $records = new RecordService($db);
+            $record = $records->get($user, $id);
+            if ($this->request->getGet('include') === 'worksheet') {
+                $schema = $records->template($user, (int) $record['form_version_id'])['schema'];
+                $record['worksheet'] = [
+                    'header' => $schema['header'],
+                    'tables' => Schema::tables($schema),
+                    'summary' => $schema['summary'] ?? [],
+                ];
+            }
             $workflow = (new ReviewWorkflowService($db))->state($user, $record);
             return $workflow ? $record + ['review_workflow' => $workflow] : $record;
         });

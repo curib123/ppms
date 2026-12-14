@@ -18,7 +18,11 @@ class ProductionRecord {
         json['reversed_at'] == null ? json['status'] as String : 'reversed',
       ),
       revision = json['revision'].toString(),
-      version = json['version'].toString();
+      version = json['version'].toString(),
+      _worksheetData = {
+        for (final key in ['header', 'tables', 'summary', 'worksheet'])
+          if (json.containsKey(key)) key: json[key],
+      };
 
   final String id;
   final String title;
@@ -27,6 +31,65 @@ class ProductionRecord {
   final RecordStatus status;
   final String revision;
   final String version;
+  final Map<String, dynamic> _worksheetData;
+
+  List<RecordSection> get sections {
+    final metadata = _object(_worksheetData['worksheet']);
+    final header = _fields(_worksheetData['header'], metadata['header']);
+    final summary = _fields(_worksheetData['summary'], metadata['summary']);
+    final tables = _object(_worksheetData['tables']);
+    final definitions = {
+      for (final table in _objects(metadata['tables'])) table['key']: table,
+    };
+    return [
+      if (header.isNotEmpty) (title: 'Worksheet details', rows: [header]),
+      for (final entry in tables.entries)
+        if (entry.value is List && (entry.value as List).isNotEmpty)
+          (
+            title:
+                definitions[entry.key]?['label'] as String? ??
+                (entry.key == 'main'
+                    ? 'Production entries'
+                    : _label(entry.key)),
+            rows: [
+              for (final row in _objects(entry.value))
+                _fields(row, definitions[entry.key]?['columns']),
+            ],
+          ),
+      if (summary.isNotEmpty) (title: 'Summary', rows: [summary]),
+    ];
+  }
+
+  static List<RecordField> _fields(Object? data, Object? definitions) {
+    final values = _object(data);
+    final fields = {
+      for (final field in _objects(definitions))
+        if (field['key'] case final String key) key: field,
+    };
+    return [
+      for (final key in {...fields.keys, ...values.keys})
+        if (values[key] case final Object value when value != '')
+          (
+            label: fields[key]?['label'] as String? ?? _label(key),
+            value: switch (value) {
+              true => 'Yes',
+              false => 'No',
+              _ => '$value',
+            },
+            unit: fields[key]?['unit'] as String?,
+          ),
+    ];
+  }
+
+  static Map<String, dynamic> _object(Object? value) =>
+      value is Map<String, dynamic> ? value : const {};
+
+  static Iterable<Map<String, dynamic>> _objects(Object? value) =>
+      value is List ? value.whereType<Map<String, dynamic>>() : const [];
+
+  static String _label(String key) => key.isEmpty
+      ? key
+      : key[0].toUpperCase() + key.substring(1).replaceAll('_', ' ');
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -36,8 +99,12 @@ class ProductionRecord {
     'status': status.name,
     'revision': revision,
     'version': version,
+    ..._worksheetData,
   };
 }
+
+typedef RecordField = ({String label, String value, String? unit});
+typedef RecordSection = ({String title, List<List<RecordField>> rows});
 
 class RecordPage {
   RecordPage.fromJson(Map<String, dynamic> json)

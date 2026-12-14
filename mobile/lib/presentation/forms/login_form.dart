@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:ppms_mobile/presentation/components/CustomButtton.dart';
-import 'package:ppms_mobile/presentation/components/CustomText.dart';
-import 'package:ppms_mobile/presentation/components/CustomTextField.dart';
+import 'package:ppms_mobile/presentation/components/custom_button.dart';
+import 'package:ppms_mobile/presentation/components/custom_text.dart';
+import 'package:ppms_mobile/presentation/components/custom_text_field.dart';
 
 class LoginForm extends StatelessWidget {
   const LoginForm({

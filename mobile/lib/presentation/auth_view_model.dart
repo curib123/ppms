@@ -13,6 +13,7 @@ final authViewModelProvider = AsyncNotifierProvider<AuthViewModel, Session?>(
 class AuthViewModel extends AsyncNotifier<Session?> {
   Timer? _expiry;
   Future<void>? _ending;
+  final Set<Session> _verifying = {};
   AuthRepository get _repository => ref.read(authRepositoryProvider);
 
   @override
@@ -37,6 +38,19 @@ class AuthViewModel extends AsyncNotifier<Session?> {
   }
 
   Future<void> expire(Session session) => _end(session, revoke: false);
+
+  Future<void> verify(Session session) async {
+    if (!identical(state.value, session) || !_verifying.add(session)) return;
+    try {
+      await _repository.verify(session);
+    } on PpmsFailure catch (failure) {
+      if (ref.mounted && (failure.status == 401 || failure.status == 403)) {
+        await expire(session);
+      }
+    } finally {
+      _verifying.remove(session);
+    }
+  }
 
   void _schedule(Session session) {
     _expiry?.cancel();

@@ -7,12 +7,11 @@ import '../domain/session.dart';
 import 'ppms_api.dart';
 
 class SecureAuthRepository implements AuthRepository {
-  SecureAuthRepository(this._api, this._storage, {required this._connected});
+  SecureAuthRepository(this._api, this._storage);
 
   static const _storageKey = 'ppmts_personnel_session_v1';
   final PpmsApi _api;
   final FlutterSecureStorage _storage;
-  final Future<bool> Function() _connected;
 
   @override
   String? validateServer(String? value) => PpmsApi.validateServer(value);
@@ -43,24 +42,19 @@ class SecureAuthRepository implements AuthRepository {
       await clear();
       return null;
     }
-    if (!await _connected()) return session;
-
-    try {
-      final identity = await _api.profile(session.server, session.token);
-      _requirePersonnel(identity);
-      if (identity['account_key'] != session.accountKey) {
-        await clear();
-        return null;
-      }
-    } on PpmsFailure catch (failure) {
-      if (failure.unavailable && !session.expired) return session;
-      if (failure.status == 401 || failure.status == 403 || session.expired) {
-        await clear();
-        return null;
-      }
-      rethrow;
-    }
     return session;
+  }
+
+  @override
+  Future<void> verify(Session session) async {
+    final identity = await _api.profile(session.server, session.token);
+    _requirePersonnel(identity);
+    if (identity['account_key'] != session.accountKey) {
+      throw const PpmsFailure(
+        'The account changed. Sign in again.',
+        status: 401,
+      );
+    }
   }
 
   @override

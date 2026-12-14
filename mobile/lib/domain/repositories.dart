@@ -5,6 +5,7 @@ import 'session.dart';
 abstract interface class AuthRepository {
   String? validateServer(String? value);
   Future<Session?> restore();
+  Future<void> verify(Session session);
   Future<Session> signIn(String server, String email, String password);
   Future<void> revoke(Session session);
   Future<void> clear();

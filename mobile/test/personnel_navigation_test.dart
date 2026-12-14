@@ -9,6 +9,36 @@ import 'package:ppms_mobile/main.dart';
 
 void main() {
   testWidgets(
+    'an active saved session opens the workspace with no connection',
+    (tester) async {
+      final session = Session(
+        server: 'https://ppms.example.test',
+        accountKey: 'fixture',
+        userId: '42',
+        email: 'operator@example.test',
+        token: 'fixture-token',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(_Auth(saved: session)),
+            workspaceRepositoryProvider.overrideWithValue(_Workspace()),
+            connectionProvider.overrideWith((ref) => Stream.value(false)),
+          ],
+          child: const PpmsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Production workspace'), findsOneWidget);
+      expect(
+        find.text('Offline. Saved worksheets are available.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'the workspace follows the personnel sign-in and sign-out state',
     (tester) async {
       final auth = _Auth();
@@ -47,6 +77,9 @@ void main() {
 }
 
 class _Auth implements AuthRepository {
+  _Auth({this.saved});
+
+  final Session? saved;
   var cleared = false;
   var revoked = false;
 
@@ -54,7 +87,10 @@ class _Auth implements AuthRepository {
   String? validateServer(String? value) => null;
 
   @override
-  Future<Session?> restore() async => null;
+  Future<Session?> restore() async => saved;
+
+  @override
+  Future<void> verify(Session session) async {}
 
   @override
   Future<Session> signIn(String server, String email, String password) async =>

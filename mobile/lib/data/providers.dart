@@ -26,7 +26,6 @@ final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => SecureAuthRepository(
     ref.watch(apiProvider),
     const FlutterSecureStorage(),
-    connected: () => ref.read(connectionProvider.future),
   ),
 );
 

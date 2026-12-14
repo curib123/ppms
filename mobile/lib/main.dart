@@ -165,6 +165,7 @@ class _SyncLifecycleState extends ConsumerState<_SyncLifecycle> {
           ref.read(connectionProvider).value != true) {
         return;
       }
+      unawaited(ref.read(authViewModelProvider.notifier).verify(session));
       final provider = workspaceViewModelProvider(session);
       if ((ref.read(provider).value?.data.queued ?? 0) > 0) {
         unawaited(ref.read(provider.notifier).sync());

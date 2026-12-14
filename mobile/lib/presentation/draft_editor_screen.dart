@@ -89,15 +89,20 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
   Future<void> _save({required bool queue}) async {
     FocusScope.of(context).unfocus();
     final router = GoRouter.of(context);
-    final editorPath = '/workspace/draft/${widget.args.draft.id}';
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await ref.read(_provider.notifier).save(queue: queue);
-      if (router.routerDelegate.currentConfiguration.uri.path == editorPath) {
-        router.go('/workspace');
+      if (navigator.mounted && route?.isCurrent == true) {
+        if (navigator.canPop()) {
+          navigator.pop();
+        } else {
+          router.go('/workspace');
+        }
       }
     } on PpmsFailure catch (error) {
       if (mounted) setState(() => _error = error.message);

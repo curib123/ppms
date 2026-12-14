@@ -136,6 +136,15 @@ void main() {
     await tester.tap(find.text('Receipt worksheet'));
     await tester.pumpAndSettle();
     expect(find.text('Last saved entry'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), 'Saved replacement');
+    await tester.pump();
+    await tester.tap(find.text('Save draft'));
+    await tester.pumpAndSettle();
+    expect(find.text('Production workspace'), findsOneWidget);
+    await tester.tap(find.text('Receipt worksheet'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved replacement'), findsOneWidget);
   });
 }
 
@@ -176,7 +185,7 @@ class _Auth implements AuthRepository {
 class _Workspace implements WorkspaceRepository {
   _Workspace({this.draft});
 
-  final LocalDraft? draft;
+  LocalDraft? draft;
 
   @override
   Future<Workspace> read(Session session) async => Workspace(null, [?draft]);
@@ -196,7 +205,11 @@ class _Workspace implements WorkspaceRepository {
     Session session,
     LocalDraft draft, {
     required bool queue,
-  }) async => throw UnimplementedError();
+  }) async {
+    this.draft = draft.withStatus(
+      queue ? DraftStatus.queued : DraftStatus.draft,
+    );
+  }
 
   @override
   Future<void> sync(

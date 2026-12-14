@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 
-import 'ppms_api.dart';
+import '../domain/session.dart';
 
 class SignInScreen extends StatefulWidget {
-  const SignInScreen({super.key, required this.server, required this.onSignIn});
+  const SignInScreen({
+    super.key,
+    required this.server,
+    required this.onSignIn,
+    required this.validateServer,
+  });
 
   final String server;
+  final String? Function(String?) validateServer;
   final Future<void> Function(String server, String email, String password)
   onSignIn;
 
@@ -43,8 +49,14 @@ class _SignInScreenState extends State<SignInScreen> {
         _email.text.trim(),
         _password.text,
       );
-    } on PpmsApiException catch (error) {
+    } on PpmsFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'PPMS could not complete sign-in on this device.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -105,7 +117,7 @@ class _SignInScreenState extends State<SignInScreen> {
                         labelText: 'Server URL',
                         hintText: 'https://your-ppms-server',
                       ),
-                      validator: PpmsApi.validateServer,
+                      validator: widget.validateServer,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(

@@ -2,8 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ppms_mobile/ppms_api.dart';
-import 'package:ppms_mobile/production_record.dart';
+import 'package:ppms_mobile/data/ppms_api.dart';
+import 'package:ppms_mobile/domain/production_record.dart';
+import 'package:ppms_mobile/domain/session.dart';
 
 void main() {
   test('checks the server URL before sending credentials', () {
@@ -55,22 +56,42 @@ void main() {
         await request.response.close();
       });
 
-      final api = PpmsApi('http://127.0.0.1:${server.port}/plant/api/v1/');
-      final session = await api.signIn(
+      final api = PpmsApi();
+      addTearDown(api.close);
+      final address = PpmsApi.normalizeServer(
+        'http://127.0.0.1:${server.port}/plant/api/v1/',
+      );
+      final identity = await api.login(
+        address,
         'operator@example.test',
         'test-password',
       );
-      final page = await session.records(
-        start: 25,
-        length: 25,
-        search: 'Egg & milk',
-        status: RecordStatus.reversed,
+      final session = Session(
+        server: address,
+        userId: '1',
+        accountKey: 'account',
+        email: 'operator@example.test',
+        token: identity['access_token'] as String,
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      );
+      final page = RecordPage.fromJson(
+        await api.records(session, (
+          start: 25,
+          length: 25,
+          search: 'Egg & milk',
+          status: RecordStatus.reversed,
+        )),
       );
       expect(page.total, 26);
       expect(page.records.single.status, RecordStatus.reversed);
-      final detail = await session.record(page.records.single.id);
+      final detail = ProductionRecord.fromJson(
+        await api.object(address, [
+          'records',
+          page.records.single.id,
+        ], token: session.token),
+      );
       expect(detail.status, RecordStatus.reversed);
-      await session.signOut();
+      await api.logout(address, session.token);
 
       expect(requests.map((request) => (request.$1, request.$2)), [
         ('POST', '/plant/api/v1/auth/login'),
@@ -110,15 +131,13 @@ void main() {
       await request.response.close();
     });
 
-    final api = PpmsApi('http://127.0.0.1:${server.port}');
+    final api = PpmsApi();
+    addTearDown(api.close);
+    final address = PpmsApi.normalizeServer('http://127.0.0.1:${server.port}');
     await expectLater(
-      api.signIn('operator@example.test', 'test-password'),
+      api.login(address, 'operator@example.test', 'test-password'),
       throwsA(
-        isA<PpmsApiException>().having(
-          (error) => error.statusCode,
-          'status',
-          307,
-        ),
+        isA<PpmsFailure>().having((error) => error.status, 'status', 307),
       ),
     );
     expect(paths, ['/api/v1/auth/login']);

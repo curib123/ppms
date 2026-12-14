@@ -27,6 +27,16 @@ class ProductionRecord {
   final RecordStatus status;
   final String revision;
   final String version;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'document_number': documentNumber,
+    'production_date': productionDate,
+    'status': status.name,
+    'revision': revision,
+    'version': version,
+  };
 }
 
 class RecordPage {
@@ -38,4 +48,23 @@ class RecordPage {
 
   final int total;
   final List<ProductionRecord> records;
+
+  Map<String, dynamic> toJson() => {
+    'recordsFiltered': total,
+    'data': records.map((record) => record.toJson()).toList(),
+  };
+}
+
+typedef RecordQuery = ({
+  int start,
+  int length,
+  String search,
+  RecordStatus status,
+});
+
+class RecordResult<T> {
+  const RecordResult(this.value, {this.cached = false});
+
+  final T value;
+  final bool cached;
 }

@@ -1,9 +1,10 @@
 <?php
 namespace App\Controllers\Api\V1;
 use App\Controllers\BaseController;
-use App\Modules\Core\{Access,Forbidden,Conflict};
+use App\Modules\Core\{Access,Forbidden,Conflict,Values};
 use App\Modules\Forms\ConfigurationService;
 use App\Modules\Production\{RecordService,FollowupService,CorrectionService,ReviewWorkflowService};
+use App\Modules\Production\OfflineProductionService;
 use App\Modules\Traceability\TraceService;
 use App\Modules\Reporting\QueryService;
 use DomainException;
@@ -27,7 +28,35 @@ final class Ppm extends BaseController
     }
     private function fail(int $status,string $message){return $this->response->setStatusCode($status)->setJSON(['success'=>false,'message'=>$message,'errors'=>[]]);}
     private function body():array{$data=$this->request->getJSON(true);if(!is_array($data))throw new DomainException('JSON object required.');return $data;}
-    public function me(){return $this->run(fn($u,$db)=>['id'=>$u->id,'username'=>$u->username,'groups'=>$u->getGroups()]);}
+    public function me(){return $this->run(fn($u,$db)=>[
+        'id'=>$u->id, 'username'=>$u->username, 'groups'=>$u->getGroups(),
+        'account_key'=>Values::fingerprint([(string) $u->id, (string) $u->created_at]),
+    ]);}
+    public function mobileOfflinePack()
+    {
+        return $this->run(function ($user, $db) {
+            $this->requireProductionPersonnel($user);
+            return (new OfflineProductionService($db))->pack($user, native: true);
+        });
+    }
+
+    public function mobileOfflineReplay()
+    {
+        return $this->run(function ($user, $db) {
+            $this->requireProductionPersonnel($user);
+            if (strlen($this->request->getBody() ?? '') > 3000000) {
+                throw new DomainException('Invalid or oversized offline record.');
+            }
+            return (new OfflineProductionService($db))->replay($user, $this->body());
+        });
+    }
+
+    private function requireProductionPersonnel(object $user): void
+    {
+        if (!$user->inGroup('personnel')) {
+            throw new Forbidden('The mobile production workspace requires the Production Personnel role.');
+        }
+    }
     public function master(){return $this->run(fn($u,$db)=>(new QueryService($db))->references($u));}
     public function templates(){return $this->run(fn($u,$db)=>(new QueryService($db))->templates($u));}
     public function template($id){return $this->run(fn($u,$db)=>(new RecordService($db))->template($u,(int)$id));}

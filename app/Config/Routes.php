@@ -65,6 +65,8 @@ $routes->group('api/v1',static function($routes){
     $routes->group('', ['filter'=>'tokens'],static function($routes){
         $routes->post('auth/logout','AuthController::revoke');
         $routes->get('auth/me','Api\V1\Ppm::me');
+        $routes->get('production/offline-pack','Api\V1\Ppm::mobileOfflinePack');
+        $routes->post('production/offline-replay','Api\V1\Ppm::mobileOfflineReplay');
         $routes->get('master-data','Api\V1\Ppm::master');
         $routes->get('templates','Api\V1\Ppm::templates');
         $routes->get('templates/(:num)','Api\V1\Ppm::template/$1');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Production;
 
 use App\Modules\Core\{Access, Forbidden, Transaction, Values};
+use App\Modules\Forms\Schema;
 use App\Modules\Inventory\LotState;
 use App\Modules\Reporting\QueryService;
 use Config\AuthGroups;
@@ -25,7 +26,7 @@ final class OfflineProductionService
         return Values::fingerprint([(string) $user->id, (string) $user->created_at, 'ppms-offline-production']);
     }
 
-    public function pack(object $user): array
+    public function pack(object $user, bool $native = false): array
     {
         $owner = $this->profile($user);
         $queries = new QueryService($this->db);
@@ -37,6 +38,14 @@ final class OfflineProductionService
                 continue;
             }
             $template = $records->newDraftTemplate($user, (int) $form['id']);
+            if ($native) {
+                $forms[] = [
+                    'id' => (int) $form['id'], 'title' => $form['title'],
+                    'document_number' => $form['document_number'], 'revision' => (int) $form['revision'],
+                    'header' => $template['schema']['header'], 'tables' => Schema::tables($template['schema']),
+                ];
+                continue;
+            }
             $record = [
                 'id' => '', 'user_id' => $user->id, 'version' => 0, 'status' => 'draft',
                 'production_date' => LotState::today(), 'header' => [], 'rows' => [[]], 'summary' => [],

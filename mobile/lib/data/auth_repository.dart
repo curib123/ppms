@@ -1,9 +1,7 @@
 import 'dart:convert';
-
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
-import '../domain/repositories.dart';
-import '../domain/session.dart';
+import 'package:ppms_mobile/domain/repositories.dart';
+import 'package:ppms_mobile/domain/session.dart';
 import 'ppms_api.dart';
 
 class SecureAuthRepository implements AuthRepository {

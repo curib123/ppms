@@ -1,10 +1,8 @@
 import 'dart:async';
-
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
-import '../domain/repositories.dart';
+import 'package:ppms_mobile/domain/repositories.dart';
 import 'app_database.dart';
 import 'auth_repository.dart';
 import 'ppms_api.dart';

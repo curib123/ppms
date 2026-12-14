@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../domain/offline_production.dart';
-import '../domain/session.dart';
+import 'package:ppms_mobile/domain/offline_production.dart';
+import 'package:ppms_mobile/domain/session.dart';
 import 'workspace_view_model.dart';
 
 typedef DraftEditorArgs = ({LocalDraft draft, Session session});

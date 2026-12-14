@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../domain/production_record.dart';
-import '../domain/session.dart';
+import 'package:ppms_mobile/domain/production_record.dart';
+import 'package:ppms_mobile/domain/session.dart';
 import 'records_view_model.dart';
 
 class RecordsScreen extends ConsumerStatefulWidget {

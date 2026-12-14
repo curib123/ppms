@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ppms_mobile/data/providers.dart';
+import 'package:ppms_mobile/domain/offline_production.dart';
+import 'package:ppms_mobile/domain/repositories.dart';
+import 'package:ppms_mobile/domain/session.dart';
 
-import '../data/providers.dart';
-import '../domain/offline_production.dart';
-import '../domain/repositories.dart';
-import '../domain/session.dart';
+
 import 'auth_view_model.dart';
 
 final workspaceViewModelProvider = AsyncNotifierProvider.autoDispose

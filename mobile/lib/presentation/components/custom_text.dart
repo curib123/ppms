@@ -4,7 +4,7 @@ class CustomText extends StatelessWidget {
   const CustomText({
     super.key,
     required this.text,
-    this.fontSize = 14,
+    this.fontSize = 12,
     this.fontWeight = FontWeight.normal,
     this.color,
     this.textAlign,

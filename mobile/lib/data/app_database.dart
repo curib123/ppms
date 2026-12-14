@@ -1,9 +1,7 @@
 import 'dart:convert';
-
+import 'package:ppms_mobile/domain/offline_production.dart';
+import 'package:ppms_mobile/domain/session.dart';
 import 'package:sqflite/sqflite.dart';
-
-import '../domain/offline_production.dart';
-import '../domain/session.dart';
 
 class AppDatabase {
   AppDatabase({DatabaseFactory? factory, this._path})

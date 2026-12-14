@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
-import '../domain/offline_production.dart';
-import '../domain/session.dart';
+import 'package:ppms_mobile/domain/offline_production.dart';
+import 'package:ppms_mobile/domain/session.dart';
 import 'draft_editor_view_model.dart';
 import 'workspace_view_model.dart';
 

@@ -1,10 +1,8 @@
 import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../data/providers.dart';
-import '../domain/repositories.dart';
-import '../domain/session.dart';
+import 'package:ppms_mobile/data/providers.dart';
+import 'package:ppms_mobile/domain/repositories.dart';
+import 'package:ppms_mobile/domain/session.dart';
 
 final authViewModelProvider = AsyncNotifierProvider<AuthViewModel, Session?>(
   AuthViewModel.new,

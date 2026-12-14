@@ -39,12 +39,12 @@ class CustomTextField extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    OutlineInputBorder border(Color color, [double width = 1]) {
-      return OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+    UnderlineInputBorder border(Color color) {
+      return UnderlineInputBorder(
+        borderRadius: BorderRadius.zero,
         borderSide: BorderSide(
           color: color,
-          width: width,
+          width: 1,
         ),
       );
     }
@@ -61,30 +61,29 @@ class CustomTextField extends StatelessWidget {
       onFieldSubmitted: onFieldSubmitted,
       validator: validator,
       cursorColor: colors.primary,
-      style: theme.textTheme.bodyMedium,
+      style: TextStyle(color: colors.primary,fontSize: 12),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
-        filled: true,
-        fillColor: colors.surfaceContainerLowest,
+        filled: false,
         hintStyle: TextStyle(
           color: colors.onSurfaceVariant,
-          fontSize: 14,
+          fontSize: 10,
         ),
         prefixIcon: icon != null
-            ? Icon(icon, size: 20)
+            ? Icon(icon, size: 15)
             : null,
         suffixIcon: suffixIcon,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
+          horizontal: 0,
           vertical: 14,
         ),
         border: border(colors.outlineVariant),
         enabledBorder: border(colors.outlineVariant),
-        focusedBorder: border(colors.primary, 1.5),
+        focusedBorder: border(colors.primary),
         disabledBorder: border(colors.outlineVariant),
         errorBorder: border(colors.error),
-        focusedErrorBorder: border(colors.error, 1.5),
+        focusedErrorBorder: border(colors.error),
       ),
     );
   }
